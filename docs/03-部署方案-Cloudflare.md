@@ -2,7 +2,7 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | v0.2（2026-12-05，对齐《02-技术方案》v1.0） |
+| 版本 | v0.3（2026-12-05，对齐《02-技术方案》v1.1） |
 | 文档负责人 | 个人知识库项目运维 |
 | 状态 | 待评审；部署优先级低，不阻塞开发 |
 | 关联仓库 | personal-knowledge-base |
@@ -73,8 +73,8 @@ dev 数据库由仓库内部署配置启动：`deploy/docker-compose.yml` 加仓
 ### 4.1 前端 → Cloudflare Pages
 
 - 接入方式：Pages 连接 Git 仓库，推送到主分支自动构建部署；构建命令 `pnpm build`（pnpm 12.x，lockfile `pnpm-lock.yaml`），产物目录 `dist/`。
-- SPA 回退：`frontend/public/_redirects` 写入一行 `/* /index.html 200`（详见附录 E），前端路由刷新不再 404。
-- 环境变量：构建时注入 `VITE_API_BASE_URL`，只填后端地址（如 `https://kb-api.<域名>`）；前端代码不出现任何 Key。
+- SPA 回退：`frontend/public/_redirects` 写入一行 `/* /index.html 200`（详见附录 E），前端路由刷新不再 404。带查询参数的深链接（技术方案 §9.3 支持 `/documents?documentId=…&chunkId=…` 直接打开文档详情抽屉并定位切片）同样被这条规则回落到入口页面，查询参数不参与路径匹配。
+- 环境变量：构建时注入 `VITE_API_BASE_URL`，只填后端地址（如 `https://kb-api.<域名>`）；前端代码不出现任何 Key。前后端不同源，后端侧还要在 `.env` 里把 `CORS_ALLOWED_ORIGINS` 设为 Pages 的域名（技术方案 §10.2）。
 - 域名：绑定自定义域名 `kb.<域名>`；`*.pages.dev` 默认域名在大陆可达性一般，正式使用一律走自定义域名。
 - 免费额度：每月 500 次构建，个人项目足够。
 
@@ -87,6 +87,7 @@ dev 数据库由仓库内部署配置启动：`deploy/docker-compose.yml` 加仓
 3. 控制台绑定公共主机名：`kb-api.<域名>` → `http://backend:8080`；backend 与 cloudflared 在同一 compose 网络，直接用服务名互通。
 4. 私人使用可选套 Cloudflare Access（免费 50 席位），给 `kb-api.<域名>` / `kb.<域名>` 加身份验证层。
 5. Spring 配置 `server.forward-headers-strategy=framework`，让后端正确识别代理转发头中的协议 / 域名 / 客户端 IP。
+6. 后端内置的定时任务不需要部署侧额外配置：会话清理在应用启动 1 分钟后执行一次，之后每天 03:30（服务器本地时间）执行，删除超过保留期的会话（消息与引用级联删除）；保留天数用 `CHAT_SESSION_RETENTION_DAYS` 调整（默认 30）。源站若在 03:30 没在运行（如家用电脑夜间关机），由下次启动后 1 分钟的那次补上。
 
 后端镜像构建模板见附录 C。Java 不能跑在 Workers / Pages 上，这是后端必须放源站的根本原因；`rag_learning` 目前是纯 Java CLI，转 Spring Boot 后按实际工程调整本节与附录。
 
@@ -139,7 +140,7 @@ dev 数据库由仓库内部署配置启动：`deploy/docker-compose.yml` 加仓
 | 限制 | 数值 | 对策 |
 |---|---|---|
 | 反向代理超时 | 100 秒（超时返回 524） | 会话走 SSE 流式；文档入库异步化（任务表 + 轮询 / SSE 进度），见 §4.4 |
-| 请求体大小 | 100 MB | 上传限制收紧到 50 MB，后端加前端双重校验 |
+| 请求体大小 | 100 MB | 技术方案默认单文件 20 MB（`INGEST_MAX_FILE_SIZE_MB`）、单次最多 5 个文件（`INGEST_MAX_FILES_PER_REQUEST`），合计本就在 100 MB 限额之内；后端加前端双重校验 |
 | `*.pages.dev` 默认域名 | 大陆可达性一般 | 绑定自定义域名 `kb.<域名>` |
 | API 响应缓存 | 边缘可能缓存动态响应 | 后端对 `/api/**` 统一返回 `Cache-Control: no-store` |
 | DDoS 防护 / TLS | 免费自带 | 自动签发证书，无需额外配置 |
@@ -149,7 +150,7 @@ dev 数据库由仓库内部署配置启动：`deploy/docker-compose.yml` 加仓
 ## 6. 备选与被否决方案
 
 - **Workers + Vectorize + Neon（全 Cloudflare）——否决**：后端要重写成 JS/TS，等于放弃 Java，违反需求 3；数据也要从 pgvector 迁到 Vectorize，检索代码重写。
-- **Cloudflare Containers——观察项**：理论上能跑 JVM 镜像，但需 Workers Paid 付费计划（$5/月起）；按需启停、闲置休眠的模型对常驻型个人后端不友好，且引入月成本；**结论仍为"观察项，上线前复核价格与配额"**（列入 v0.2 待办）。
+- **Cloudflare Containers——观察项**：理论上能跑 JVM 镜像，但需 Workers Paid 付费计划（$5/月起）；按需启停、闲置休眠的模型对常驻型个人后端不友好，且引入月成本；**结论仍为"观察项，上线前复核价格与配额"**（列入本文待办）。
 - **经典 VPS + Nginx + certbot——兜底**：若 Tunnel 方案遇到问题（如到 Cloudflare 边缘链路不稳），退回传统方式：VPS 上 Nginx 反代后端，certbot 签证书；代价是需要公网 IP 并开放 443 端口。
 
 ## 7. 上线步骤
@@ -171,6 +172,7 @@ dev 数据库由仓库内部署配置启动：`deploy/docker-compose.yml` 加仓
 - 访问范围为私人时启用 Cloudflare Access（§10 待确认）。
 - 后端至少做 Token 鉴权，不能裸奔公网。
 - DeepSeek / 智谱 Key 每季度轮换一次。
+- 生产不激活 `mock` profile（技术方案 §10.5）：部署环境必须使用真实模型，部署脚本不得激活该 profile。
 - Windows 源站补齐自恢复三件套，见 §8.1。
 
 ### 8.1 Windows 源站补充
@@ -228,13 +230,13 @@ dev 数据库由仓库内部署配置启动：`deploy/docker-compose.yml` 加仓
 
 个人自用场景下，固定成本基本只有域名；源站选家用常开电脑则没有 VPS 月费。
 
-## v0.2 待办
+## 待办
 
 - architect / dev 确认后端最终形态：`rag_learning` 目前是纯 Java CLI，转 Spring Boot 后本文档 §4.2 / 附录 B / 附录 C 需复核修订。
 - 上线前重新确认 Cloudflare Containers 的产品状态与免费额度（§6 观察项）。
 - Owner 确认 §10 后把决策结果回填正文。
-- 《02-技术方案》v1.0 已发布，本文档 v0.2 已与它对齐；架构师《02-技术方案》v1.1（与需求文档对齐）出来后再次复核本文档。
-- 技术方案 v1.0 用 `ZHIPU_API_KEY`，PM 已定 `ZAI_API_KEY`，待架构师 v1.1 统一。
+
+**v0.2 待办了结（v0.3）**：《02-技术方案》v1.1 已发布，本文档本版已对照复核；`ZHIPU_API_KEY` 命名已在 v1.1 统一为 `ZAI_API_KEY`，过期备注随之删除。
 
 ## 附录 A：本地 dev 环境（以 deploy/ 实际文件为准）
 
@@ -340,4 +342,4 @@ ENTRYPOINT ["java", "-jar", "app.jar"]
 
 ---
 
-维护者：运维；变更记录 v0.1 2026-12-05；v0.2 2026-12-05 对齐《02-技术方案》v1.0。
+维护者：运维；变更记录 v0.1 2026-12-05；v0.2 2026-12-05 对齐《02-技术方案》v1.0；v0.3 2026-12-05 对齐《02-技术方案》v1.1：删去 ZHIPU_API_KEY 过期备注，补会话清理定时任务说明（启动 1 分钟后一次、每天 03:30），上传限额对策对齐技术方案默认值，补 CORS 配套与 mock profile 生产禁用。
