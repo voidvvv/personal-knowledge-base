@@ -1,6 +1,6 @@
 import { fetchEventSource } from '@microsoft/fetch-event-source'
 
-/** 7.7 sources 事件里的引用来源对象。 */
+/** 7.7 sources 事件里的引用来源对象。documentExists 仅消息引用携带（F2），实时流缺省视为存在。 */
 export interface ChatCitation {
   rank: number
   chunkId: string
@@ -9,6 +9,7 @@ export interface ChatCitation {
   chunkIndex: number
   content: string
   similarity: number
+  documentExists?: boolean
 }
 
 /** 7.7 done 事件里的用量。 */
@@ -69,6 +70,7 @@ function toCitations(value: unknown): ChatCitation[] {
         chunkIndex: record.chunkIndex,
         content: record.content,
         similarity: record.similarity,
+        documentExists: record.documentExists !== false,
       })
     }
   }

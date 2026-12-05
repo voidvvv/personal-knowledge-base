@@ -42,6 +42,7 @@ export const MESSAGES = {
     citationsTitle: '引用来源',
     citationsEmpty: '本次回答没有引用来源',
     jumpToChunk: '查看切片',
+    documentDeleted: '引用的文档已被删除，以下为回答时的内容快照',
     noDocsHint: '该知识库暂无知识，回答可能说明未检索到内容',
     examplesTitle: '示例问题',
     streaming: '生成中…',

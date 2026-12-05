@@ -33,7 +33,12 @@ export function MessageList({
           <div key={message.id} className='flex flex-col gap-1' data-testid='assistant-bubble'>
             <Bubble placement='start' variant='filled' content={
               <div data-testid='assistant-content'>
-                <XMarkdown content={message.content} />
+                <XMarkdown
+                  content={message.content}
+                  escapeRawHtml
+                  openLinksInNewTab
+                  dompurifyConfig={{ ALLOWED_URI_REGEXP: /^(?:https?:)/i }}
+                />
               </div>
             } />
             {message.status === 'ERROR' && (

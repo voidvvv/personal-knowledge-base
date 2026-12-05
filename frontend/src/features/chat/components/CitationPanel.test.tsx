@@ -30,4 +30,15 @@ describe('CitationPanel', () => {
     await user.click(await screen.findByText(/查看切片/))
     // MemoryRouter 无法断言真实 URL；此处仅验证点击不抛错且链接存在
   })
+
+  it("deletedDocument_showsSnapshotHint_withoutJumpLink", async () => {
+    renderWithProviders(
+      <CitationPanel citations={[{ ...citation, documentExists: false }]} />,
+    )
+    const user = userEvent.setup()
+    // antd Collapse 子内容懒渲染（9.5 坑 7）：先展开折叠头
+    await user.click(screen.getByText(/入职指南/))
+    expect(screen.getByTestId("citation-deleted-hint").textContent).toContain("已被删除")
+    expect(screen.queryByText(/查看切片/)).toBeNull()
+  })
 })

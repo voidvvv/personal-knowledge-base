@@ -22,6 +22,7 @@ export const chatCitationSchema = z.object({
   chunkIndex: z.number().int(),
   content: z.string(),
   similarity: z.number(),
+  documentExists: z.boolean(),
 })
 
 export type ChatCitation = z.infer<typeof chatCitationSchema>

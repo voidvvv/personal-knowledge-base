@@ -26,17 +26,24 @@ export function CitationPanel({ citations }: { citations: readonly ChatCitation[
         ),
         children: (
           <div>
+            {citation.documentExists === false && (
+              <Typography.Paragraph type='warning' style={{ marginBottom: 8 }} data-testid='citation-deleted-hint'>
+                {MESSAGES.chat.documentDeleted}
+              </Typography.Paragraph>
+            )}
             <Typography.Paragraph style={{ whiteSpace: 'pre-wrap', marginBottom: 8 }}>
               {citation.content.slice(0, PREVIEW_LENGTH)}
               {citation.content.length > PREVIEW_LENGTH ? '…' : ''}
             </Typography.Paragraph>
-            <Typography.Link
-              onClick={() => {
-                navigate(`/documents?documentId=${citation.documentId}&chunkId=${citation.chunkId}`)
-              }}
-            >
-              {MESSAGES.chat.jumpToChunk}
-            </Typography.Link>
+            {citation.documentExists !== false && (
+              <Typography.Link
+                onClick={() => {
+                  navigate(`/documents?documentId=${citation.documentId}&chunkId=${citation.chunkId}`)
+                }}
+              >
+                {MESSAGES.chat.jumpToChunk}
+              </Typography.Link>
+            )}
           </div>
         ),
       }))}
