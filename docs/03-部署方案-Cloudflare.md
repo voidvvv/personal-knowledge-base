@@ -1,0 +1,337 @@
+# 个人知识库项目 · Cloudflare 部署计划
+
+| 项 | 值 |
+|---|---|
+| 版本 | v0.1（2026-12-05，仓库首版） |
+| 文档负责人 | 个人知识库项目运维 |
+| 状态 | 待评审；部署优先级低，不阻塞开发 |
+| 关联仓库 | personal-knowledge-base |
+| 关联事项 | Orca item #55 |
+
+## 1. 结论先行（TL;DR）
+
+1. **Java 后端无法运行在 Cloudflare Workers / Pages 上**（二者只执行 JS/WASM）。需求 3 固定了 Java 后端，所以"整个项目 100% 跑在 Cloudflare 上"不可行，本计划采用混合架构。
+2. 推荐架构：**前端 → Cloudflare Pages；后端 + PostgreSQL(+pgvector) → 自有源站（家用常开电脑或廉价 VPS）以 Docker Compose 运行，经 Cloudflare Tunnel 暴露公网**。无需公网 IP、无需开路由器端口，HTTPS 由 Cloudflare 自动签发。
+3. 数据库与后端同源站，**不向公网暴露任何数据库端口**；备选：Neon / Supabase 托管 Postgres（开发早期用过 Neon，见 `DatabaseConfig.java`）。
+4. LLM API（DeepSeek 会话 / 智谱 embedding）只由后端调用，**API Key 永不进前端**。
+5. §10 列出 5 事项待 Owner 确认，上线前拍板即可，不阻塞开发。
+
+## 2. 总体架构
+
+```
+                  ┌──────────── Cloudflare（免费版即可）────────────┐
+                  │  Pages: kb.<域名>       Tunnel: kb-api.<域名>   │
+                  │ （前端静态资源）      （仅后端 API，Access 可选加固）│
+                  └───────┬──────────────────────────┬─────────────┘
+                          │ HTTPS                    │ 加密出站隧道
+ 浏览器 ──────────────────┤                          │
+                          │                          ▼
+                          │          ┌─────────────────────────────────┐
+                          └─────────►│ 源站（家用常开电脑或廉价 VPS）     │
+                                     │  Docker Compose：               │
+                                     │   ├─ backend（Java，内网 8080）   │
+                                     │   ├─ postgres（pgvector 镜像）   │
+                                     │   └─ cloudflared（Tunnel 客户端）│
+                                     └──────────────┬──────────────────┘
+                                                    │ HTTPS 出站
+                                     ┌──────────────▼──────────────────┐
+                                     │ DeepSeek API（会话）             │
+                                     │ 智谱（embedding）                │
+                                     └─────────────────────────────────┘
+```
+
+**请求路径**：浏览器只与 Cloudflare 通信；cloudflared 从源站**向外**建立加密隧道（源站不开任何入站端口）；后端出站调用 DeepSeek/智谱。
+
+## 3. 环境规划
+
+| 环境 | 用途 | 组成 | 位置 |
+|---|---|---|---|
+| dev | 日常开发联调 | PostgreSQL 17 + pgvector（Docker） | 本机，仓库 `deploy/docker-compose.yml` |
+| prod | 上线 | backend + postgres + cloudflared（附录 B） | 源站（§10 待确认） |
+
+### 3.1 dev 环境（已就绪）
+
+dev 数据库由仓库内部署配置启动：`deploy/docker-compose.yml` 加仓库根 `.env`（已 gitignore），**以 `deploy/docker-compose.yml` 实际文件为准**。
+
+| 项 | 值 |
+|---|---|
+| 镜像 | `pgvector/pgvector:pg17` |
+| 容器名 | `kb-postgres` |
+| 端口 | `5432`（部署前已验证宿主机空闲） |
+| 数据库 | `knowledge_base` |
+| 用户 | `kb` |
+| 密码 | 在仓库根 `.env`（已 gitignore），模板见 `.env.example` |
+| 数据卷 | named volume `kb-infra_kb_pgdata`（`compose down` 保留数据，`compose down -v` 才会删除） |
+| 初始化 | `deploy/init/01-init.sql` 创建 `vector` 扩展（仅首次建卷时执行） |
+| JDBC | `jdbc:postgresql://localhost:5432/knowledge_base?sslmode=disable` |
+
+- 启动命令（仓库根目录执行）：`docker compose --env-file .env -f deploy/docker-compose.yml up -d`。
+- 后端经 `DatabaseConfig.java` 从环境变量读 `DB_URI` / `DB_USERNAME` / `DB_PASSWORD`，无需改动。
+
+## 4. 生产部署分项方案
+
+### 4.1 前端 → Cloudflare Pages
+
+- 接入方式：Pages 连接 Git 仓库，推送到主分支自动构建部署；构建命令 `npm run build`，产物目录 `dist/`。
+- SPA 回退：`frontend/public/_redirects` 写入一行 `/* /index.html 200`（详见附录 E），前端路由刷新不再 404。
+- 环境变量：构建时注入 `VITE_API_BASE_URL`，只填后端地址（如 `https://kb-api.<域名>`）；前端代码不出现任何 Key。
+- 域名：绑定自定义域名 `kb.<域名>`；`*.pages.dev` 默认域名在大陆可达性一般，正式使用一律走自定义域名。
+- 免费额度：每月 500 次构建，个人项目足够。
+
+### 4.2 后端 → 源站 Docker + Cloudflare Tunnel
+
+前提：域名 NS 托管到 Cloudflare（免费版即可）。
+
+1. Zero Trust 控制台 → Networks → Tunnels → 创建 Tunnel，拿到 `TUNNEL_TOKEN`，写入源站 `.env`。
+2. 源站运行 cloudflared 容器：`tunnel --token ${TUNNEL_TOKEN} run`（详见附录 D）。隧道只**出站**，源站不开任何入站端口，在 NAT / 无公网 IP 环境照常工作。
+3. 控制台绑定公共主机名：`kb-api.<域名>` → `http://backend:8080`；backend 与 cloudflared 在同一 compose 网络，直接用服务名互通。
+4. 私人使用可选套 Cloudflare Access（免费 50 席位），给 `kb-api.<域名>` / `kb.<域名>` 加身份验证层。
+5. Spring 配置 `server.forward-headers-strategy=framework`，让后端正确识别代理转发头中的协议 / 域名 / 客户端 IP。
+
+后端镜像构建模板见附录 C。Java 不能跑在 Workers / Pages 上，这是后端必须放源站的根本原因；`rag_learning` 目前是纯 Java CLI，转 Spring Boot 后按实际工程调整本节与附录。
+
+### 4.3 数据库（生产）
+
+**方案 A（推荐）：与后端同源站，compose 内一个 postgres 服务**
+
+- 用 `pgvector/pgvector:pg17` 镜像，与 dev 同款，迁移成本为零。
+- **不映射任何端口到宿主机 / 公网**，仅 compose 内网可达；凭据放源站 `.env`。
+- 骨架见附录 B。
+
+**方案 B（备选）：Neon / Supabase 托管 Postgres**
+
+- 二者都支持 pgvector；若源站不稳定（如家用电脑常断电断网）再切换。
+- 切换只改源站 `.env` 里的 `DB_URI` / `DB_USERNAME` / `DB_PASSWORD`，应用代码不动。
+
+**备份**
+
+- cron 每日 `pg_dump`，先落到源站第二目录，再上传 Cloudflare R2 留一份异地副本。
+- 上线后一周内做一次恢复演练：把 dump 恢复进全新容器，确认 `vector` 扩展在、抽查数据能查。
+
+**升级**
+
+- 表结构变更走 Flyway / Liquibase，随应用启动自动执行，变更可追溯。
+- 升级流程：合并代码 → `docker compose -f docker-compose.prod.yml pull && docker compose -f docker-compose.prod.yml up -d`。
+
+### 4.4 大模型 API 接入
+
+| 用途 | 服务 | Key | 调用方 |
+|---|---|---|---|
+| 会话 / 生成 | DeepSeek | `DEEPSEEK_API_KEY` | 仅后端 |
+| 向量 / embedding | 智谱（open.bigmodel.cn） | `ZAI_API_KEY` | 仅后端 |
+
+- Key 只放源站 `.env`，不进前端、不进仓库、不进群聊。
+- **会话必须流式**：`stream=true`，后端以 SSE 转发。一是打字机体验，二是规避 Cloudflare 代理 100 秒超时（长回答一次性返回会被 524 掐断）。
+- **embedding 在入库时分块同步调用**；文档解析加向量化整条流水线做成**异步任务**：任务表记录状态，前端轮询或 SSE 拿进度。同样是为避开 100 秒超时——长文档一次性处理必然超时。
+
+### 4.5 源站选型（Owner 决策项）
+
+| 选项 | 优点 | 缺点 | 结论 |
+|---|---|---|---|
+| 家用常开电脑 | 成本约等于零；数据在手边；Tunnel 方式不需要公网 IP | 断电 / 断网即下线；Windows 更新自动重启，需做好自恢复（§8.1） | 待 Owner 拍板 |
+| 廉价 VPS（2C2G，约 ¥30–60/月） | 稳定在线，不受家里网络影响 | 有月成本；海外 VPS 调 DeepSeek / 智谱会略慢 | 待 Owner 拍板 |
+| 全 Cloudflare（Workers + Vectorize + Neon） | 免运维 | 放弃 Java，违反需求 3 | 否决 |
+
+推荐顺序：家用常开电脑 → VPS；两者跑同一套 `docker-compose.prod.yml`，切换只是换台机器重新拉起。
+
+## 5. Cloudflare 免费版限制与对策
+
+| 限制 | 数值 | 对策 |
+|---|---|---|
+| 反向代理超时 | 100 秒（超时返回 524） | 会话走 SSE 流式；文档入库异步化（任务表 + 轮询 / SSE 进度），见 §4.4 |
+| 请求体大小 | 100 MB | 上传限制收紧到 50 MB，后端加前端双重校验 |
+| `*.pages.dev` 默认域名 | 大陆可达性一般 | 绑定自定义域名 `kb.<域名>` |
+| API 响应缓存 | 边缘可能缓存动态响应 | 后端对 `/api/**` 统一返回 `Cache-Control: no-store` |
+| DDoS 防护 / TLS | 免费自带 | 自动签发证书，无需额外配置 |
+| Tunnel | 免费 | 无限制项 |
+| Access | 免费 50 席位 | 私人使用足够（是否启用见 §10） |
+
+## 6. 备选与被否决方案
+
+- **Workers + Vectorize + Neon（全 Cloudflare）——否决**：后端要重写成 JS/TS，等于放弃 Java，违反需求 3；数据也要从 pgvector 迁到 Vectorize，检索代码重写。
+- **Cloudflare Containers——观察项**：理论上能跑 JVM 镜像，但需 Workers Paid 付费计划（$5/月起）；按需启停、闲置休眠的模型对常驻型个人后端不友好，且引入月成本；**结论仍为"观察项，上线前复核价格与配额"**（列入 v0.2 待办）。
+- **经典 VPS + Nginx + certbot——兜底**：若 Tunnel 方案遇到问题（如到 Cloudflare 边缘链路不稳），退回传统方式：VPS 上 Nginx 反代后端，certbot 签证书；代价是需要公网 IP 并开放 443 端口。
+
+## 7. 上线步骤
+
+1. **拍板 §10 五个决策项**。
+2. **域名 NS 切到 Cloudflare**（免费版即可），等待 NS 生效。
+3. **创建 Tunnel**：Zero Trust 控制台创建，记录 `TUNNEL_TOKEN`。
+4. **源站就绪**：安装 Docker，clone 仓库，写 `.env`（生产库密码、`TUNNEL_TOKEN`、`DEEPSEEK_API_KEY`、`ZAI_API_KEY`），确认 `.gitignore` 覆盖 `.env`。
+5. **起服务**：`docker compose -f docker-compose.prod.yml up -d`；compose 内已声明依赖顺序 postgres → backend → cloudflared。
+6. **绑定 API 域名**：Tunnel 公共主机名 `kb-api.<域名>` → `http://backend:8080`。
+7. **部署前端**：Pages 连 Git 构建，注入 `VITE_API_BASE_URL`，绑定 `kb.<域名>`。
+8. **端到端验收**：新建知识库类型 → 上传文档 → 网页入库 → 查看 chunks → 带知识库会话且引用生效。
+9. **备份与观测就位**：配置每日 cron `pg_dump` 到第二目录并上传 R2，做一次恢复演练；确认 Cloudflare Analytics、Tunnel 健康状态、后端 `/actuator/health` 三处可见。
+
+## 8. 安全清单
+
+- 所有 Key 只存源站 `.env`；`.gitignore` 必须覆盖 `.env`，提交前检查一遍。
+- 生产 postgres **不映射任何端口**到宿主机 / 公网，仅 compose 内网可达。
+- 访问范围为私人时启用 Cloudflare Access（§10 待确认）。
+- 后端至少做 Token 鉴权，不能裸奔公网。
+- DeepSeek / 智谱 Key 每季度轮换一次。
+- Windows 源站补齐自恢复三件套，见 §8.1。
+
+### 8.1 Windows 源站补充
+
+若源站选家用 Windows 电脑，需保证断电或重启后无人值守自动恢复：
+
+- BIOS / UEFI 开启**来电自动开机**（Restore on AC Power Loss）。
+- Docker Desktop 设置随系统**自动启动**。
+- compose 所有服务写 `restart: unless-stopped`，容器随 Docker 自动拉起。
+
+三者齐了以后，Windows 更新强制重启也能自动回到服务状态。
+
+## 9. 回滚与观测
+
+**回滚**
+
+- 前端：Pages 保留部署历史，一键回滚到上一个版本。
+- 后端：镜像一律按 tag 发布（禁用 `latest`）；回滚就是把 compose 里的 tag 改回上一版，再 `up -d`。
+- 数据库：表结构由 Flyway / Liquibase 管理，变更可追溯；回滚应用时同步确认 schema 兼容。
+- 灾备恢复：用最近的 `pg_dump` 恢复到全新容器，验证 `vector` 扩展已建、抽查检索结果正常。
+
+**观测**
+
+- Cloudflare Analytics：流量与错误率。
+- Tunnel 健康状态：Zero Trust 控制台可见隧道在线情况。
+- 后端 `/actuator/health`：应用健康检查。
+- 可选：上线时用 Orca 自动化定时 curl 健康接口，异常时提醒 Owner。
+
+## 10. 待确认事项（Owner，上线前拍板即可，不阻塞开发）
+
+| # | 事项 | 选项 / 动作 | 说明 |
+|---|---|---|---|
+| 1 | 源站选型 | 家用常开电脑 / 廉价 VPS | 对比见 §4.5 |
+| 2 | 域名 | 已有域名 / 新购一个 | NS 需托管到 Cloudflare |
+| 3 | 访问范围 | 私人使用 → 启用 Cloudflare Access；公开 → 后端加鉴权 | 影响安全配置 |
+| 4 | API Key 申请 | DeepSeek、智谱各一个，Owner 本人申请 | 只进源站 `.env`，不发群聊 |
+| 5 | 备份策略 | 每日 `pg_dump` → 第二目录 + Cloudflare R2 | 确认 R2 开通与额度 |
+
+## 11. CI/CD 建议
+
+个人项目保持简单，不引 K8s：
+
+- 前端：直接用 Cloudflare Pages 的 Git 集成，推主分支自动构建发布，无需额外流水线。
+- 后端：GitHub Actions 构建镜像（模板见附录 C），打 tag 推到 GHCR；源站 `docker compose pull && docker compose up -d` 完成更新。
+- 不引入 Kubernetes 或复杂编排，一台源站加 compose 足够。
+
+## 12. 成本估算
+
+| 项目 | 费用 | 说明 |
+|---|---|---|
+| Pages / Tunnel / R2（10GB）/ Access | ≈ 0 | 免费额度内 |
+| 域名 | 约 ¥60/年 | 一次性年费 |
+| VPS（可选） | 约 ¥30–60/月 | 仅源站选 VPS 时产生 |
+| LLM API（DeepSeek / 智谱） | 按量付费 | 用多少付多少 |
+
+个人自用场景下，固定成本基本只有域名；源站选家用常开电脑则没有 VPS 月费。
+
+## v0.2 待办
+
+- architect / dev 确认后端最终形态：`rag_learning` 目前是纯 Java CLI，转 Spring Boot 后本文档 §4.2 / 附录 B / 附录 C 需复核修订。
+- 上线前重新确认 Cloudflare Containers 的产品状态与免费额度（§6 观察项）。
+- Owner 确认 §10 后出 v0.2，把决策结果回填正文。
+- 架构师的 `docs/02-技术方案.md` 产出后与本文档对齐（截至 v0.1 该文件尚未创建，暂无可核对内容）。
+
+## 附录 A：本地 dev 环境（以 deploy/ 实际文件为准）
+
+- 部署配置在仓库 `deploy/docker-compose.yml`，**以实际文件为准**，本文档不复述其内容。
+- 仓库根 `.env` 提供 `DB_USER` / `DB_PASSWORD` / `DB_NAME` / `DB_PORT`，已被 `.gitignore` 覆盖；模板见 `.env.example`。
+- `deploy/init/01-init.sql`：建库时创建 `vector` 扩展。
+- 启动（仓库根目录执行）：`docker compose --env-file .env -f deploy/docker-compose.yml up -d`。
+- 现状：容器 `kb-postgres` 运行中，端口 5432，数据库 `knowledge_base`，明细见 §3.1。
+
+## 附录 B：docker-compose.prod.yml 骨架
+
+目标形态（转 Spring Boot 后按实际工程调整）；`${...}` 全部来自源站 `.env`：
+
+```yaml
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: knowledge_base
+      POSTGRES_USER: kb
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - kb_pgdata:/var/lib/postgresql/data
+      - ./init:/docker-entrypoint-initdb.d:ro   # 首次建卷时执行，含创建 vector 扩展
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kb -d knowledge_base"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    # 不写 ports：数据库仅在 compose 内网可达
+
+  backend:
+    build: ./backend        # Dockerfile 见附录 C
+    restart: unless-stopped
+    environment:
+      DB_URI: jdbc:postgresql://postgres:5432/knowledge_base?sslmode=disable
+      DB_USERNAME: kb
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY}
+      ZAI_API_KEY: ${ZAI_API_KEY}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # 不写 ports：cloudflared 经 compose 网络访问 backend:8080
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --token ${TUNNEL_TOKEN} run
+    depends_on:
+      - backend
+
+volumes:
+  kb_pgdata:
+```
+
+依赖顺序：postgres（healthy）→ backend → cloudflared；数据库与后端均不向宿主机暴露端口。
+
+## 附录 C：后端 Dockerfile 模板
+
+多阶段构建：构建阶段用 Maven 加 JDK 21，运行阶段只带 JRE，镜像更小：
+
+```dockerfile
+# ---- 构建阶段 ----
+FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /app
+COPY pom.xml .
+RUN mvn -B dependency:go-offline
+COPY src ./src
+RUN mvn -B -DskipTests package
+
+# ---- 运行阶段 ----
+FROM eclipse-temurin:21-jre
+WORKDIR /app
+COPY --from=build /app/target/*.jar app.jar
+EXPOSE 8080
+ENTRYPOINT ["java", "-jar", "app.jar"]
+```
+
+## 附录 D：cloudflared token 模式
+
+- 采用**控制台托管（token 模式）**：Tunnel 的路由与公共主机名绑定全部在 Zero Trust 控制台配置，源站不写 `config.yml`。
+- 源站只需一条命令：`tunnel --token ${TUNNEL_TOKEN} run`，token 来自源站 `.env`。
+- 调整绑定（如改 `kb-api.<域名>` 的指向）在控制台操作，源站无需重启容器。
+
+## 附录 E：前端 Pages 构建与 SPA 回退
+
+- SPA 回退文件：仓库放 `frontend/public/_redirects`，内容一行：
+
+  ```
+  /* /index.html 200
+  ```
+
+  Vite 构建会把它带进 `dist/`，前端路由刷新不再 404。
+- 环境变量：Pages 构建设置里配 `VITE_API_BASE_URL`，只填后端地址（如 `https://kb-api.<域名>`）。
+- 构建命令 `npm run build`，产物目录 `dist/`。
+
+---
+
+维护者：运维；变更记录 v0.1 2026-12-05。
