@@ -100,9 +100,21 @@ class CategoryServiceTest {
     void update_sameName_skipsDuplicateCheck() {
         var existing = storedCategory("现名");
         when(repository.findById(existing.id())).thenReturn(Optional.of(existing));
+        when(repository.update(any(CategoryUpdate.class))).thenReturn(true);
         service.update(existing.id(), "现名", "新描述", 0);
         verify(repository, never()).existsByName(anyString());
         verify(repository).update(any(CategoryUpdate.class));
+    }
+
+    /** A2：仓储层 UPDATE 条件不满足（并发修改）时服务层映射为 409。 */
+    @Test
+    void update_repositoryReportsConflict_throwsVersionConflict() {
+        var existing = storedCategory("现名");
+        when(repository.findById(existing.id())).thenReturn(Optional.of(existing));
+        when(repository.update(any(CategoryUpdate.class))).thenReturn(false);
+        assertThatThrownBy(() -> service.update(existing.id(), "新名", null, 0))
+                .isInstanceOf(ApiException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.CATEGORY_VERSION_CONFLICT);
     }
 
     @Test

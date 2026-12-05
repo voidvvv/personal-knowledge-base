@@ -106,20 +106,19 @@ public class JdbcCategoryRepository implements CategoryRepository {
     }
 
     @Override
-    public void update(CategoryUpdate update) {
+    public boolean update(CategoryUpdate update) {
         int updated = jdbcClient.sql("""
                 UPDATE kb_category
-                SET name = :name, description = :description, version = :version, updated_at = now()
-                WHERE id = :id
+                SET name = :name, description = :description,
+                    version = :expectedVersion + 1, updated_at = now()
+                WHERE id = :id AND version = :expectedVersion
                 """)
                 .param("id", update.id())
                 .param("name", update.name())
                 .param("description", update.description())
-                .param("version", update.version())
+                .param("expectedVersion", update.expectedVersion())
                 .update();
-        if (updated == 0) {
-            throw new ApiException(ErrorCode.NOT_FOUND, "知识库不存在");
-        }
+        return updated == 1;
     }
 
     @Override

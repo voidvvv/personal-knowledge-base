@@ -20,7 +20,11 @@ public interface CategoryRepository {
 
     long countBySearchPattern(String searchPattern);
 
-    void update(CategoryUpdate update);
+    /**
+     * A2 乐观锁更新：UPDATE 带 WHERE version = :expectedVersion，影响行数为 0
+     * 表示已被并发修改或不存在，返回 false（服务层映射为 409）。
+     */
+    boolean update(CategoryUpdate update);
 
     void deleteById(UUID id);
 

@@ -85,7 +85,11 @@ public class CategoryService {
         if (!name.equals(current.name()) && repository.existsByName(name)) {
             throw new ApiException(ErrorCode.CATEGORY_NAME_DUPLICATE, DUPLICATE_PREFIX + name + "”已存在");
         }
-        repository.update(new CategoryUpdate(id, name, description, current.version() + 1));
+        // A2：UPDATE 带 version 条件（乐观锁核心），数据库端判定并发冲突
+        boolean updated = repository.update(new CategoryUpdate(id, name, description, current.version()));
+        if (!updated) {
+            throw new ApiException(ErrorCode.CATEGORY_VERSION_CONFLICT, VERSION_CONFLICT_MESSAGE);
+        }
         return get(id);
     }
 
