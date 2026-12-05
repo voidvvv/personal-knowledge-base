@@ -1,16 +1,18 @@
 import { MenuFoldOutlined, MenuUnfoldOutlined } from '@ant-design/icons'
 import { Button, Layout, Menu } from 'antd'
-import { useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router'
 import { MESSAGES } from '@/i18n/zh-CN'
+import { useUiStore } from '@/stores/uiStore'
 
 const { Header, Sider, Content } = Layout
 
 /**
  * 全局布局（9.2 v1.1）：左侧固定导航（可折叠），顶部栏，内容区最大 1280px 居中。
+ * 折叠状态收敛到 uiStore（9.4 界面状态放 Zustand）。
  */
 export function AppLayout() {
-  const [isCollapsed, setIsCollapsed] = useState(false)
+  const isCollapsed = useUiStore((state) => state.isSidebarCollapsed)
+  const toggleSidebar = useUiStore((state) => state.toggleSidebar)
   const navigate = useNavigate()
   const { pathname } = useLocation()
 
@@ -32,7 +34,7 @@ export function AppLayout() {
         style={{ background: 'var(--kb-color-sidebar)' }}
       >
         <div className="flex h-16 items-center justify-center font-semibold">
-          {isCollapsed ? 'KB' : '个人知识库'}
+          {isCollapsed ? 'KB' : MESSAGES.appTitle}
         </div>
         <Menu
           mode="vertical"
@@ -45,9 +47,9 @@ export function AppLayout() {
         <Header style={{ background: 'var(--kb-color-sidebar)' }}>
           <Button
             type="text"
-            aria-label="折叠侧边栏"
+            aria-label={MESSAGES.layout.toggleSidebar}
             icon={isCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-            onClick={() => setIsCollapsed(!isCollapsed)}
+            onClick={() => toggleSidebar()}
           />
         </Header>
         <Content style={{ padding: 24 }}>

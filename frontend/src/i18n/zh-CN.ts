@@ -3,6 +3,9 @@
  */
 export const MESSAGES = {
   appTitle: '个人知识库',
+  layout: {
+    toggleSidebar: '折叠侧边栏',
+  },
   nav: {
     overview: '总览',
     kb: '知识库',
