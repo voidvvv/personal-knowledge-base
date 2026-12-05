@@ -77,6 +77,13 @@ class WebPageFetchIntegrationTest extends com.zhaokx.personalkb.AbstractIntegrat
         server.createContext("/pdf", exchange -> respond(exchange, 200, "application/pdf", "%PDF-1.4 fake"));
         server.createContext("/notext", exchange -> respond(exchange, 200, "text/html; charset=utf-8",
                 "<html><body><script>var a=1;</script></body></html>"));
+        java.util.concurrent.atomic.AtomicInteger version = new java.util.concurrent.atomic.AtomicInteger();
+        server.createContext("/changing", exchange -> {
+            int v = version.incrementAndGet();
+            respond(exchange, 200, "text/html; charset=utf-8",
+                    "<html><head><title>可变页 v" + v + "</title></head><body><p>这是第 " + v
+                            + " 版页面正文内容，长度足够切片。</p></body></html>");
+        });
         server.createContext("/slow", exchange -> {
             try {
                 Thread.sleep(3000);
@@ -289,6 +296,25 @@ class WebPageFetchIntegrationTest extends com.zhaokx.personalkb.AbstractIntegrat
         var response = post("{\"url\":\"http://web-fixture.test:" + port + "/big\",\"categoryId\":\"" + categoryId + "\"}", 422);
         assertThat(response.path("code").asString()).isEqualTo("WEB_PAGE_TOO_LARGE");
         assertThat(documentCount()).isEqualTo(before);
+    }
+
+    @Test
+    void sameUrlContentChanged_updatesExistingDocument() throws Exception {
+        String categoryId = createCategory();
+        String url = "http://web-fixture.test:" + port + "/changing";
+        var first = post(webCollectBody(url, categoryId), 202);
+        String docId = first.path("data").path("documentId").asString();
+        assertThat(awaitTerminal(docId)).isEqualTo("READY");
+        JsonNode doc1 = getDocument(docId, 200);
+        assertThat(doc1.path("data").path("title").asString()).isEqualTo("可变页 v1");
+
+        var second = post(webCollectBody(url, categoryId), 202);
+        assertThat(second.path("data").path("changed").asBoolean()).isTrue();
+        assertThat(second.path("data").path("documentId").asString()).isEqualTo(docId);
+        assertThat(awaitTerminal(docId)).isEqualTo("READY");
+        JsonNode doc2 = getDocument(docId, 200);
+        assertThat(doc2.path("data").path("title").asString()).isEqualTo("可变页 v2");
+        assertThat(doc2.path("data").path("chunkCount").asLong()).isGreaterThan(0);
     }
 
     @Test
