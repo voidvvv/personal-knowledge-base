@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router'
 import App from '../App'
 import ChatPage from './ChatPage'
@@ -8,6 +8,15 @@ import KbPage from './KbPage'
 import NotFoundPage from './NotFoundPage'
 import OverviewPage from './OverviewPage'
 import StylesPage from './dev/StylesPage'
+import { renderWithProviders } from '../test/utils'
+
+vi.mock('@/features/category/api', () => ({
+  createCategory: vi.fn(),
+  updateCategory: vi.fn(),
+  deleteCategory: vi.fn(),
+  fetchCategories: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, limit: 20 }),
+  fetchCategory: vi.fn(),
+}))
 
 /** 页面骨架与 App 组合可渲染。 */
 describe('pages', () => {
@@ -31,7 +40,7 @@ describe('pages', () => {
     expect(screen.getByText('Tailwind 工具类')).toBeInTheDocument()
   })
 
-  it('eachSkeletonPage_rendersItsTitle', () => {
+  it('eachSkeletonPage_rendersItsTitle', async () => {
     const cases = [
       [KbPage, '知识库管理'],
       [DocumentsPage, '文档管理'],
@@ -39,7 +48,7 @@ describe('pages', () => {
       [OverviewPage, '总览'],
     ] as const
     for (const [Page, title] of cases) {
-      const view = render(<Page />)
+      const view = renderWithProviders(<Page />)
       expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(title)
       view.unmount()
     }

@@ -1,14 +1,112 @@
-import { Typography } from 'antd'
+import { App, Button, Input, Typography } from 'antd'
+import { useCallback, useState } from 'react'
+import { ApiError } from '@/shared/api/client'
 import { MESSAGES } from '@/i18n/zh-CN'
+import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue'
+import { useCategories, useDeleteCategory } from '@/features/category/hooks'
+import { CategoryFormModal } from '@/features/category/components/CategoryFormModal'
+import { CategoryTable } from '@/features/category/components/CategoryTable'
+import type { Category } from '@/shared/api/schemas'
+
+const DEFAULT_PAGE = 1
+const DEFAULT_LIMIT = 20
+const SEARCH_DEBOUNCE_MS = 300
 
 /**
- * 页面骨架：知识库管理（具体功能在后续里程碑实现）。
+ * 9.3 知识库管理页：列表 + 行内操作 + 新建/编辑弹窗 + 两级删除确认。
  */
 export default function KbPage() {
+  const { modal, message } = App.useApp()
+  const [page, setPage] = useState(DEFAULT_PAGE)
+  const [limit, setLimit] = useState(DEFAULT_LIMIT)
+  const [searchText, setSearchText] = useState('')
+  const keyword = useDebouncedValue(searchText, SEARCH_DEBOUNCE_MS)
+  const params = { page, limit, keyword: keyword || undefined }
+  const query = useCategories(params)
+  const deleteMutation = useDeleteCategory()
+  const [formOpen, setFormOpen] = useState(false)
+  const [editing, setEditing] = useState<Category | null>(null)
+
+  const openCreate = useCallback(() => {
+    setEditing(null)
+    setFormOpen(true)
+  }, [])
+
+  const openEdit = useCallback((category: Category) => {
+    setEditing(category)
+    setFormOpen(true)
+  }, [])
+
+  const handlePageChange = useCallback((nextPage: number, nextLimit: number) => {
+    setPage(nextPage)
+    setLimit(nextLimit)
+  }, [])
+
+  const confirmForceDelete = useCallback((category: Category, reason: string) => {
+    modal.confirm({
+      title: MESSAGES.kb.forceDeleteTitle,
+      content: reason + '。' + MESSAGES.kb.forceDeleteContent,
+      okText: MESSAGES.kb.forceDeleteOk,
+      okButtonProps: { danger: true },
+      cancelText: MESSAGES.common.cancel,
+      onOk: async () => {
+        await deleteMutation.mutateAsync({ id: category.id, force: true })
+      },
+    })
+  }, [modal, deleteMutation])
+
+  const handleDelete = useCallback((category: Category) => {
+    modal.confirm({
+      title: MESSAGES.kb.deleteConfirmTitlePrefix + '“' + category.name + '”？',
+      content: MESSAGES.kb.deleteEmptyConfirm,
+      okText: MESSAGES.kb.deleteOk,
+      okButtonProps: { danger: true },
+      cancelText: MESSAGES.common.cancel,
+      onOk: async () => {
+        try {
+          await deleteMutation.mutateAsync({ id: category.id, force: false })
+          message.success(MESSAGES.kb.deletedMessage)
+        } catch (error) {
+          if (error instanceof ApiError && error.code === 'CATEGORY_NOT_EMPTY') {
+            confirmForceDelete(category, error.message)
+          } else {
+            message.error(error instanceof Error ? error.message : MESSAGES.kb.deleteFailed)
+          }
+        }
+      },
+    })
+  }, [modal, message, deleteMutation, confirmForceDelete])
+
   return (
     <div>
-      <Typography.Title level={1}>{MESSAGES.pages.kb}</Typography.Title>
-      <Typography.Text type="secondary">{MESSAGES.placeholders.kb}</Typography.Text>
+      <div className='flex items-center justify-between'>
+        <Typography.Title level={1}>{MESSAGES.pages.kb}</Typography.Title>
+        <Button type='primary' onClick={openCreate}>
+          {MESSAGES.kb.newButton}
+        </Button>
+      </div>
+      <div className='mb-4 mt-2'>
+        <Input
+          allowClear
+          placeholder={MESSAGES.kb.searchPlaceholder}
+          value={searchText}
+          onChange={(event) => {
+            setSearchText(event.target.value)
+            setPage(DEFAULT_PAGE)
+          }}
+          style={{ maxWidth: 320 }}
+        />
+      </div>
+      <CategoryTable
+        data={query.data}
+        isLoading={query.isLoading}
+        page={page}
+        limit={limit}
+        onPageChange={handlePageChange}
+        onEdit={openEdit}
+        onDelete={handleDelete}
+      />
+      <CategoryFormModal open={formOpen} initial={editing} onClose={() => setFormOpen(false)} />
     </div>
   )
 }

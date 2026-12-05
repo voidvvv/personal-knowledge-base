@@ -1,0 +1,62 @@
+import { Button, Table } from 'antd'
+import type { TableColumnsType } from 'antd'
+import dayjs from 'dayjs'
+import { MESSAGES } from '@/i18n/zh-CN'
+import type { Category, Page } from '@/shared/api/schemas'
+
+interface CategoryTableProps {
+  data: Page<Category> | undefined
+  isLoading: boolean
+  page: number
+  limit: number
+  onPageChange: (page: number, limit: number) => void
+  onEdit: (category: Category) => void
+  onDelete: (category: Category) => void
+}
+
+const TIME_FORMAT = 'YYYY-MM-DD HH:mm'
+
+/** 9.3 列表：名称、描述、文档数、创建时间；行内操作是编辑和删除。 */
+export function CategoryTable(props: CategoryTableProps) {
+  const columns: TableColumnsType<Category> = [
+    { title: MESSAGES.kb.columns.name, dataIndex: 'name' },
+    { title: MESSAGES.kb.columns.description, dataIndex: 'description' },
+    { title: MESSAGES.kb.columns.documentCount, dataIndex: 'documentCount', width: 90 },
+    {
+      title: MESSAGES.kb.columns.createdAt,
+      dataIndex: 'createdAt',
+      render: (value: string) => dayjs(value).format(TIME_FORMAT),
+    },
+    {
+      title: MESSAGES.kb.columns.actions,
+      key: 'actions',
+      render: (_, category) => (
+        <>
+          <Button type='link' size='small' onClick={() => props.onEdit(category)}>
+            {MESSAGES.kb.editAction}
+          </Button>
+          <Button type='link' danger size='small' onClick={() => props.onDelete(category)}>
+            {MESSAGES.kb.deleteAction}
+          </Button>
+        </>
+      ),
+    },
+  ]
+  return (
+    <Table<Category>
+      rowKey='id'
+      columns={columns}
+      dataSource={props.data?.items ?? []}
+      loading={props.isLoading}
+      locale={{ emptyText: MESSAGES.kb.emptyGuide }}
+      pagination={{
+        current: props.page,
+        pageSize: props.limit,
+        total: props.data?.total ?? 0,
+        showSizeChanger: true,
+        pageSizeOptions: [10, 20, 50],
+        onChange: (nextPage, nextLimit) => props.onPageChange(nextPage, nextLimit),
+      }}
+    />
+  )
+}

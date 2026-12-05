@@ -1,0 +1,90 @@
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import { ApiError } from '@/shared/api/client'
+import { renderWithProviders } from '@/test/utils'
+import KbPage from './KbPage'
+import { deleteCategory, fetchCategories } from '@/features/category/api'
+import type { Category } from '@/shared/api/schemas'
+
+vi.mock('@/features/category/api', () => ({
+  createCategory: vi.fn(),
+  updateCategory: vi.fn(),
+  deleteCategory: vi.fn(),
+  fetchCategories: vi.fn(),
+  fetchCategory: vi.fn(),
+}))
+
+const sample: Category = {
+  id: 'aaaaaaa1-0000-4000-8000-000000000001',
+  name: '技术文档',
+  description: '技术资料',
+  documentCount: 3,
+  readyDocumentCount: 2,
+  chunkCount: 100,
+  version: 1,
+  createdAt: '2026-12-05T02:00:00Z',
+  updatedAt: '2026-12-05T02:00:00Z',
+}
+
+function mockPage(items: Category[], total = items.length) {
+  vi.mocked(fetchCategories).mockResolvedValue({ items, total, page: 1, limit: 20 })
+}
+
+function renderPage() {
+  return renderWithProviders(<KbPage />)
+}
+
+describe('KbPage', () => {
+  it('table_rendersRowsFromQuery', async () => {
+    mockPage([sample])
+    renderPage()
+    expect(await screen.findByText('技术文档')).toBeInTheDocument()
+    expect(screen.getByText('技术资料')).toBeInTheDocument()
+    expect(screen.getByText('3')).toBeInTheDocument()
+  })
+
+  it('emptyState_showsGuideText', async () => {
+    mockPage([])
+    renderPage()
+    expect(await screen.findByText('还没有知识库，点击右上角"新建知识库"')).toBeInTheDocument()
+  })
+
+  it('deleteEmpty_singleConfirm_deletesWithoutForce', async () => {
+    mockPage([sample])
+    vi.mocked(deleteCategory).mockResolvedValue(undefined)
+    renderPage()
+    await screen.findByText('技术文档')
+    await userEvent.click(screen.getByRole('button', { name: /删\s*除/ }))
+    await userEvent.click(await screen.findByRole('button', { name: '确认删除' }))
+    await waitFor(() => {
+      expect(deleteCategory).toHaveBeenCalledWith(sample.id, false)
+    })
+  })
+
+  it('deleteNonEmpty_secondConfirm_offersForceDelete', async () => {
+    mockPage([sample])
+    vi.mocked(deleteCategory).mockRejectedValueOnce(
+      new ApiError(409, 'CATEGORY_NOT_EMPTY', '该知识库包含 2 个文档、1 个会话，无法直接删除；确认后将连同这些内容一起删除', null, null),
+    )
+    vi.mocked(deleteCategory).mockResolvedValueOnce(undefined)
+    renderPage()
+    await screen.findByText('技术文档')
+    await userEvent.click(screen.getByRole('button', { name: /删\s*除/ }))
+    await userEvent.click(await screen.findByRole('button', { name: '确认删除' }))
+    await userEvent.click(await screen.findByRole('button', { name: '确认删除全部内容' }))
+    await waitFor(() => {
+      expect(deleteCategory).toHaveBeenNthCalledWith(2, sample.id, true)
+    })
+  })
+
+  it('searchInput_refetchesWithKeywordAfterDebounce', async () => {
+    mockPage([sample])
+    renderPage()
+    await screen.findByText('技术文档')
+    await userEvent.type(screen.getByPlaceholderText('按名称搜索'), '技术')
+    await waitFor(() => {
+      expect(fetchCategories).toHaveBeenLastCalledWith(expect.objectContaining({ keyword: '技术' }))
+    }, { timeout: 3000 })
+  })
+})
