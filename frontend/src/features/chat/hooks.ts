@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { createSession, deleteSession as apiDeleteSession } from './api'
 import { useChatStore } from './chatStore'
 import { streamChat } from '@/shared/sse/useChatStream'
@@ -10,13 +10,17 @@ import { MESSAGES } from '@/i18n/zh-CN'
  */
 export function useChatSession(selectedCategoryId: string | null) {
   const store = useChatStore()
-  const controllerRef = useRef(new AbortController())
+  // F1（M4 评审）：controller 每次发送时新建——挂载时建一个、stop 后永不重建的写法
+  // 会让后续发送一直带着已 abort 的 signal，全部立即失败
+  const controllerRef = useRef<AbortController | null>(null)
   const sendingRef = useRef(false)
 
   const send = useCallback(async (question: string) => {
     if (selectedCategoryId === null || store.isStreaming || sendingRef.current) {
       return
     }
+    const controller = new AbortController()
+    controllerRef.current = controller
     sendingRef.current = true
     store.setError(null)
     store.appendUserMessage(question)
@@ -39,11 +43,11 @@ export function useChatSession(selectedCategoryId: string | null) {
           onDone: (usage) => store.finishAssistant(assistantId, usage),
           onError: (message) => store.failAssistant(assistantId, message),
         },
-        controllerRef.current.signal,
+        controller.signal,
       )
     } catch (error) {
       // 停止按钮触发的是主动断开：按完成收尾；其余错误在气泡内显示并提供重试
-      if (controllerRef.current.signal.aborted) {
+      if (controller.signal.aborted) {
         store.finishAssistant(assistantId, null)
       } else {
         const message = error instanceof ApiError ? error.message : MESSAGES.chat.streamFailed
@@ -55,12 +59,12 @@ export function useChatSession(selectedCategoryId: string | null) {
   }, [selectedCategoryId, store])
 
   const stop = useCallback(() => {
-    controllerRef.current.abort()
+    controllerRef.current?.abort()
   }, [])
 
   const clearSession = useCallback(async () => {
     const sid = store.sessionId
-    controllerRef.current.abort()
+    controllerRef.current?.abort()
     if (sid !== null) {
       try {
         await apiDeleteSession(sid)
@@ -70,6 +74,9 @@ export function useChatSession(selectedCategoryId: string | null) {
     }
     store.reset()
   }, [store])
+
+  // F4（M4 评审）：组件卸载即中断进行中的流，不留悬挂的上游请求
+  useEffect(() => () => controllerRef.current?.abort(), [])
 
   return { send, stop, clearSession }
 }

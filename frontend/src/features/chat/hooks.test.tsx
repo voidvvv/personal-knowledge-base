@@ -79,4 +79,66 @@ describe('useChatSession', () => {
     expect(assistant?.status).toBe('ERROR')
     expect(assistant?.errorMessage).toBe('对话模型服务暂时不可用')
   })
+
+  it('stop_thenResend_streamsNormally', async () => {
+    // F1：停止后 controller 必须重建，否则后续每次发送都带着已 abort 的 signal
+    streamMock.mockImplementation(() => {
+      if (streamMock.mock.calls.length === 1) {
+        return new Promise<void>((_, reject) => {
+          setTimeout(() => reject(new DOMException('aborted', 'AbortError')), 20)
+        })
+      }
+      return new Promise<void>((resolve) => {
+        setTimeout(() => {
+          const handlers = streamMock.mock.calls[1][1]
+          handlers.onDelta('流式内容', null)
+          handlers.onDone({ promptTokens: 10, completionTokens: 5 })
+          resolve()
+        }, 20)
+      })
+    })
+    const { result } = renderHook(() => useChatSession('cat-1'))
+    act(() => {
+      void result.current.send('第一问')
+    })
+    await waitFor(() => expect(useChatStore.getState().isStreaming).toBe(true))
+    act(() => {
+      result.current.stop()
+    })
+    await waitFor(() => expect(useChatStore.getState().isStreaming).toBe(false))
+    act(() => {
+      void result.current.send('第二问')
+    })
+    await waitFor(() => expect(useChatStore.getState().isStreaming).toBe(false))
+    // 第二次发送的 signal 必须是新的、未中止的
+    expect(streamMock).toHaveBeenCalledTimes(2)
+    const secondSignal = streamMock.mock.calls[1][2] as AbortSignal
+    expect(secondSignal.aborted).toBe(false)
+    const assistants = useChatStore.getState().messages.filter((m) => m.role === 'ASSISTANT')
+    expect(assistants).toHaveLength(2)
+    expect(assistants[1].content).toBe('流式内容')
+    expect(assistants[1].status).toBe('COMPLETE')
+  })
+
+  it('unmount_abortsActiveStream', async () => {
+    // F4：组件卸载时中断进行中的流
+    const signals: AbortSignal[] = []
+    streamMock.mockImplementation((...args: unknown[]) => {
+      const signal = args[2] as AbortSignal
+      signals.push(signal)
+      return new Promise<void>((_, reject) => {
+        signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+      })
+    })
+    const { result, unmount } = renderHook(() => useChatSession('cat-1'))
+    act(() => {
+      void result.current.send('问题')
+    })
+    await waitFor(() => expect(useChatStore.getState().isStreaming).toBe(true))
+    unmount()
+    await waitFor(() => expect(useChatStore.getState().isStreaming).toBe(false))
+    expect(signals[0].aborted).toBe(true)
+    const assistant = useChatStore.getState().messages.find((m) => m.role === 'ASSISTANT')
+    expect(assistant?.status).toBe('COMPLETE')
+  })
 })
