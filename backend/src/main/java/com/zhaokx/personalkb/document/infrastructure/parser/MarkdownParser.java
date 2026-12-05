@@ -21,6 +21,8 @@ public class MarkdownParser implements DocumentParser {
     private static final Pattern TABLE_SEPARATOR = Pattern.compile("^\\s*\\|?(\\s*:?-+:?\\s*\\|)+\\s*:?-+:?\\s*\\|?\\s*$");
     private static final Pattern LIST_ITEM = Pattern.compile("^\\s*(?:[-*+]|\\d+[.)])\\s+");
     private static final Pattern FENCE = Pattern.compile("^\\s*(```|~~~)");
+    /** B8：关闭围栏要求围栏独占一行（CommonMark：关闭围栏后只能有空白）；带信息串的围栏行（如 ```java）不关闭围栏。 */
+    private static final Pattern FENCE_LINE_ONLY = Pattern.compile("^\\s*(```|~~~)\\s*$");
 
     @Override
     public ParsedDocument parse(InputStream content) throws IOException {
@@ -28,12 +30,16 @@ public class MarkdownParser implements DocumentParser {
         List<ParsedBlock> blocks = new ArrayList<>();
         boolean inCodeFence = false;
         for (String line : text.split("\\R", -1)) {
-            if (FENCE.matcher(line).find()) {
-                inCodeFence = !inCodeFence;
+            // B8：lookingAt 只认行首围栏标记，行内出现 ``` 的普通段落不切换围栏
+            if (inCodeFence) {
+                if (FENCE_LINE_ONLY.matcher(line).lookingAt()) {
+                    inCodeFence = false;
+                }
                 blocks.add(new ParsedBlock(BlockType.CODE_BLOCK, line.strip(), 0));
                 continue;
             }
-            if (inCodeFence) {
+            if (FENCE.matcher(line).lookingAt()) {
+                inCodeFence = true;
                 blocks.add(new ParsedBlock(BlockType.CODE_BLOCK, line.strip(), 0));
                 continue;
             }
