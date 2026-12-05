@@ -34,14 +34,14 @@ class PropertiesValidationTest {
 
     @Test
     void chatHistoryRounds_mustBeNonNegative() {
-        assertThatThrownBy(() -> new ChatProperties(-1, 100))
+        assertThatThrownBy(() -> new ChatProperties(-1, 100, 30))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("CHAT_HISTORY_ROUNDS");
     }
 
     @Test
     void chatMaxQuestionChars_mustBePositive() {
-        assertThatThrownBy(() -> new ChatProperties(1, 0))
+        assertThatThrownBy(() -> new ChatProperties(1, 0, 30))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("CHAT_MAX_QUESTION_CHARS");
     }

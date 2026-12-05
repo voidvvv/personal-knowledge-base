@@ -8,11 +8,15 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "app.chat")
 public record ChatProperties(
         int historyRounds,
-        int maxQuestionChars) {
+        int maxQuestionChars,
+        int sessionRetentionDays) {
 
     public ChatProperties {
         if (historyRounds < 0 || maxQuestionChars < 1) {
             throw new IllegalArgumentException("CHAT_HISTORY_ROUNDS 必须非负；CHAT_MAX_QUESTION_CHARS 必须为正");
+        }
+        if (sessionRetentionDays < 0) {
+            throw new IllegalArgumentException("CHAT_SESSION_RETENTION_DAYS 不能为负");
         }
     }
 }

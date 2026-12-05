@@ -70,6 +70,7 @@ app:
   chat:
     history-rounds: ${CHAT_HISTORY_ROUNDS:6}
     max-question-chars: ${CHAT_MAX_QUESTION_CHARS:4000}
+    session-retention-days: ${CHAT_SESSION_RETENTION_DAYS:30}
   ingest:
     max-file-size-mb: ${INGEST_MAX_FILE_SIZE_MB:20}
     max-files-per-request: ${INGEST_MAX_FILES_PER_REQUEST:5}

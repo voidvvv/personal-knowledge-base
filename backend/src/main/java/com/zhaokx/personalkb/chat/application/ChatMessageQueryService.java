@@ -1,0 +1,76 @@
+package com.zhaokx.personalkb.chat.application;
+
+import com.zhaokx.personalkb.chat.api.ChatCitationResponse;
+import com.zhaokx.personalkb.chat.api.ChatMessageResponse;
+import com.zhaokx.personalkb.chat.domain.ChatCitation;
+import com.zhaokx.personalkb.chat.domain.ChatMessage;
+import com.zhaokx.personalkb.chat.domain.ChatMessageRepository;
+import com.zhaokx.personalkb.chat.domain.ChatCitationRepository;
+import com.zhaokx.personalkb.chat.domain.MessageRole;
+import com.zhaokx.personalkb.common.api.PageResponse;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 7.7 消息查询（供自动化测试与排障）。助手消息带 citations。
+ */
+@Service
+public class ChatMessageQueryService {
+
+    private final ChatMessageRepository messageRepository;
+    private final ChatCitationRepository citationRepository;
+
+    public ChatMessageQueryService(ChatMessageRepository messageRepository,
+            ChatCitationRepository citationRepository) {
+        this.messageRepository = messageRepository;
+        this.citationRepository = citationRepository;
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<ChatMessageResponse> messagePage(UUID sessionId, int page, int limit) {
+        long total = messageRepository.countBySession(sessionId);
+        List<ChatMessage> messages =
+                messageRepository.findBySession(sessionId, (page - 1) * limit, limit);
+        List<UUID> assistantIds = messages.stream()
+                .filter(m -> m.role() == MessageRole.ASSISTANT)
+                .map(ChatMessage::id)
+                .toList();
+        java.util.Map<UUID, List<ChatCitation>> citationsByMessage = citationRepository.findByMessages(assistantIds)
+                .stream()
+                .collect(Collectors.groupingBy(ChatCitation::messageId));
+        List<ChatMessageResponse> items = new ArrayList<>();
+        for (ChatMessage message : messages) {
+            items.add(toResponse(message, citationsByMessage));
+        }
+        return new PageResponse<>(items, total, page, limit);
+    }
+
+    @Transactional(readOnly = true)
+    public ChatMessageResponse getMessage(UUID messageId) {
+        ChatMessage message = messageRepository.findById(messageId)
+                .orElseThrow(() -> new com.zhaokx.personalkb.common.api.ApiException(
+                        com.zhaokx.personalkb.common.api.ErrorCode.NOT_FOUND, "消息不存在"));
+        return toResponse(message, java.util.Map.of());
+    }
+
+    private ChatMessageResponse toResponse(ChatMessage message,
+            java.util.Map<UUID, List<ChatCitation>> citationsByMessage) {
+        List<ChatCitation> citations = citationsByMessage.getOrDefault(message.id(), List.of());
+        return new ChatMessageResponse(
+                message.id(),
+                message.sessionId(),
+                message.role().name(),
+                message.content(),
+                message.status().name(),
+                message.errorMessage(),
+                message.model(),
+                message.promptTokens() == null ? null
+                        : new ChatMessageResponse.Usage(message.promptTokens(), message.completionTokens()),
+                citations.stream().map(ChatCitationResponse::from).toList(),
+                message.createdAt());
+    }
+}

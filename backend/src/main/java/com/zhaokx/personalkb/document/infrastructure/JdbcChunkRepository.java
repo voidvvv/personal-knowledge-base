@@ -4,6 +4,7 @@ import com.pgvector.PGvector;
 import com.zhaokx.personalkb.document.domain.Chunk;
 import com.zhaokx.personalkb.document.domain.ChunkInsert;
 import com.zhaokx.personalkb.document.domain.ChunkRepository;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -107,7 +108,27 @@ public class JdbcChunkRepository implements ChunkRepository {
 
     @Override
     public List<SimilarChunk> searchSimilar(UUID categoryId, double[] queryVector, UUID excludeChunkId, int limit) {
-        // SET LOCAL 只对当前事务生效：调用方（application 层）持有事务
+        List<RelevantChunk> rows = search(categoryId, queryVector, excludeChunkId, limit, MIN_SIMILARITY, limit);
+        List<SimilarChunk> result = new ArrayList<>();
+        for (RelevantChunk row : rows) {
+            result.add(new SimilarChunk(row.chunk(), row.similarity()));
+        }
+        return result;
+    }
+
+    @Override
+    public List<RelevantChunk> searchRelevant(UUID categoryId, double[] queryVector,
+            int candidateLimit, double minSimilarity, int topK) {
+        return search(categoryId, queryVector, null, candidateLimit, minSimilarity, topK);
+    }
+
+    /**
+     * 6.5 检索 SQL（物化 CTE + 迭代扫描，SET LOCAL 在调用方事务内生效）。
+     * /similar 与会话检索共用：/similar 无阈值（-1，兼容 mock 随机向量余弦为负），
+     * 会话检索带 RAG_MIN_SIMILARITY。SELECT 带 d.title 供引用快照使用。
+     */
+    private List<RelevantChunk> search(UUID categoryId, double[] queryVector, UUID excludeChunkId,
+            int candidateLimit, double minSimilarity, int topK) {
         jdbcClient.sql("SET LOCAL hnsw.ef_search = 100").update();
         jdbcClient.sql("SET LOCAL hnsw.iterative_scan = strict_order").update();
         PGvector query = toFloatVector(queryVector);
@@ -116,7 +137,7 @@ public class JdbcChunkRepository implements ChunkRepository {
                         WITH nearest AS MATERIALIZED (
                             SELECT k.id, k.document_id, k.category_id, k.chunk_index, k.heading_path,
                                    k.content, k.char_count, k.embedding_model, d.embedding_dimensions,
-                                   k.created_at,
+                                   d.title AS document_title, k.created_at,
                                    1 - (k.embedding <=> CAST(:queryVector AS vector)) AS similarity
                             FROM kb_chunk k
                             JOIN kb_document d ON d.id = k.document_id
@@ -132,10 +153,11 @@ public class JdbcChunkRepository implements ChunkRepository {
                 .param("queryVector", query)
                 .param("categoryId", categoryId)
                 .param("excludeChunkId", excludeChunkId)
-                .param("candidateLimit", limit)
-                .param("minSimilarity", MIN_SIMILARITY)
-                .param("topK", limit)
-                .query((rs, rowNum) -> new SimilarChunk(rowMapper.mapRow(rs, rowNum), rs.getDouble("similarity")))
+                .param("candidateLimit", candidateLimit)
+                .param("minSimilarity", minSimilarity)
+                .param("topK", topK)
+                .query((rs, rowNum) -> new RelevantChunk(rowMapper.mapRow(rs, rowNum),
+                        rs.getString("document_title"), rs.getDouble("similarity")))
                 .list();
     }
 
