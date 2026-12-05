@@ -1,13 +1,86 @@
 import { fetchEventSource } from '@microsoft/fetch-event-source'
 
+/** 7.7 sources 事件里的引用来源对象。 */
+export interface ChatCitation {
+  rank: number
+  chunkId: string
+  documentId: string
+  documentTitle: string
+  chunkIndex: number
+  content: string
+  similarity: number
+}
+
+/** 7.7 done 事件里的用量。 */
+export interface ChatUsage {
+  promptTokens: number
+  completionTokens: number
+}
+
 /**
- * 9.5 SSE 客户端：POST 发送问题，按 7.7 事件名分发。
- * 提问是写操作，onerror 抛出异常阻止库自动重连；停止按钮通过 AbortController。
+ * 9.5 SSE 客户端：POST 发送问题，按 7.7 事件名分发（sources、delta、done、error）。
+ * 提问是写操作，onerror 抛出异常阻止库自动重连；停止按钮通过 AbortController 中断。
  */
 export interface ChatStreamHandlers {
-  onDelta: (delta: string) => void
-  onComplete: () => void
+  onSources: (sources: readonly ChatCitation[]) => void
+  onDelta: (text: string, messageId: string | null) => void
+  onDone: (usage: ChatUsage | null) => void
   onError: (message: string) => void
+}
+
+/** 事件 data 是单行 JSON；解析失败按 null 处理（协议容错，后续按分支忽略）。 */
+function parseEventJson(raw: string | null | undefined): unknown {
+  if (!raw) {
+    return null
+  }
+  try {
+    return JSON.parse(raw)
+  } catch {
+    return null
+  }
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null
+}
+
+function toCitations(value: unknown): ChatCitation[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+  const citations: ChatCitation[] = []
+  for (const entry of value) {
+    const record = asRecord(entry)
+    if (
+      record !== null &&
+      typeof record.rank === 'number' &&
+      typeof record.chunkId === 'string' &&
+      typeof record.documentId === 'string' &&
+      typeof record.documentTitle === 'string' &&
+      typeof record.chunkIndex === 'number' &&
+      typeof record.content === 'string' &&
+      typeof record.similarity === 'number'
+    ) {
+      citations.push({
+        rank: record.rank,
+        chunkId: record.chunkId,
+        documentId: record.documentId,
+        documentTitle: record.documentTitle,
+        chunkIndex: record.chunkIndex,
+        content: record.content,
+        similarity: record.similarity,
+      })
+    }
+  }
+  return citations
+}
+
+function toUsage(value: unknown): ChatUsage | null {
+  const record = asRecord(value)
+  if (record === null || typeof record.promptTokens !== 'number' || typeof record.completionTokens !== 'number') {
+    return null
+  }
+  return { promptTokens: record.promptTokens, completionTokens: record.completionTokens }
 }
 
 export async function streamChat(
@@ -15,7 +88,6 @@ export async function streamChat(
   handlers: ChatStreamHandlers,
   signal: AbortSignal,
 ): Promise<void> {
-
   const base = import.meta.env.VITE_API_BASE_URL ?? ''
   await fetchEventSource(`${base}/api/v1/chat/sessions/${body.sessionId}/messages`, {
     method: 'POST',
@@ -33,12 +105,18 @@ export async function streamChat(
       }
     },
     onmessage(event) {
-      if (event.event === 'delta') {
-        handlers.onDelta(event.data ?? '')
-      } else if (event.event === 'complete') {
-        handlers.onComplete()
+      const record = asRecord(parseEventJson(event.data))
+      if (event.event === 'sources') {
+        handlers.onSources(toCitations(record?.sources))
+      } else if (event.event === 'delta') {
+        if (record !== null && typeof record.text === 'string') {
+          const messageId = typeof record.messageId === 'string' ? record.messageId : null
+          handlers.onDelta(record.text, messageId)
+        }
+      } else if (event.event === 'done') {
+        handlers.onDone(toUsage(record?.usage))
       } else if (event.event === 'error') {
-        handlers.onError(event.data ?? '对话失败')
+        handlers.onError(typeof record?.message === 'string' ? record.message : '对话失败')
       }
     },
     onerror(err) {
