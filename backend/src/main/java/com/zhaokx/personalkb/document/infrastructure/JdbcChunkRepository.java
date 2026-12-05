@@ -25,7 +25,8 @@ public class JdbcChunkRepository implements ChunkRepository {
             JOIN kb_document d ON d.id = k.document_id
             """;
 
-    private static final double MIN_SIMILARITY = 0.0;
+    /** /similar 不设相似度阈值（7.5 只说"同一知识库内最相似"）；-1 兼容 mock 网关的随机向量（余弦可能为负）。 */
+    private static final double MIN_SIMILARITY = -1.0;
 
     private final JdbcClient jdbcClient;
     private final ChunkRowMapper rowMapper = new ChunkRowMapper();

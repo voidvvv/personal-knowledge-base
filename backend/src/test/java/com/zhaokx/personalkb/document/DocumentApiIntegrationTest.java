@@ -254,13 +254,18 @@ class DocumentApiIntegrationTest extends AbstractIntegrationTest {
     @Test
     void chunks_supportKeywordPaginationAndSimilar() throws Exception {
         String categoryId = createCategory("切片-" + UUID.randomUUID().toString().substring(0, 8));
-        String documentId = upload(categoryId, "切片样例.txt", SampleFiles.txt());
+        String documentId = upload(categoryId, "切片样例.txt", SampleFiles.md());
+        String documentB = upload(categoryId, "第二篇.txt", SampleFiles.txt());
         awaitStatus(documentId, "READY");
-        JsonNode chunks = perform(get(BASE + "/" + documentId + "/chunks").param("keyword", "使用").param("limit", "1"), 200).path("data");
+        awaitStatus(documentB, "READY");
+        JsonNode chunks = perform(get(BASE + "/" + documentId + "/chunks").param("keyword", "福利").param("limit", "1"), 200).path("data");
         assertThat(chunks.path("items").size()).isEqualTo(1);
         JsonNode firstChunk = perform(get(BASE + "/" + documentId + "/chunks"), 200).path("data").path("items").get(0);
         JsonNode similar = perform(get("/api/v1/chunks/" + firstChunk.path("id").asString() + "/similar"), 200).path("data");
-        assertThat(similar.isArray()).isTrue();
+        // 同知识库里有另一篇文档的切片，结果必须非空（否则查询映射层根本没被执行）
+        assertThat(similar.size()).isGreaterThanOrEqualTo(1);
+        // mock 网关的向量是随机的，余弦相似度可能为负；断言它是有限值即可
+        assertThat(Math.abs(similar.get(0).path("similarity").asDouble())).isLessThanOrEqualTo(1.0);
     }
     @Test
     void inspection_resetsStuckProcessingWithoutDuplicateChunks() throws Exception {
