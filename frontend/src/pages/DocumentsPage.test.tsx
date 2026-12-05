@@ -131,4 +131,27 @@ describe('DocumentsPage', () => {
     await userEvent.click(await screen.findByRole('button', { name: MESSAGES.documents.uploadButton }))
     expect((await screen.findAllByText(MESSAGES.documents.uploadModalTitle)).length).toBeGreaterThan(0)
   })
+
+  it('refreshButton_showsRefreshLabel_notRetry', async () => {
+    vi.mocked(fetchDocuments).mockResolvedValue(pageResponse([]))
+    renderWithProviders(<DocumentsPage />)
+    // B3：刷新按钮文案是"刷新"，不再是"重试"
+    const refresh = await screen.findByRole('button', { name: /刷\s*新/ })
+    expect(refresh).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /重\s*试/ })).not.toBeInTheDocument()
+  })
+
+  it('retryFailure_fallsBackToRetryFailedMessage', async () => {
+    vi.mocked(fetchDocuments).mockResolvedValue(pageResponse([
+      { ...doc, id: 'a1b2c3d4-0000-4000-8000-000000000003', status: 'FAILED' as const },
+    ]))
+    vi.mocked(retryDocument).mockRejectedValue(new Error('网络断开'))
+    renderWithProviders(<DocumentsPage />)
+    await screen.findByText(MESSAGES.documents.statusFailed)
+    const retryButtons = screen.getAllByRole('button', { name: /重\s*试/ })
+    await userEvent.click(retryButtons[retryButtons.length - 1])
+    // B3：重试失败的兜底文案不再是"删除失败"
+    expect(await screen.findByText(MESSAGES.documents.retryFailed)).toBeInTheDocument()
+    expect(screen.queryByText(MESSAGES.documents.deleteFailed)).not.toBeInTheDocument()
+  })
 })

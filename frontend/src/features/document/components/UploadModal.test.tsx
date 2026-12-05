@@ -70,4 +70,28 @@ describe('UploadModal', () => {
     expect(firstCall[1]).toHaveLength(5)
     expect(firstCall[0]).toBe('cat-1')
   })
+
+  it('sameFileTwice_rendersDistinctRowsAndRemovesIndependently', async () => {
+    const userEvent = (await import('@testing-library/user-event')).default
+    const { screen, within } = await import('@testing-library/react')
+    renderWithProviders(<UploadModal open defaultCategoryId='cat-1' onClose={vi.fn()} />)
+    const dialog = screen.getByRole('dialog')
+    const input = dialog.querySelector('input[type="file"]') as HTMLInputElement
+    // 同名同大小的两个文件一次选入：B4 自增序号 key，不再产生重复 React key
+    const file1 = new File(['x'], '同名.txt', { type: 'text/plain' })
+    const file2 = new File(['x'], '同名.txt', { type: 'text/plain' })
+    await userEvent.upload(input, [file1, file2])
+    const rows = within(dialog).getAllByText('同名.txt')
+    expect(rows).toHaveLength(2)
+    // 移除其中一行，另一行仍独立存在（antd 中文按钮文案带空格间隔，匹配时先去空白）
+    const cancelButtons = Array.from(dialog.querySelectorAll('button'))
+      .filter((button) => button.textContent?.replace(/\s+/g, '').includes(MESSAGES.common.cancel))
+    expect(cancelButtons).toHaveLength(2)
+    const firstCancel = cancelButtons[0]
+    if (!firstCancel) {
+      throw new Error('应存在两个移除按钮')
+    }
+    await userEvent.click(firstCancel)
+    expect(within(dialog).getAllByText('同名.txt')).toHaveLength(1)
+  })
 })

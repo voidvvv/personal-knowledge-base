@@ -109,6 +109,8 @@ export const MESSAGES = {
     deleteConfirm: '删除后不可恢复，确认删除该文档？',
     deletedMessage: '已删除',
     deleteFailed: '删除失败',
+    refreshAction: '刷新',
+    retryFailed: '重试失败，请稍后再试',
     retryQueuedMessage: '已重新加入处理队列',
     uploadModalTitle: '上传文档',
     uploadCategoryRequired: '请先选择知识库',

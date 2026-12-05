@@ -78,6 +78,25 @@ describe('KbPage', () => {
     })
   })
 
+  it('forceDelete_failure_showsErrorAndKeepsFlowOpen', async () => {
+    mockPage([sample])
+    // 第一次（非 force）触发 CATEGORY_NOT_EMPTY 进入强删确认；第二次（force）失败
+    vi.mocked(deleteCategory).mockRejectedValueOnce(
+      new ApiError(409, 'CATEGORY_NOT_EMPTY', '该知识库包含 2 个文档、1 个会话，无法直接删除；确认后将连同这些内容一起删除', null, null),
+    )
+    vi.mocked(deleteCategory).mockRejectedValueOnce(
+      new ApiError(500, 'INTERNAL_ERROR', '服务器内部错误', null, null),
+    )
+    renderPage()
+    await screen.findByText('技术文档')
+    await userEvent.click(screen.getByRole('button', { name: /删\s*除/ }))
+    await userEvent.click(await screen.findByRole('button', { name: '确认删除' }))
+    await userEvent.click(await screen.findByRole('button', { name: '确认删除全部内容' }))
+    // B5：force 删除失败不再无感知，展示服务端错误信息
+    expect(await screen.findByText('服务器内部错误')).toBeInTheDocument()
+    expect(await screen.findByText('技术文档')).toBeInTheDocument()
+  })
+
   it('searchInput_refetchesWithKeywordAfterDebounce', async () => {
     mockPage([sample])
     renderPage()

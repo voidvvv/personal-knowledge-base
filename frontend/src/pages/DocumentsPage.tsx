@@ -66,7 +66,7 @@ export default function DocumentsPage() {
       await retryMutation.mutateAsync(doc.id)
       message.success(MESSAGES.documents.retryQueuedMessage)
     } catch (error) {
-      message.error(error instanceof ApiError ? error.message : MESSAGES.documents.deleteFailed)
+      message.error(error instanceof ApiError ? error.message : MESSAGES.documents.retryFailed)
     }
   }, [message, retryMutation])
 
@@ -125,7 +125,7 @@ export default function DocumentsPage() {
           style={{ width: 240 }}
         />
         <Button type='primary' onClick={() => setUploadOpen(true)}>{MESSAGES.documents.uploadButton}</Button>
-        <Button icon={<ReloadOutlined />} onClick={() => void query.refetch()}>{MESSAGES.documents.retryAction}</Button>
+        <Button icon={<ReloadOutlined />} onClick={() => void query.refetch()}>{MESSAGES.documents.refreshAction}</Button>
       </Space>
       {pollTimedOut && (
         <Typography.Paragraph type='warning'>{MESSAGES.documents.pollTimedOut}</Typography.Paragraph>

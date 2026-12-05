@@ -1,6 +1,6 @@
 import { App, Button, Modal, Space, Tag, Typography, Upload } from 'antd'
 import { InboxOutlined } from '@ant-design/icons'
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { CategorySelect } from '@/features/category/components/CategorySelect'
 import { MESSAGES } from '@/i18n/zh-CN'
 import { uploadDocuments } from '../api'
@@ -13,6 +13,8 @@ export const MAX_FILES_PER_REQUEST = 5
 type FileState = 'ok' | 'unsupported' | 'tooLarge' | 'empty'
 
 export interface FileEntry {
+  /** 弹窗内的唯一序号：同名同大小文件选两次也有稳定且不同的 React key（B4）。 */
+  id: string
   file: File
   state: FileState
 }
@@ -56,14 +58,16 @@ export function UploadModal({ open, defaultCategoryId, onClose, onUploaded }: {
   const [categoryId, setCategoryId] = useState<string | undefined>(defaultCategoryId)
   const [entries, setEntries] = useState<FileEntry[]>([])
   const [uploading, setUploading] = useState(false)
+  const idRef = useRef(0)
   const okEntries = entries.filter((entry) => entry.state === 'ok')
   const acceptedFiles = okEntries.map((entry) => entry.file)
 
   const addFiles = useCallback((incoming: File[]) => {
-    setEntries((current) => {
-      const additions = incoming.map((file) => ({ file, state: checkFile(file.name, file.size) }))
-      return [...current, ...additions]
+    const additions = incoming.map((file) => {
+      idRef.current += 1
+      return { id: String(idRef.current), file, state: checkFile(file.name, file.size) }
     })
+    setEntries((current) => [...current, ...additions])
   }, [])
 
   const removeEntry = useCallback((target: FileEntry) => {
@@ -130,7 +134,7 @@ export function UploadModal({ open, defaultCategoryId, onClose, onUploaded }: {
           <p className='ant-upload-text-hint'>{MESSAGES.documents.uploadFormatHint}</p>
         </Upload.Dragger>
         {entries.map((entry) => (
-          <Space key={entry.file.name + String(entry.file.size)} align='center'>
+          <Space key={entry.id} align='center'>
             <Typography.Text>{entry.file.name}</Typography.Text>
             <Tag color={entry.state === 'ok' ? 'green' : 'red'}>{stateText(entry.state)}</Tag>
             <Button size='small' onClick={() => removeEntry(entry)}>{MESSAGES.common.cancel}</Button>

@@ -50,10 +50,15 @@ export default function KbPage() {
       okButtonProps: { danger: true },
       cancelText: MESSAGES.common.cancel,
       onOk: async () => {
-        await deleteMutation.mutateAsync({ id: category.id, force: true })
+        try {
+          await deleteMutation.mutateAsync({ id: category.id, force: true })
+          message.success(MESSAGES.kb.deletedMessage)
+        } catch (error) {
+          message.error(error instanceof Error && error.message ? error.message : MESSAGES.kb.deleteFailed)
+        }
       },
     })
-  }, [modal, deleteMutation])
+  }, [modal, message, deleteMutation])
 
   const handleDelete = useCallback((category: Category) => {
     modal.confirm({
