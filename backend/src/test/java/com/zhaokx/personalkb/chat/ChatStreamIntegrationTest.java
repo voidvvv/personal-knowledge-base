@@ -75,6 +75,8 @@ class ChatStreamIntegrationTest extends ChatIntegrationBase {
         assertThat(readJson(sourcesJson, "$.sources[0].rank")).isEqualTo("1");
         assertThat(readJson(sourcesJson, "$.sources[0].documentTitle")).isEqualTo("入职指南");
         assertThat(readJson(sourcesJson, "$.sources[0].content")).contains("人事部");
+        // F10：sources 事件项按 7.7 形状，不带 headingPath
+        assertThat(sourcesJson).doesNotContain("headingPath");
         assertThat(sourcesJson).doesNotContain("报销");
         // 回答（回显 final user message）包含 [1] 引用标记，与 sources 序号对应
         String answer = String.join("", events.stream()
