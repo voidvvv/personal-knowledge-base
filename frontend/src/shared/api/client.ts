@@ -34,10 +34,12 @@ export async function request<T>(
   init?: RequestInit,
 ): Promise<T> {
   const base = import.meta.env.VITE_API_BASE_URL ?? ''
+  const isFormData = init?.body instanceof FormData
   const response = await fetch(`${base}${API_PREFIX}${path}`, {
     ...init,
     headers: {
-      'Content-Type': 'application/json',
+      // FormData 时由浏览器自动生成 multipart 边界，不能手动设置 Content-Type
+      ...(!isFormData ? { 'Content-Type': 'application/json' } : {}),
       'X-Request-Id': crypto.randomUUID(),
       ...init?.headers,
     },

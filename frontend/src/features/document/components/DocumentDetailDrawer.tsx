@@ -1,0 +1,118 @@
+import { App, Button, Collapse, Descriptions, Drawer, Empty, Input, List, Typography } from 'antd'
+import { useCallback, useState } from 'react'
+import { MESSAGES } from '@/i18n/zh-CN'
+import { useChunkVector, useDocument, useDocumentChunks } from '../hooks'
+import { StatusBadge } from './StatusBadge'
+import type { ChunkItem } from '../schemas'
+
+const VECTOR_PREVIEW_COUNT = 8
+
+/** 9.3 文档详情抽屉：元信息 + 切片列表 + 切片详情（完整文本、向量维度、数值预览、复制完整向量）。 */
+export function DocumentDetailDrawer({ documentId, onClose }: { documentId: string | null; onClose: () => void }) {
+  const { message } = App.useApp()
+  const documentQuery = useDocument(documentId)
+  const [chunkKeyword, setChunkKeyword] = useState('')
+  const chunksQuery = useDocumentChunks(documentId, chunkKeyword || undefined)
+  const [expandedChunkId, setExpandedChunkId] = useState<string | null>(null)
+  const vectorQuery = useChunkVector(expandedChunkId)
+  const chunkList = chunksQuery.data?.items ?? []
+  const documentData = documentQuery.data
+
+  const copyVector = useCallback(async () => {
+    const vector = vectorQuery.data
+    if (!vector) {
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(vector.values))
+      message.success(MESSAGES.documents.vectorCopied)
+    } catch {
+      message.error(MESSAGES.documents.vectorCopyFailed)
+    }
+  }, [vectorQuery.data, message])
+
+  const renderVector = (chunkId: string) => {
+    const vector = vectorQuery.data && vectorQuery.data.chunkId === chunkId ? vectorQuery.data : null
+    if (!vector) {
+      return <Typography.Text type='secondary'>{MESSAGES.documents.vectorLoading}</Typography.Text>
+    }
+    return (
+      <div>
+        <Typography.Paragraph>
+          {MESSAGES.documents.vectorDims}: {vector.dimensions} ｜ norm: {vector.norm.toFixed(4)}
+        </Typography.Paragraph>
+        <Typography.Paragraph>
+          {MESSAGES.documents.vectorPreview}: [{vector.values.slice(0, VECTOR_PREVIEW_COUNT).map((v) => v.toFixed(4)).join(', ')}…]
+        </Typography.Paragraph>
+        <Button size='small' onClick={() => void copyVector()}>{MESSAGES.documents.vectorCopy}</Button>
+      </div>
+    )
+  }
+
+  return (
+    <Drawer
+      data-testid='document-drawer'
+      open={documentId !== null}
+      onClose={onClose}
+      title={MESSAGES.documents.drawerTitle}
+      width={720}
+      destroyOnHidden
+    >
+      {documentQuery.isError && <Typography.Text type='danger'>{MESSAGES.documents.drawerLoadFailed}</Typography.Text>}
+      {!documentQuery.isError && documentData && (
+        <>
+          <Typography.Title level={5}>{documentData.title}</Typography.Title>
+          <Descriptions size='small' column={2}>
+            <Descriptions.Item label={MESSAGES.documents.drawerFieldCategory}>{documentData.categoryName}</Descriptions.Item>
+            <Descriptions.Item label={MESSAGES.documents.drawerFieldSource}>
+              {documentData.sourceType === 'UPLOAD' ? MESSAGES.documents.sourceUpload : '网页'}
+            </Descriptions.Item>
+            <Descriptions.Item label={MESSAGES.documents.drawerFieldStatus}>
+              <StatusBadge status={documentData.status} reason={documentData.errorMessage} />
+            </Descriptions.Item>
+            <Descriptions.Item label={MESSAGES.documents.drawerFieldSize}>{documentData.fileSize ?? 0}</Descriptions.Item>
+            <Descriptions.Item label={MESSAGES.documents.drawerFieldChars}>{documentData.charCount}</Descriptions.Item>
+            <Descriptions.Item label={MESSAGES.documents.drawerFieldChunks}>{documentData.chunkCount}</Descriptions.Item>
+            <Descriptions.Item label={MESSAGES.documents.drawerFieldModel}>{documentData.embeddingModel ?? '-'}</Descriptions.Item>
+            <Descriptions.Item label={MESSAGES.documents.drawerFieldDims}>{documentData.embeddingDimensions ?? '-'}</Descriptions.Item>
+            <Descriptions.Item label={MESSAGES.documents.drawerFieldAttempts}>{documentData.processingAttempts}</Descriptions.Item>
+            <Descriptions.Item label={MESSAGES.documents.drawerFieldCreated}>{documentData.createdAt}</Descriptions.Item>
+          </Descriptions>
+
+          <Input.Search
+            placeholder={MESSAGES.documents.searchPlaceholder}
+            allowClear
+            onSearch={(value) => setChunkKeyword(value)}
+            style={{ marginTop: 16, maxWidth: 320 }}
+          />
+          <Typography.Title level={5} style={{ marginTop: 16 }}>{MESSAGES.documents.drawerChunks}</Typography.Title>
+          <List
+            dataSource={chunkList}
+            locale={{ emptyText: <Empty description={MESSAGES.documents.drawerChunks} /> }}
+            renderItem={(chunk: ChunkItem) => (
+              <List.Item>
+                <Collapse size='small' style={{ width: '100%' }} items={[{
+                  key: chunk.id,
+                  label: (
+                    <span>
+                      #{chunk.chunkIndex} {chunk.content.slice(0, 60)} ({chunk.charCount})
+                    </span>
+                  ),
+                  children: (
+                    <div>
+                      <Typography.Paragraph>
+                        {MESSAGES.documents.chunkHeadingPath}: {chunk.headingPath ?? '-'}
+                      </Typography.Paragraph>
+                      <Typography.Paragraph style={{ whiteSpace: 'pre-wrap' }}>{chunk.content}</Typography.Paragraph>
+                      {renderVector(chunk.id)}
+                    </div>
+                  ),
+                }]} onChange={(keys) => setExpandedChunkId(keys.length > 0 ? String(keys[0]) : null)} />
+              </List.Item>
+            )}
+          />
+        </>
+      )}
+    </Drawer>
+  )
+}

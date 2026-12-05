@@ -1,14 +1,150 @@
-import { Typography } from 'antd'
+import { App, Button, Input, Select, Space, Table, Typography } from 'antd'
+import { ReloadOutlined } from '@ant-design/icons'
+import { useCallback, useState } from 'react'
 import { MESSAGES } from '@/i18n/zh-CN'
+import { ApiError } from '@/shared/api/client'
+import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue'
+import { CategorySelect } from '@/features/category/components/CategorySelect'
+import {
+  useDeleteDocument,
+  useDocuments,
+  usePollingTimeout,
+  useRetryDocument,
+  hasActiveDocuments,
+} from '@/features/document/hooks'
+import { StatusBadge } from '@/features/document/components/StatusBadge'
+import { UploadModal } from '@/features/document/components/UploadModal'
+import { DocumentDetailDrawer } from '@/features/document/components/DocumentDetailDrawer'
+import type { DocumentItem } from '@/features/document/schemas'
+
+const SEARCH_DEBOUNCE_MS = 300
+const PAGE_SIZE = 20
 
 /**
- * 页面骨架：文档管理（具体功能在后续里程碑实现）。
+ * 9.3 文档管理页：筛选栏 + 上传弹窗 + 文档表格（状态轮询）+ 详情抽屉。
  */
 export default function DocumentsPage() {
+  const { modal, message } = App.useApp()
+  const [categoryId, setCategoryId] = useState<string | undefined>(undefined)
+  const [status, setStatus] = useState<string | undefined>(undefined)
+  const [searchText, setSearchText] = useState('')
+  const keyword = useDebouncedValue(searchText, SEARCH_DEBOUNCE_MS)
+  const [page, setPage] = useState(1)
+  const params = { categoryId, status, keyword: keyword || undefined, page, limit: PAGE_SIZE }
+  const query = useDocuments(params)
+  const deleteMutation = useDeleteDocument()
+  const retryMutation = useRetryDocument()
+  const [uploadOpen, setUploadOpen] = useState(false)
+  const [detailId, setDetailId] = useState<string | null>(null)
+  const polling = query.data ? hasActiveDocuments(query.data.items) : false
+  const pollTimedOut = usePollingTimeout(polling)
+
+  const handleDelete = useCallback((doc: DocumentItem) => {
+    modal.confirm({
+      title: MESSAGES.documents.deleteAction,
+      content: MESSAGES.documents.deleteConfirm,
+      okText: MESSAGES.documents.deleteAction,
+      okButtonProps: { danger: true },
+      cancelText: MESSAGES.common.cancel,
+      onOk: async () => {
+        try {
+          await deleteMutation.mutateAsync(doc.id)
+          message.success(MESSAGES.documents.deletedMessage)
+        } catch (error) {
+          message.error(error instanceof ApiError ? error.message : MESSAGES.documents.deleteFailed)
+        }
+      },
+    })
+  }, [modal, message, deleteMutation])
+
+  const handleRetry = useCallback(async (doc: DocumentItem) => {
+    try {
+      await retryMutation.mutateAsync(doc.id)
+      message.success(MESSAGES.documents.retryQueuedMessage)
+    } catch (error) {
+      message.error(error instanceof ApiError ? error.message : MESSAGES.documents.deleteFailed)
+    }
+  }, [message, retryMutation])
+
+  const columns = [
+    { title: MESSAGES.documents.columns.title, dataIndex: 'title', key: 'title' },
+    { title: MESSAGES.documents.columns.category, dataIndex: 'categoryName', key: 'categoryName' },
+    {
+      title: MESSAGES.documents.columns.status,
+      key: 'status',
+      render: (_: unknown, doc: DocumentItem) => <StatusBadge status={doc.status} reason={doc.errorMessage} />,
+    },
+    { title: MESSAGES.documents.columns.chunkCount, dataIndex: 'chunkCount', key: 'chunkCount' },
+    { title: MESSAGES.documents.columns.fileSize, dataIndex: 'fileSize', key: 'fileSize' },
+    { title: MESSAGES.documents.columns.updatedAt, dataIndex: 'updatedAt', key: 'updatedAt' },
+    {
+      title: MESSAGES.documents.columns.actions,
+      key: 'actions',
+      render: (_: unknown, doc: DocumentItem) => (
+        <Space size='small'>
+          <Button size='small' onClick={() => setDetailId(doc.id)}>{MESSAGES.documents.viewAction}</Button>
+          {doc.status === 'FAILED' && (
+            <Button size='small' onClick={() => void handleRetry(doc)}>{MESSAGES.documents.retryAction}</Button>
+          )}
+          <Button size='small' danger onClick={() => handleDelete(doc)}>{MESSAGES.documents.deleteAction}</Button>
+        </Space>
+      ),
+    },
+  ]
+
   return (
     <div>
       <Typography.Title level={1}>{MESSAGES.pages.documents}</Typography.Title>
-      <Typography.Text type="secondary">{MESSAGES.placeholders.documents}</Typography.Text>
+      <Space wrap style={{ marginBottom: 16 }}>
+        <CategorySelect
+          value={categoryId}
+          allowClear
+          onChange={(next) => { setCategoryId(next); setPage(1) }}
+        />
+        <Select
+          value={status}
+          allowClear
+          style={{ minWidth: 160 }}
+          placeholder={MESSAGES.documents.filterStatus}
+          options={[
+            { value: 'PENDING', label: MESSAGES.documents.statusPending },
+            { value: 'PROCESSING', label: MESSAGES.documents.statusProcessing },
+            { value: 'READY', label: MESSAGES.documents.statusReady },
+            { value: 'FAILED', label: MESSAGES.documents.statusFailed },
+          ]}
+          onChange={(next) => { setStatus(next); setPage(1) }}
+        />
+        <Input.Search
+          allowClear
+          placeholder={MESSAGES.documents.searchPlaceholder}
+          onSearch={(value) => { setSearchText(value); setPage(1) }}
+          style={{ width: 240 }}
+        />
+        <Button type='primary' onClick={() => setUploadOpen(true)}>{MESSAGES.documents.uploadButton}</Button>
+        <Button icon={<ReloadOutlined />} onClick={() => void query.refetch()}>{MESSAGES.documents.retryAction}</Button>
+      </Space>
+      {pollTimedOut && (
+        <Typography.Paragraph type='warning'>{MESSAGES.documents.pollTimedOut}</Typography.Paragraph>
+      )}
+      <Table<DocumentItem>
+        rowKey='id'
+        columns={columns}
+        dataSource={query.data?.items ?? []}
+        loading={query.isLoading}
+        pagination={{
+          total: query.data?.total ?? 0,
+          pageSize: PAGE_SIZE,
+          current: page,
+          onChange: setPage,
+        }}
+      />
+      <UploadModal
+        open={uploadOpen}
+        defaultCategoryId={categoryId}
+        onClose={() => setUploadOpen(false)}
+        onUploaded={() => void query.refetch()}
+      />
+      <DocumentDetailDrawer documentId={detailId} onClose={() => setDetailId(null)} />
     </div>
   )
 }

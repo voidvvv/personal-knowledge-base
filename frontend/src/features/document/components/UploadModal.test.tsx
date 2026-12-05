@@ -1,0 +1,73 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { renderWithProviders } from '@/test/utils'
+import { MESSAGES } from '@/i18n/zh-CN'
+import { checkFile, UploadModal, SUPPORTED_EXTENSIONS, MAX_FILES_PER_REQUEST } from './UploadModal'
+import { uploadDocuments } from '../api'
+
+vi.mock('../api', () => ({ uploadDocuments: vi.fn() }))
+vi.mock('@/features/category/api', () => ({
+  fetchCategories: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, limit: 100 }),
+}))
+
+describe('upload validation', () => {
+  it('checkFile_validatesExtensionSizeAndEmpty', () => {
+    expect(checkFile('说明.txt', 10)).toBe('ok')
+    expect(checkFile('手册.MD', 10)).toBe('ok')
+    expect(checkFile('旧表.xls', 10)).toBe('ok')
+    expect(checkFile('清单.csv', 10)).toBe('ok')
+    expect(checkFile('程序.exe', 10)).toBe('unsupported')
+    expect(checkFile('无扩展名', 10)).toBe('unsupported')
+    expect(checkFile('空.txt', 0)).toBe('empty')
+    expect(checkFile('大.pdf', 20 * 1024 * 1024 + 1)).toBe('tooLarge')
+  })
+
+  it('constants_matchPlanLimits', () => {
+    expect(SUPPORTED_EXTENSIONS).toEqual(['txt', 'md', 'pdf', 'docx', 'xlsx', 'xls', 'csv'])
+    expect(MAX_FILES_PER_REQUEST).toBe(5)
+  })
+})
+
+describe('UploadModal', () => {
+  afterEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('submitWithoutCategory_warns', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event')
+    const { screen } = await import('@testing-library/react')
+    renderWithProviders(<UploadModal open onClose={vi.fn()} />)
+    const { within } = await import('@testing-library/react')
+    const dialog = screen.getByRole('dialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: new RegExp(MESSAGES.documents.uploadSubmit) }))
+    await vi.waitFor(() => {
+      expect(uploadDocuments).not.toHaveBeenCalled()
+    })
+  })
+
+  it('uploadFlow_splitsBatchesOfFive', async () => {
+    const userEvent = (await import('@testing-library/user-event')).default
+    const { screen } = await import('@testing-library/react')
+    vi.mocked(uploadDocuments).mockResolvedValue({
+      results: [{ fileName: 'a.txt', accepted: true, documentId: 'd1' }],
+    })
+    const files = Array.from({ length: 7 }, (_, i) => new File(['x'], 'file' + i + '.txt', { type: 'text/plain' }))
+    const { within } = await import('@testing-library/react')
+    renderWithProviders(
+      <UploadModal
+        open
+        defaultCategoryId='cat-1'
+        onClose={vi.fn()}
+      />,
+    )
+    const dialog = screen.getByRole('dialog')
+    const input = dialog.querySelector('input[type="file"]') as HTMLInputElement
+    await userEvent.upload(input, files)
+    await userEvent.click(within(dialog).getByRole('button', { name: new RegExp(MESSAGES.documents.uploadSubmit) }))
+    await vi.waitFor(() => {
+      expect(uploadDocuments).toHaveBeenCalledTimes(2)
+    })
+    const firstCall = vi.mocked(uploadDocuments).mock.calls[0]
+    expect(firstCall[1]).toHaveLength(5)
+    expect(firstCall[0]).toBe('cat-1')
+  })
+})
