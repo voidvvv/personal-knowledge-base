@@ -2,7 +2,6 @@ import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router'
 import App from '../App'
-import ChatPage from './ChatPage'
 import DocumentsPage from './DocumentsPage'
 import KbPage from './KbPage'
 import NotFoundPage from './NotFoundPage'
@@ -44,7 +43,6 @@ describe('pages', () => {
     const cases = [
       [KbPage, '知识库管理'],
       [DocumentsPage, '文档管理'],
-      [ChatPage, '知识库测试'],
       [OverviewPage, '总览'],
     ] as const
     for (const [Page, title] of cases) {

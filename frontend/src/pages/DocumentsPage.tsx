@@ -1,6 +1,7 @@
 import { App, Button, Input, Select, Space, Table, Typography } from 'antd'
 import { ReloadOutlined } from '@ant-design/icons'
 import { useCallback, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { MESSAGES } from '@/i18n/zh-CN'
 import { ApiError } from '@/shared/api/client'
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue'
@@ -35,7 +36,10 @@ export default function DocumentsPage() {
   const deleteMutation = useDeleteDocument()
   const retryMutation = useRetryDocument()
   const [uploadOpen, setUploadOpen] = useState(false)
-  const [detailId, setDetailId] = useState<string | null>(null)
+  const [searchParams, setSearchParams] = useSearchParams()
+  // 测试页引用跳转深链接（9.3）：/documents?documentId=…&chunkId=…，挂载时初始化
+  const [detailId, setDetailId] = useState<string | null>(() => searchParams.get("documentId"))
+  const deepLinkChunkId = searchParams.get("chunkId")
   const polling = query.data ? hasActiveDocuments(query.data.items) : false
   const pollTimedOut = usePollingTimeout(polling)
 
@@ -144,7 +148,16 @@ export default function DocumentsPage() {
         onClose={() => setUploadOpen(false)}
         onUploaded={() => void query.refetch()}
       />
-      <DocumentDetailDrawer documentId={detailId} onClose={() => setDetailId(null)} />
+      <DocumentDetailDrawer
+        documentId={detailId}
+        initialChunkId={deepLinkChunkId}
+        onClose={() => {
+          setDetailId(null)
+          if (searchParams.get('documentId') !== null) {
+            setSearchParams({}, { replace: true })
+          }
+        }}
+      />
     </div>
   )
 }

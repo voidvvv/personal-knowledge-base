@@ -7,13 +7,22 @@ import type { ChunkItem } from '../schemas'
 
 const VECTOR_PREVIEW_COUNT = 8
 
-/** 9.3 文档详情抽屉：元信息 + 切片列表 + 切片详情（完整文本、向量维度、数值预览、复制完整向量）。 */
-export function DocumentDetailDrawer({ documentId, onClose }: { documentId: string | null; onClose: () => void }) {
+/** 9.3 文档详情抽屉：元信息 + 切片列表 + 切片详情（完整文本、向量维度、数值预览、复制完整向量）。
+ * 支持深链接定位：initialChunkId 用于测试页引用跳转（P1）。 */
+export function DocumentDetailDrawer({
+  documentId,
+  initialChunkId,
+  onClose,
+}: {
+  documentId: string | null
+  initialChunkId?: string | null
+  onClose: () => void
+}) {
   const { message } = App.useApp()
   const documentQuery = useDocument(documentId)
   const [chunkKeyword, setChunkKeyword] = useState('')
   const chunksQuery = useDocumentChunks(documentId, chunkKeyword || undefined)
-  const [expandedChunkId, setExpandedChunkId] = useState<string | null>(null)
+  const [expandedChunkId, setExpandedChunkId] = useState<string | null>(initialChunkId ?? null)
   const vectorQuery = useChunkVector(expandedChunkId)
   const chunkList = chunksQuery.data?.items ?? []
   const documentData = documentQuery.data
