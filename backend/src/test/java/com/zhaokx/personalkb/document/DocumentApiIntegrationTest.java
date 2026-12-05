@@ -334,7 +334,6 @@ class DocumentApiIntegrationTest extends AbstractIntegrationTest {
         assertThat(doc.path("errorCode").asString()).isEqualTo("PARSE_NO_TEXT");
         assertThat(doc.path("errorMessage").asString()).contains("无可提取文本");
     }
-
     @Test
     void encryptedPdf_failsWithReadableReason() throws Exception {
         String categoryId = createCategory("加密-" + UUID.randomUUID().toString().substring(0, 8));
@@ -343,5 +342,31 @@ class DocumentApiIntegrationTest extends AbstractIntegrationTest {
         JsonNode doc = perform(get(BASE + "/" + documentId), 200).path("data");
         assertThat(doc.path("errorCode").asString()).isEqualTo("PARSE_ENCRYPTED_OR_CORRUPT");
         assertThat(doc.path("errorMessage").asString()).contains("加密");
+    }
+
+    /** B6：multipart 读取失败逐文件返回 STORAGE_ERROR，不再兜底成空文件误报空文件无法处理。 */
+    @Test
+    void upload_unreadableFile_rejectedWithStorageErrorNotValidation() throws Exception {
+        String categoryId = createCategory("读取失败-" + UUID.randomUUID().toString().substring(0, 8));
+        var unreadable = new MockMultipartFile("file", "坏文件.txt", "text/plain", SampleFiles.txt()) {
+            @Override
+            public byte[] getBytes() throws java.io.IOException {
+                throw new java.io.IOException("模拟 multipart 读取失败");
+            }
+        };
+        var good = new MockMultipartFile("file", "好文件.txt", "text/plain", SampleFiles.txt());
+        JsonNode body = perform(multipart(BASE).file(unreadable).file(good).param("categoryId", categoryId), 202);
+        JsonNode results = body.path("data").path("results");
+        assertThat(results.size()).isEqualTo(2);
+        JsonNode bad = results.get(0);
+        assertThat(bad.path("fileName").asText()).isEqualTo("坏文件.txt");
+        assertThat(bad.path("accepted").asBoolean()).isFalse();
+        assertThat(bad.path("code").asText()).isEqualTo("STORAGE_ERROR");
+        assertThat(bad.path("message").asText()).contains("读取失败");
+        assertThat(results.get(1).path("accepted").asBoolean()).isTrue();
+
+        // 单个不可读文件：同样逐文件拒收（202），不再整体报错
+        JsonNode single = perform(multipart(BASE).file(unreadable).param("categoryId", categoryId), 202);
+        assertThat(single.path("data").path("results").get(0).path("code").asText()).isEqualTo("STORAGE_ERROR");
     }
 }

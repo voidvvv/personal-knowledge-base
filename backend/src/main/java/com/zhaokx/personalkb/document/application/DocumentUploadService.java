@@ -138,7 +138,8 @@ public class DocumentUploadService {
             return new UploadOutcome(fileName, true, documentId, null, null);
         }
 
-        static UploadOutcome rejected(String fileName, ErrorCode code, String message) {
+        /** 逐文件拒收结果（public：控制器对 multipart 读取失败的文件也要构造拒收行，见 B6）。 */
+        public static UploadOutcome rejected(String fileName, ErrorCode code, String message) {
             return new UploadOutcome(fileName, false, null, code, message);
         }
     }

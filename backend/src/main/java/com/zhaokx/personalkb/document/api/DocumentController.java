@@ -17,6 +17,7 @@ import com.zhaokx.personalkb.document.domain.DocumentSort;
 import com.zhaokx.personalkb.document.domain.DocumentStatus;
 import com.zhaokx.personalkb.document.domain.SourceType;
 import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -48,6 +49,8 @@ public class DocumentController {
     public static final int MIN_LIMIT = 1;
     public static final int MAX_LIMIT = 100;
     private static final String VALIDATION_MESSAGE = "请求参数不合法";
+    /** B6：multipart 内容读取失败的逐文件拒收文案（存储类错误）。 */
+    static final String FILE_READ_FAILED_MESSAGE = "文件读取失败，请重新上传";
 
     private final DocumentUploadService uploadService;
     private final DocumentQueryService queryService;
@@ -66,17 +69,28 @@ public class DocumentController {
             @RequestParam("categoryId") UUID categoryId,
             @RequestParam("file") List<MultipartFile> files,
             HttpServletRequest request) {
-        List<UploadFile> uploadFiles = new ArrayList<>();
-        for (MultipartFile file : files) {
+        List<UploadOutcome> outcomes = new ArrayList<>();
+        List<UploadFile> readable = new ArrayList<>();
+        // B6：multipart 读取失败的文件单独返回存储类错误，不再兜底成 0 字节文件误报"空文件无法处理"
+        Map<Integer, UploadOutcome> readFailures = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < files.size(); i++) {
+            MultipartFile file = files.get(i);
+            String name = file.getOriginalFilename() == null ? "unnamed" : file.getOriginalFilename();
             try {
-                uploadFiles.add(new UploadFile(
-                        file.getOriginalFilename() == null ? "unnamed" : file.getOriginalFilename(),
-                        file.getBytes()));
-            } catch (Exception ex) {
-                uploadFiles.add(new UploadFile("unnamed", new byte[0]));
+                readable.add(new UploadFile(name, file.getBytes()));
+            } catch (IOException ex) {
+                readFailures.put(i, UploadOutcome.rejected(name, ErrorCode.STORAGE_ERROR, FILE_READ_FAILED_MESSAGE));
             }
         }
-        List<UploadOutcome> outcomes = uploadService.upload(categoryId, uploadFiles);
+        if (readable.isEmpty()) {
+            // 全部读取失败：逐文件返回存储错误（此时不做知识库存在性校验，见 docs/04 差异说明）
+            outcomes.addAll(readFailures.values());
+        } else {
+            outcomes.addAll(uploadService.upload(categoryId, readable));
+            for (Map.Entry<Integer, UploadOutcome> entry : readFailures.entrySet()) {
+                outcomes.add(entry.getKey(), entry.getValue());
+            }
+        }
         var body = ApiResponse.ok(UploadResultsResponse.from(outcomes), requestId(request));
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(body);
     }
