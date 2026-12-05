@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 限流过滤器：/api/** 内按桶限流；429 带 Retry-After 与统一响应体。
@@ -16,7 +17,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 class RateLimitFilterTest {
 
     private RateLimitFilter newFilter() {
-        var buckets = new RateLimitBuckets(new RateLimitProperties(2, 1, 1));
+        var buckets = new RateLimitBuckets(new RateLimitProperties(2, 1, 1), JsonMapper.builder().build());
         return new RateLimitFilter(buckets);
     }
 

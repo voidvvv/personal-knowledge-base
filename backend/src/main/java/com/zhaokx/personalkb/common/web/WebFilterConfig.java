@@ -8,6 +8,7 @@ import org.springframework.core.Ordered;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import jakarta.servlet.Filter;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 过滤器注册与顺序：请求 ID → 安全响应头 → 限流 → 跨站写校验。
@@ -44,8 +45,8 @@ public class WebFilterConfig {
     }
 
     @Bean
-    public FilterRegistrationBean<Filter> crossSiteWriteFilter(CorsProperties corsProperties) {
-        FilterRegistrationBean<Filter> reg = new FilterRegistrationBean<>(new CrossSiteWriteFilter(corsProperties));
+    public FilterRegistrationBean<Filter> crossSiteWriteFilter(CorsProperties corsProperties, JsonMapper jsonMapper) {
+        FilterRegistrationBean<Filter> reg = new FilterRegistrationBean<>(new CrossSiteWriteFilter(corsProperties, jsonMapper));
         reg.setOrder(ORDER_CROSS_SITE);
         reg.addUrlPatterns("/api/*");
         return reg;

@@ -10,67 +10,145 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 12.4：非 GET 校验 Sec-Fetch-Site 与 Origin；两请求头都不存在时放行。
+ * 12.4 + 10.2 回填（2026-12-06）：Origin 允许列表（含本地开发默认来源）优先于 Sec-Fetch-Site；
+ * Sec-Fetch-Site 不安全值拒绝；Origin 存在但不在允许列表拒绝；两请求头都不存在放行。
+ * 同源判定解析 Origin 后严格比较 scheme+host+port（默认端口归一化），配置非空时覆盖默认来源。
  */
 class CrossSiteWriteFilterTest {
 
-    private final CrossSiteWriteFilter filter = new CrossSiteWriteFilter(new CorsProperties(List.of("http://localhost:5173")));
+    private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
+    private static final String PROTECTED_PATH = "/api/v1/categories";
 
-    private MockHttpServletResponse run(MockHttpServletRequest request) throws ServletException, IOException {
+    /** 默认配置（CORS_ALLOWED_ORIGINS 为空）：本地开发默认放行来源生效。 */
+    private final CrossSiteWriteFilter defaultConfigFilter =
+            new CrossSiteWriteFilter(new CorsProperties(List.of()), JSON_MAPPER);
+
+    /** 配置覆盖：CORS_ALLOWED_ORIGINS 非空时默认来源不再放行。 */
+    private final CrossSiteWriteFilter configuredFilter =
+            new CrossSiteWriteFilter(new CorsProperties(List.of("https://kb.example.com")), JSON_MAPPER);
+
+    private MockHttpServletResponse run(CrossSiteWriteFilter filter, MockHttpServletRequest request)
+            throws ServletException, IOException {
         MockHttpServletResponse response = new MockHttpServletResponse();
         filter.doFilter(request, response, new MockFilterChain());
         return response;
     }
 
+    private static MockHttpServletRequest postRequest() {
+        return new MockHttpServletRequest("POST", PROTECTED_PATH);
+    }
+
     @Test
     void postWithoutHeaders_passes() throws ServletException, IOException {
-        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/categories");
-        assertThat(run(request).getStatus()).isEqualTo(200);
+        assertThat(run(defaultConfigFilter, postRequest()).getStatus()).isEqualTo(200);
     }
 
     @Test
     void postWithCrossSiteHeader_isRejected() throws ServletException, IOException {
-        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/categories");
+        MockHttpServletRequest request = postRequest();
         request.addHeader("Sec-Fetch-Site", "cross-site");
-        MockHttpServletResponse response = run(request);
+        MockHttpServletResponse response = run(defaultConfigFilter, request);
         assertThat(response.getStatus()).isEqualTo(403);
         assertThat(response.getContentAsString()).contains("ORIGIN_REJECTED");
     }
 
     @Test
     void postWithUnknownOrigin_isRejected() throws ServletException, IOException {
-        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/categories");
+        MockHttpServletRequest request = postRequest();
         request.addHeader("Origin", "http://evil.example.com");
-        MockHttpServletResponse response = run(request);
-        assertThat(response.getStatus()).isEqualTo(403);
+        assertThat(run(defaultConfigFilter, request).getStatus()).isEqualTo(403);
     }
 
     @Test
-    void postWithAllowedOrigin_passes() throws ServletException, IOException {
-        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/categories");
+    void postWithDefaultDevOrigin_passes() throws ServletException, IOException {
+        MockHttpServletRequest request = postRequest();
         request.addHeader("Origin", "http://localhost:5173");
-        assertThat(run(request).getStatus()).isEqualTo(200);
+        assertThat(run(defaultConfigFilter, request).getStatus()).isEqualTo(200);
     }
 
     @Test
-    void postWithSameOrigin_passes() throws ServletException, IOException {
-        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/categories");
+    void postWithDefaultDevOriginLoopbackIp_passes() throws ServletException, IOException {
+        MockHttpServletRequest request = postRequest();
+        request.addHeader("Origin", "http://127.0.0.1:5173");
+        assertThat(run(defaultConfigFilter, request).getStatus()).isEqualTo(200);
+    }
+
+    /** 项目经理裁定：Origin 在允许列表中直接放行，不再看 Sec-Fetch-Site 是否 cross-site。 */
+    @Test
+    void allowedOrigin_beatsCrossSiteFetchSite() throws ServletException, IOException {
+        MockHttpServletRequest request = postRequest();
+        request.addHeader("Origin", "http://localhost:5173");
+        request.addHeader("Sec-Fetch-Site", "cross-site");
+        assertThat(run(defaultConfigFilter, request).getStatus()).isEqualTo(200);
+    }
+
+    /** Origin 存在但不在允许列表：即使 Sec-Fetch-Site 是安全值也拒绝。 */
+    @Test
+    void unknownOriginWithSafeFetchSite_isRejected() throws ServletException, IOException {
+        MockHttpServletRequest request = postRequest();
+        request.addHeader("Origin", "http://evil.example.com");
+        request.addHeader("Sec-Fetch-Site", "same-origin");
+        assertThat(run(defaultConfigFilter, request).getStatus()).isEqualTo(403);
+    }
+
+    @Test
+    void postWithSameOriginExplicitPort_passes() throws ServletException, IOException {
+        MockHttpServletRequest request = postRequest();
         request.addHeader("Origin", "http://localhost:8080");
         request.setServerName("localhost");
         request.setServerPort(8080);
-        assertThat(run(request).getStatus()).isEqualTo(200);
+        assertThat(run(defaultConfigFilter, request).getStatus()).isEqualTo(200);
+    }
+
+    /** 默认端口归一化：Origin 无端口（http 默认 80）与请求端口 80 视为同源。 */
+    @Test
+    void postWithSameOriginImplicitDefaultPort_passes() throws ServletException, IOException {
+        MockHttpServletRequest request = postRequest();
+        request.addHeader("Origin", "http://localhost");
+        assertThat(run(defaultConfigFilter, request).getStatus()).isEqualTo(200);
+    }
+
+    /** 同主机不同端口不是同源，也不在默认来源清单里：拒绝。 */
+    @Test
+    void postWithDifferentPortOnSameHost_isRejected() throws ServletException, IOException {
+        MockHttpServletRequest request = postRequest();
+        request.addHeader("Origin", "http://localhost:9999");
+        assertThat(run(defaultConfigFilter, request).getStatus()).isEqualTo(403);
+    }
+
+    @Test
+    void postWithConfiguredOrigin_passes() throws ServletException, IOException {
+        MockHttpServletRequest request = postRequest();
+        request.addHeader("Origin", "https://kb.example.com");
+        assertThat(run(configuredFilter, request).getStatus()).isEqualTo(200);
+    }
+
+    /** 配置覆盖语义：CORS_ALLOWED_ORIGINS 非空时，本地开发默认来源不再放行。 */
+    @Test
+    void configuredOrigins_overrideDefaults() throws ServletException, IOException {
+        MockHttpServletRequest request = postRequest();
+        request.addHeader("Origin", "http://localhost:5173");
+        assertThat(run(configuredFilter, request).getStatus()).isEqualTo(403);
+    }
+
+    @Test
+    void malformedOriginHeader_isRejected() throws ServletException, IOException {
+        MockHttpServletRequest request = postRequest();
+        request.addHeader("Origin", "not-a-url");
+        assertThat(run(defaultConfigFilter, request).getStatus()).isEqualTo(403);
     }
 
     @Test
     void getAndOptions_areNotChecked() throws ServletException, IOException {
         MockHttpServletRequest get = new MockHttpServletRequest("GET", "/api/v1/system/status");
         get.addHeader("Origin", "http://evil.example.com");
-        assertThat(run(get).getStatus()).isEqualTo(200);
+        assertThat(run(defaultConfigFilter, get).getStatus()).isEqualTo(200);
 
-        MockHttpServletRequest options = new MockHttpServletRequest("OPTIONS", "/api/v1/categories");
+        MockHttpServletRequest options = new MockHttpServletRequest("OPTIONS", PROTECTED_PATH);
         options.addHeader("Origin", "http://evil.example.com");
-        assertThat(run(options).getStatus()).isEqualTo(200);
+        assertThat(run(defaultConfigFilter, options).getStatus()).isEqualTo(200);
     }
 }
