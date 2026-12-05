@@ -155,7 +155,8 @@ public class JdbcDocumentRepository implements DocumentRepository {
     }
 
     @Override
-    public boolean markReady(UUID id, int expectedAttempts, long charCount, long chunkCount, String embeddingModel, int embeddingDimensions) {
+    public boolean markReady(UUID id, int expectedAttempts, long charCount, long chunkCount,
+            String embeddingModel, int embeddingDimensions) {
         int affected = jdbcClient.sql("""
                 UPDATE kb_document
                 SET status = 'READY', error_code = NULL, error_message = NULL,
