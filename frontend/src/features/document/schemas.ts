@@ -17,6 +17,8 @@ export const documentSchema = z.object({
   fileExtension: z.string().nullable(),
   mimeType: z.string().nullable(),
   fileSize: z.number().nullable(),
+  sourceUrl: z.string().nullable(),
+  finalUrl: z.string().nullable(),
   charCount: z.number(),
   chunkCount: z.number(),
   embeddingModel: z.string().nullable(),

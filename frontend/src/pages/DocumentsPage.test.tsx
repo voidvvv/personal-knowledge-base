@@ -40,6 +40,8 @@ const doc: DocumentItem = {
   fileExtension: 'txt',
   mimeType: 'text/plain',
   fileSize: 100,
+  sourceUrl: null,
+  finalUrl: null,
   charCount: 60,
   chunkCount: 2,
   embeddingModel: 'embedding-3',
@@ -155,3 +157,23 @@ describe('DocumentsPage', () => {
     expect(screen.queryByText(MESSAGES.documents.deleteFailed)).not.toBeInTheDocument()
   })
 })
+
+  it('webCollectButton_opensWebCollectModal', async () => {
+    vi.mocked(fetchDocuments).mockResolvedValue(pageResponse([]))
+    renderWithProviders(<DocumentsPage />)
+    await userEvent.click(await screen.findByRole('button', { name: MESSAGES.documents.webCollectButton }))
+    expect((await screen.findAllByText(MESSAGES.webingest.modalTitle)).length).toBeGreaterThan(0)
+  })
+
+  it('webRow_showsSourceColumnWeb', async () => {
+    vi.mocked(fetchDocuments).mockResolvedValue(pageResponse([
+      { ...doc, id: 'a1b2c3d4-0000-4000-8000-00000000000b', sourceType: 'WEB' as const,
+        sourceUrl: 'http://public.example/x', title: '网页文档' },
+    ]))
+    renderWithProviders(<DocumentsPage />)
+    await waitFor(() => {
+      expect(screen.getByText('网页文档')).toBeInTheDocument()
+    })
+    expect(screen.getByText(MESSAGES.documents.sourceWeb)).toBeInTheDocument()
+    expect(screen.queryByText(MESSAGES.documents.sourceUpload)).not.toBeInTheDocument()
+  })

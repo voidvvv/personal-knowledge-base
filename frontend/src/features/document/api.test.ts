@@ -21,6 +21,8 @@ const documentSample = {
   fileExtension: 'txt',
   mimeType: 'text/plain',
   fileSize: 60,
+  sourceUrl: null,
+  finalUrl: null,
   charCount: 60,
   chunkCount: 1,
   embeddingModel: 'embedding-3',

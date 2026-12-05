@@ -15,6 +15,7 @@ import {
 } from '@/features/document/hooks'
 import { StatusBadge } from '@/features/document/components/StatusBadge'
 import { UploadModal } from '@/features/document/components/UploadModal'
+import { WebCollectModal } from '@/features/webingest/components/WebCollectModal'
 import { DocumentDetailDrawer } from '@/features/document/components/DocumentDetailDrawer'
 import type { DocumentItem } from '@/features/document/schemas'
 
@@ -36,6 +37,7 @@ export default function DocumentsPage() {
   const deleteMutation = useDeleteDocument()
   const retryMutation = useRetryDocument()
   const [uploadOpen, setUploadOpen] = useState(false)
+  const [webOpen, setWebOpen] = useState(false)
   const [searchParams, setSearchParams] = useSearchParams()
   // 测试页引用跳转深链接（9.3）：/documents?documentId=…&chunkId=…，挂载时初始化
   const [detailId, setDetailId] = useState<string | null>(() => searchParams.get("documentId"))
@@ -73,6 +75,13 @@ export default function DocumentsPage() {
   const columns = [
     { title: MESSAGES.documents.columns.title, dataIndex: 'title', key: 'title' },
     { title: MESSAGES.documents.columns.category, dataIndex: 'categoryName', key: 'categoryName' },
+    {
+      title: MESSAGES.documents.columns.source,
+      key: 'source',
+      render: (_: unknown, doc: DocumentItem) => (
+        <Typography.Text>{doc.sourceType === 'WEB' ? MESSAGES.documents.sourceWeb : MESSAGES.documents.sourceUpload}</Typography.Text>
+      ),
+    },
     {
       title: MESSAGES.documents.columns.status,
       key: 'status',
@@ -125,6 +134,7 @@ export default function DocumentsPage() {
           style={{ width: 240 }}
         />
         <Button type='primary' onClick={() => setUploadOpen(true)}>{MESSAGES.documents.uploadButton}</Button>
+        <Button onClick={() => setWebOpen(true)}>{MESSAGES.documents.webCollectButton}</Button>
         <Button icon={<ReloadOutlined />} onClick={() => void query.refetch()}>{MESSAGES.documents.refreshAction}</Button>
       </Space>
       {pollTimedOut && (
@@ -147,6 +157,12 @@ export default function DocumentsPage() {
         defaultCategoryId={categoryId}
         onClose={() => setUploadOpen(false)}
         onUploaded={() => void query.refetch()}
+      />
+      <WebCollectModal
+        open={webOpen}
+        defaultCategoryId={categoryId}
+        onClose={() => setWebOpen(false)}
+        onSubmitted={() => void query.refetch()}
       />
       <DocumentDetailDrawer
         documentId={detailId}

@@ -26,6 +26,8 @@ const doc: DocumentItem = {
   fileExtension: 'txt',
   mimeType: 'text/plain',
   fileSize: 100,
+  sourceUrl: null,
+  finalUrl: null,
   charCount: 60,
   chunkCount: 1,
   embeddingModel: 'embedding-3',
@@ -96,3 +98,22 @@ describe('DocumentDetailDrawer', () => {
     })
   })
 })
+
+  it('webDocument_showsSourceUrlRow', async () => {
+    const { screen, waitFor } = await import('@testing-library/react')
+    vi.mocked(fetchDocument).mockResolvedValue({
+      ...doc,
+      sourceType: 'WEB' as const,
+      fileName: null,
+      fileExtension: null,
+      sourceUrl: 'http://public.example/page',
+      title: '网页文档',
+    })
+    vi.mocked(fetchDocumentChunks).mockResolvedValue({ items: [], total: 0, page: 1, limit: 20 })
+    renderWithProviders(<DocumentDetailDrawer documentId={doc.id} onClose={vi.fn()} />)
+    await waitFor(() => {
+      expect(screen.getByText('网页文档')).toBeInTheDocument()
+    })
+    expect(screen.getByText(MESSAGES.documents.drawerFieldSourceUrl)).toBeInTheDocument()
+    expect(screen.getByText('http://public.example/page')).toBeInTheDocument()
+  })

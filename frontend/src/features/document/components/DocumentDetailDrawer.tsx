@@ -85,6 +85,11 @@ export function DocumentDetailDrawer({
             <Descriptions.Item label={MESSAGES.documents.drawerFieldModel}>{documentData.embeddingModel ?? '-'}</Descriptions.Item>
             <Descriptions.Item label={MESSAGES.documents.drawerFieldDims}>{documentData.embeddingDimensions ?? '-'}</Descriptions.Item>
             <Descriptions.Item label={MESSAGES.documents.drawerFieldAttempts}>{documentData.processingAttempts}</Descriptions.Item>
+            {documentData.sourceType === 'WEB' && (
+              <Descriptions.Item label={MESSAGES.documents.drawerFieldSourceUrl} span={2}>
+                {documentData.sourceUrl ?? '-'}
+              </Descriptions.Item>
+            )}
             <Descriptions.Item label={MESSAGES.documents.drawerFieldCreated}>{documentData.createdAt}</Descriptions.Item>
           </Descriptions>
 
