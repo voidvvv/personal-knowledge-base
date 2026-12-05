@@ -115,6 +115,7 @@ public class JdbcChunkRepository implements ChunkRepository {
                         WITH nearest AS MATERIALIZED (
                             SELECT k.id, k.document_id, k.category_id, k.chunk_index, k.heading_path,
                                    k.content, k.char_count, k.embedding_model, d.embedding_dimensions,
+                                   k.created_at,
                                    1 - (k.embedding <=> CAST(:queryVector AS vector)) AS similarity
                             FROM kb_chunk k
                             JOIN kb_document d ON d.id = k.document_id
