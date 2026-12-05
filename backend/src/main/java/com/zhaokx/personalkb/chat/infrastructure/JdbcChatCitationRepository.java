@@ -75,4 +75,17 @@ public class JdbcChatCitationRepository implements ChatCitationRepository {
                 rs.getString("content"),
                 rs.getFloat("similarity"));
     }
+
+    @Override
+    public java.util.Set<UUID> existingDocumentIds(java.util.Collection<UUID> documentIds) {
+        if (documentIds.isEmpty()) {
+            return java.util.Set.of();
+        }
+        return jdbcClient.sql("SELECT id FROM kb_document WHERE id IN (:ids)")
+                .param("ids", documentIds)
+                .query((rs, rowNum) -> (UUID) rs.getObject("id"))
+                .list()
+                .stream()
+                .collect(java.util.stream.Collectors.toSet());
+    }
 }

@@ -260,6 +260,59 @@ class DeepSeekChatAdapterTest {
         return new ChatRequest("系统提示", List.of(new ChatTurn(ChatTurn.Role.USER, "问题")));
     }
 
+    /** F8：上游数据块 JSON 损坏 → LLM_UPSTREAM_ERROR，不作为内部错误逃逸。 */
+    @Test
+    void corruptJsonChunk_mapsUpstreamError_notInternalError() throws Exception {
+        HttpClient client = clientReturning(response(200, new ByteArrayInputStream(
+                "data: {broken json\n\n".getBytes(StandardCharsets.UTF_8))));
+        RecordingListener listener = new RecordingListener();
+        new DeepSeekChatAdapter(client, PROPS, JSON, new CountingSleeper(), watchdog).stream(request(), listener);
+        assertThat(listener.error).isNotNull();
+        assertThat(listener.error.getErrorCode()).isEqualTo(ErrorCode.LLM_UPSTREAM_ERROR);
+    }
+
+    /** F9：上游在首块之前提前 EOF → 参与首块前重试，重试耗尽映射 LLM_UPSTREAM_ERROR。 */
+    @Test
+    void eofBeforeFirstChunk_retries_thenMapsUpstreamError() throws Exception {
+        HttpClient client = clientReturning(
+                response(200, new ByteArrayInputStream(new byte[0])),
+                response(200, new ByteArrayInputStream(new byte[0])),
+                response(200, new ByteArrayInputStream(new byte[0])));
+        CountingSleeper sleeper = new CountingSleeper();
+        RecordingListener listener = new RecordingListener();
+        new DeepSeekChatAdapter(client, PROPS, JSON, sleeper, watchdog).stream(request(), listener);
+        assertThat(listener.error.getErrorCode()).isEqualTo(ErrorCode.LLM_UPSTREAM_ERROR);
+        assertThat(sleeper.sleeps).hasSize(2);
+    }
+
+    /** F9 对照：EOF 前已收到内容 → 不重试，直接 LLM_UPSTREAM_ERROR。 */
+    @Test
+    void eofAfterContent_doesNotRetry() throws Exception {
+        HttpClient client = clientReturning(response(200, new ByteArrayInputStream(
+                "data: {\"choices\":[{\"delta\":{\"content\":\"前半\"}}]}\n\n".getBytes(StandardCharsets.UTF_8))));
+        CountingSleeper sleeper = new CountingSleeper();
+        RecordingListener listener = new RecordingListener();
+        new DeepSeekChatAdapter(client, PROPS, JSON, sleeper, watchdog).stream(request(), listener);
+        assertThat(listener.error.getErrorCode()).isEqualTo(ErrorCode.LLM_UPSTREAM_ERROR);
+        assertThat(sleeper.sleeps).isEmpty();
+    }
+
+    /** F6：退避期间用户取消 → 退避结束不再发起下一次上游调用（无修复时退避次数会是 2）。 */
+    @Test
+    void cancelDuringBackoff_stopsBeforeNextUpstreamCall() throws Exception {
+        RecordingListener listener = new RecordingListener();
+        List<Long> sleeps = new ArrayList<>();
+        DeepSeekChatAdapter.Sleeper cancelDuringBackoff = millis -> {
+            sleeps.add(millis);
+            listener.handle.cancel();
+        };
+        HttpClient client = clientThrowing(new IOException("连接失败"));
+        new DeepSeekChatAdapter(client, PROPS, JSON, cancelDuringBackoff, watchdog).stream(request(), listener);
+        assertThat(listener.error).isNotNull();
+        assertThat(listener.error.getErrorCode()).isEqualTo(ErrorCode.LLM_UPSTREAM_ERROR);
+        assertThat(sleeps).hasSize(1);
+    }
+
     private static String sseBody(String content, String finishReason, int promptTokens, int completionTokens) {
         StringBuilder sb = new StringBuilder();
         sb.append(": 注释行应被忽略\n\n");

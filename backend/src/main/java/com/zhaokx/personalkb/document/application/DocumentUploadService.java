@@ -14,6 +14,8 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -25,6 +27,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  */
 @Service
 public class DocumentUploadService {
+
+    private static final Logger log = LoggerFactory.getLogger(DocumentUploadService.class);
 
     private final DocumentRepository documentRepository;
     private final FileStorage fileStorage;
@@ -48,6 +52,8 @@ public class DocumentUploadService {
             throw new ApiException(ErrorCode.BAD_REQUEST, "至少需要 1 个文件");
         }
         List<UploadOutcome> outcomes = new ArrayList<>();
+        List<String> storageKeysWritten = new ArrayList<>();
+        registerRollbackCleanup(storageKeysWritten);
         int processed = 0;
         for (UploadFile file : files) {
             if (processed >= ingestProperties.maxFilesPerRequest()) {
@@ -55,11 +61,37 @@ public class DocumentUploadService {
                         "超出单次上传文件数上限 " + ingestProperties.maxFilesPerRequest() + " 个"));
                 continue;
             }
-            outcomes.add(uploadOne(categoryId, file));
+            outcomes.add(uploadOne(categoryId, file, storageKeysWritten));
             processed++;
         }
         enqueueAfterCommit(outcomes);
         return List.copyOf(outcomes);
+    }
+
+    /**
+     * B10：事务回滚（含提交失败）时删除本轮已落盘的文件，避免孤儿文件。
+     * 逐文件"建记录失败即删"只覆盖 insert 抛错的路径；提交阶段失败时记录已随事务
+     * 回滚，文件只能在这里兜底清理（尽力而为，删除失败仅记日志）。
+     */
+    private void registerRollbackCleanup(List<String> storageKeysWritten) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status != STATUS_ROLLED_BACK) {
+                    return;
+                }
+                for (String key : storageKeysWritten) {
+                    try {
+                        fileStorage.delete(key);
+                    } catch (RuntimeException ex) {
+                        log.warn("事务回滚后清理上传文件失败 storageKey={}", key, ex);
+                    }
+                }
+            }
+        });
     }
 
     private void requireCategory(UUID categoryId) {
@@ -68,11 +100,12 @@ public class DocumentUploadService {
         }
     }
 
-    private UploadOutcome uploadOne(UUID categoryId, UploadFile file) {
+    private UploadOutcome uploadOne(UUID categoryId, UploadFile file, List<String> storageKeysWritten) {
         try {
             var validated = fileValidator.validate(file.fileName(), file.content());
             String storageKey = UUID.randomUUID() + "." + validated.extension();
             fileStorage.store(storageKey, file.content());
+            storageKeysWritten.add(storageKey);
             try {
                 Document document = new Document(UUID.randomUUID(), categoryId, SourceType.UPLOAD,
                         stripExtension(validated.fileName()), DocumentStatus.PENDING, null, null,

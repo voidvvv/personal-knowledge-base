@@ -1,0 +1,8 @@
+# 生产 profile（docs/03 部署方案）：关闭 springdoc 接口文档（M5 加固第 10 项）。
+# 生产启动需激活本 profile：SPRING_PROFILES_ACTIVE=prod；本地开发不激活，接口文档照常可用。
+# 生产不得激活 mock profile（10.5）。
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

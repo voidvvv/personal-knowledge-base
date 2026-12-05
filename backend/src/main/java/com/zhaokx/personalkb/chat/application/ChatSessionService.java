@@ -52,17 +52,13 @@ public class ChatSessionService {
         sessionRepository.delete(id);
     }
 
-    /** 8.6 定期清理：返回本轮删除的会话数（供任务日志）。 */
+    /**
+     * 8.6 定期清理：本轮事务最多删一个批次（CLEANUP_BATCH_SIZE=1000），还有更多就
+     * 留到下一次执行（F5：单批一个事务，避免大清理长事务）。返回删除数供任务日志。
+     */
     @Transactional
     public int cleanupExpired(int retentionDays) {
-        int total = 0;
-        while (true) {
-            int deleted = sessionRepository.deleteExpired(retentionDays, CLEANUP_BATCH_SIZE);
-            total += deleted;
-            if (deleted < CLEANUP_BATCH_SIZE) {
-                return total;
-            }
-        }
+        return sessionRepository.deleteExpired(retentionDays, CLEANUP_BATCH_SIZE);
     }
 
     /** 6.3：未指定标题时取第一个问题的前 30 个字符。 */

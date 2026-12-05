@@ -51,4 +51,25 @@ class TokenBucketRateLimiterTest {
         Long retryAfter = limiter.tryAcquire("ip");
         assertThat(retryAfter).isGreaterThanOrEqualTo(1L);
     }
+
+    /** M5 第 12 项：空闲超阈值的桶被淘汰，长期运行不无限增长。 */
+    @Test
+    void idleBucket_evictedAfterIdleThreshold_onLaterAcquire() {
+        AtomicLong now = new AtomicLong(0);
+        TokenBucketRateLimiter limiter = new TokenBucketRateLimiter(120, now::get);
+        limiter.tryAcquire("ip-old");
+        now.set(TokenBucketRateLimiter.IDLE_EVICT_MILLIS + 1);
+        limiter.tryAcquire("ip-new");
+        assertThat(limiter.bucketCount()).isEqualTo(1);
+    }
+
+    @Test
+    void recentlyUsedBucket_survivesSweep() {
+        AtomicLong now = new AtomicLong(0);
+        TokenBucketRateLimiter limiter = new TokenBucketRateLimiter(120, now::get);
+        limiter.tryAcquire("ip-kept");
+        now.set(TokenBucketRateLimiter.SWEEP_INTERVAL_MILLIS);
+        limiter.tryAcquire("ip-other");
+        assertThat(limiter.bucketCount()).isEqualTo(2);
+    }
 }

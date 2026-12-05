@@ -42,9 +42,10 @@ public class ChatMessageQueryService {
         java.util.Map<UUID, List<ChatCitation>> citationsByMessage = citationRepository.findByMessages(assistantIds)
                 .stream()
                 .collect(Collectors.groupingBy(ChatCitation::messageId));
+        java.util.Set<UUID> existingDocs = existingDocumentIds(citationsByMessage);
         List<ChatMessageResponse> items = new ArrayList<>();
         for (ChatMessage message : messages) {
-            items.add(toResponse(message, citationsByMessage));
+            items.add(toResponse(message, citationsByMessage, existingDocs));
         }
         return new PageResponse<>(items, total, page, limit);
     }
@@ -55,11 +56,21 @@ public class ChatMessageQueryService {
                 .orElseThrow(() -> new com.zhaokx.personalkb.common.api.ApiException(
                         com.zhaokx.personalkb.common.api.ErrorCode.NOT_FOUND, "消息不存在"));
         List<ChatCitation> citations = citationRepository.findByMessage(messageId);
-        return toResponse(message, java.util.Map.of(messageId, citations));
+        java.util.Set<UUID> existingDocs = existingDocumentIds(java.util.Map.of(messageId, citations));
+        return toResponse(message, java.util.Map.of(messageId, citations), existingDocs);
+    }
+
+    private java.util.Set<UUID> existingDocumentIds(java.util.Map<UUID, List<ChatCitation>> citationsByMessage) {
+        java.util.Set<UUID> documentIds = citationsByMessage.values().stream()
+                .flatMap(List::stream)
+                .map(ChatCitation::documentId)
+                .collect(Collectors.toSet());
+        return citationRepository.existingDocumentIds(documentIds);
     }
 
     private ChatMessageResponse toResponse(ChatMessage message,
-            java.util.Map<UUID, List<ChatCitation>> citationsByMessage) {
+            java.util.Map<UUID, List<ChatCitation>> citationsByMessage,
+            java.util.Set<UUID> existingDocs) {
         List<ChatCitation> citations = citationsByMessage.getOrDefault(message.id(), List.of());
         return new ChatMessageResponse(
                 message.id(),
@@ -71,7 +82,10 @@ public class ChatMessageQueryService {
                 message.model(),
                 message.promptTokens() == null ? null
                         : new ChatMessageResponse.Usage(message.promptTokens(), message.completionTokens()),
-                citations.stream().map(ChatCitationResponse::from).toList(),
+                citations.stream()
+                        .map(citation -> ChatCitationResponse.from(citation,
+                                existingDocs.contains(citation.documentId())))
+                        .toList(),
                 message.createdAt());
     }
 }

@@ -24,6 +24,9 @@ server:
   shutdown: graceful
   tomcat:
     max-swallow-size: 100MB
+  # 反代之后的客户端 IP 识别（docs/03 §8）：转发头改写 remoteAddr，
+  # 限流按真实客户端分桶；直连（本地开发）无转发头时行为不变。
+  forward-headers-strategy: framework
 
 management:
   endpoints:

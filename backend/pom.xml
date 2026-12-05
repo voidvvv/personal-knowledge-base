@@ -41,6 +41,8 @@
 		<maven-checkstyle-plugin.version>3.6.0</maven-checkstyle-plugin.version>
 		<checkstyle.version>14.5.0</checkstyle.version>
 		<maven-enforcer-plugin.version>3.7.0</maven-enforcer-plugin.version>
+		<!-- 12.4：OWASP dependency-check（按需执行，不绑 verify） -->
+		<dependency-check.version>13.0.0</dependency-check.version>
 		<!-- surefire 用 @{argLine} 晚绑定合并 JaCoCo；这里给空默认，jacoco 跳过时也能独立运行 -->
 		<argLine></argLine>
 	</properties>
@@ -274,6 +276,19 @@
 				<executions>
 					<execution><id>build-info</id><goals><goal>build-info</goal></goals></execution>
 				</executions>
+			</plugin>
+			<!-- 12.4 依赖漏洞扫描：不绑进 verify 生命周期（NVD 首次同步耗时长且可能被限流），
+			     按需单独执行 `./mvnw dependency-check:check`；NVD 网络问题不阻断构建。 -->
+			<plugin>
+				<groupId>org.owasp</groupId>
+				<artifactId>dependency-check-maven</artifactId>
+				<version>${dependency-check.version}</version>
+				<configuration>
+					<failOnError>false</failOnError>
+					<formats>
+						<format>HTML</format>
+					</formats>
+				</configuration>
 			</plugin>
 		</plugins>
 	</build>

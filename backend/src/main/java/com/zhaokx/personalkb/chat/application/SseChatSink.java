@@ -38,18 +38,37 @@ public final class SseChatSink implements ChatSink {
     private volatile Runnable abortAction;
 
     public SseChatSink(SseEmitter emitter, ObjectMapper objectMapper, ScheduledExecutorService pingScheduler) {
+        this(emitter, objectMapper, pingScheduler, PING_INTERVAL_MILLIS);
+    }
+
+    /** 测试用：保活间隔可注入（F11），生产构造器固定 15 秒。 */
+    SseChatSink(SseEmitter emitter, ObjectMapper objectMapper, ScheduledExecutorService pingScheduler,
+            long pingIntervalMillis) {
         this.emitter = emitter;
         this.objectMapper = objectMapper;
         this.pingScheduler = pingScheduler;
-        this.pingTask = pingScheduler.scheduleAtFixedRate(this::sendPing, PING_INTERVAL_MILLIS,
-                PING_INTERVAL_MILLIS, TimeUnit.MILLISECONDS);
+        this.pingTask = pingScheduler.scheduleAtFixedRate(this::sendPing, pingIntervalMillis,
+                pingIntervalMillis, TimeUnit.MILLISECONDS);
     }
 
     @Override
     public void sendSources(List<RetrievedChunk> sources) {
         Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("sources", sources);
+        payload.put("sources", sources.stream().map(SseChatSink::sourcePayload).toList());
         send(EVENT_SOURCES, payload);
+    }
+
+    /** 7.7 sources 事件项形状：rank/chunkId/documentId/documentTitle/chunkIndex/content/similarity（F10：不带 headingPath）。 */
+    private static Map<String, Object> sourcePayload(RetrievedChunk chunk) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("rank", chunk.rank());
+        item.put("chunkId", chunk.chunkId());
+        item.put("documentId", chunk.documentId());
+        item.put("documentTitle", chunk.documentTitle());
+        item.put("chunkIndex", chunk.chunkIndex());
+        item.put("content", chunk.content());
+        item.put("similarity", chunk.similarity());
+        return item;
     }
 
     @Override

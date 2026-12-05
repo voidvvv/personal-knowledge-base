@@ -51,4 +51,23 @@ class ChatSessionCleanupIntegrationTest extends ChatIntegrationBase {
                 .param("sid", sessionId).query(Long.class).single();
         assertThat(leftoverMessages).isZero();
     }
+
+    /** F5：清理单轮事务最多删一个批次（1000），剩余留到下一轮。 */
+    @Test
+    void cleanupExpired_singleBatchPerRun_max1000PerRun() {
+        jdbc.sql("""
+                INSERT INTO chat_session (id, title, updated_at, category_id)
+                SELECT gen_random_uuid(), 'F5批量清理夹具', now() - interval '2 days', CAST(:cat AS uuid)
+                FROM generate_series(1, 1002)
+                """).param("cat", java.util.UUID.fromString(categoryId)).update();
+        try {
+            assertThat(cleanupTask.runOnce()).isEqualTo(1000);
+            int second = cleanupTask.runOnce();
+            assertThat(second).isGreaterThanOrEqualTo(1);
+            assertThat(second).isLessThan(1000);
+            assertThat(cleanupTask.runOnce()).isZero();
+        } finally {
+            jdbc.sql("DELETE FROM chat_session WHERE title = 'F5批量清理夹具'").update();
+        }
+    }
 }

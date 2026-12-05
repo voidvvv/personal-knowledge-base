@@ -3,9 +3,12 @@ package com.zhaokx.personalkb.llm.deepseek;
 import java.util.Optional;
 
 /**
- * 8.3：SSE 行解析纯函数。输入上游的一行文本，输出 0 个或 1 个事件。
- * 负责忽略以 ":" 开头的注释行、识别 "data: [DONE]"；普通 data 行给出载荷。
- * 无状态，单测可逐行覆盖。
+ * 8.3 上游 SSE 解析器（F7 按 WHATWG SSE 规范加固）：
+ * - 注释行（以 ":" 开头）与 event:/id:/retry: 等非 data 字段行忽略；
+ * - 冒号后的空格可有可无（规范：最多剥一个前导空格）；
+ * - data:[DONE] 与 data: [DONE] 都识别为结束标记；
+ * - 同一事件的多行 data 按规范合并成一条（以 \n 连接），在空行处分发。
+ * 有状态：逐行喂入，实例不跨流复用（每条上游流一个实例）。
  */
 public final class SseEventParser {
 
@@ -16,25 +19,59 @@ public final class SseEventParser {
     public record SseEvent(EventType type, String data) {
     }
 
-    private SseEventParser() {
-    }
+    static final String DONE_MARKER = "[DONE]";
+    private static final String DATA_FIELD = "data";
+    private static final char FIELD_SEPARATOR = ':';
 
-    /** 解析一行；无法识别（空行、注释、event:/id: 行等）返回 empty。 */
-    public static Optional<SseEvent> parse(String line) {
+    private final StringBuilder dataBuffer = new StringBuilder();
+    private int dataLineCount;
+
+    /**
+     * 喂入一行；事件在空行处分发（SSE 规范），其余情况返回 empty。
+     * null、注释行与其他字段行不产生事件。
+     */
+    public Optional<SseEvent> parse(String line) {
         if (line == null) {
             return Optional.empty();
         }
-        String trimmed = line.strip();
-        if (trimmed.isEmpty() || trimmed.startsWith(":")) {
+        if (line.isEmpty()) {
+            return dispatchIfReady();
+        }
+        if (line.startsWith(":")) {
             return Optional.empty();
         }
-        if (trimmed.equals("data: [DONE]")) {
-            return Optional.of(new SseEvent(EventType.DONE, "[DONE]"));
+        int colon = line.indexOf(FIELD_SEPARATOR);
+        String field = colon < 0 ? line : line.substring(0, colon);
+        String value = colon < 0 ? "" : line.substring(colon + 1);
+        if (value.startsWith(" ")) {
+            value = value.substring(1);
         }
-        if (trimmed.startsWith("data:")) {
-            String payload = trimmed.substring("data:".length()).strip();
-            return Optional.of(new SseEvent(EventType.DATA, payload));
+        if (!DATA_FIELD.equals(field)) {
+            return Optional.empty();
         }
+        if (dataLineCount > 0) {
+            dataBuffer.append('\n');
+        }
+        dataBuffer.append(value);
+        dataLineCount++;
         return Optional.empty();
+    }
+
+    /** 上游流结束时冲刷未分发的事件（EOF 前最后一条事件没有空行结尾时兜底）。 */
+    public Optional<SseEvent> flush() {
+        return dispatchIfReady();
+    }
+
+    private Optional<SseEvent> dispatchIfReady() {
+        if (dataLineCount == 0) {
+            return Optional.empty();
+        }
+        String merged = dataBuffer.toString();
+        dataBuffer.setLength(0);
+        dataLineCount = 0;
+        if (DONE_MARKER.equals(merged)) {
+            return Optional.of(new SseEvent(EventType.DONE, merged));
+        }
+        return Optional.of(new SseEvent(EventType.DATA, merged));
     }
 }

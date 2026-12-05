@@ -56,6 +56,8 @@ public class DeepSeekChatAdapter implements ChatGateway {
     public static final String RATE_LIMITED_MESSAGE = "对话模型请求过于频繁，请稍后重试";
     public static final String UPSTREAM_ERROR_MESSAGE = "对话模型服务暂时不可用，请稍后重试";
     public static final String TIMEOUT_MESSAGE = "对话模型请求超时，请稍后重试";
+    /** F6：退避后已取消 → 停止后续重试（编排按 ABORTED 落库）。 */
+    public static final String CANCELLED_MESSAGE = "用户已停止生成";
 
     private static final Logger log = LoggerFactory.getLogger(DeepSeekChatAdapter.class);
     private static final String CHAT_COMPLETIONS_PATH = "/chat/completions";
@@ -117,6 +119,7 @@ public class DeepSeekChatAdapter implements ChatGateway {
                         throw terminal;
                     }
                     sleepBeforeRetry(attempt);
+                    ensureNotCancelled(cancelled);
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
                     throw new LlmException(ErrorCode.LLM_UPSTREAM_ERROR, UPSTREAM_ERROR_MESSAGE, ex);
@@ -140,6 +143,7 @@ public class DeepSeekChatAdapter implements ChatGateway {
             throw ex.toLlmException();
         }
         sleepBeforeRetry(attempt);
+        ensureNotCancelled(cancelled);
     }
 
     /**
@@ -202,11 +206,12 @@ public class DeepSeekChatAdapter implements ChatGateway {
 
     private void consumeStream(InputStream stream, ChatStreamListener listener, StreamState state) throws IOException {
         state.touch();
+        SseEventParser parser = new SseEventParser();
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
             String line;
             while ((line = reader.readLine()) != null) {
                 state.touch();
-                var event = SseEventParser.parse(line);
+                var event = parser.parse(line);
                 if (event.isEmpty()) {
                     continue;
                 }
@@ -217,12 +222,22 @@ public class DeepSeekChatAdapter implements ChatGateway {
                 handleDataChunk(event.get().data(), listener, state);
             }
         }
-        // EOF 但没有收到 [DONE]：上游提前断开，按流中断处理
+        // EOF 但没有收到 [DONE]：上游提前断开。首块之前视为瞬时错误参与首块前重试（F9，
+        // 与智谱适配器"网络异常瞬时"口径一致）；已收到内容后断开不重试。
+        if (!state.hasReceivedContent()) {
+            throw new RetryableUpstreamException(ErrorCode.LLM_UPSTREAM_ERROR, UPSTREAM_ERROR_MESSAGE);
+        }
         throw new LlmException(ErrorCode.LLM_UPSTREAM_ERROR, UPSTREAM_ERROR_MESSAGE);
     }
 
     private void handleDataChunk(String data, ChatStreamListener listener, StreamState state) {
-        JsonNode root = objectMapper.readTree(data);
+        JsonNode root;
+        try {
+            root = objectMapper.readTree(data);
+        } catch (RuntimeException ex) {
+            // F8：上游数据块 JSON 损坏 → LLM_UPSTREAM_ERROR（不作为内部错误逃逸）。
+            throw new LlmException(ErrorCode.LLM_UPSTREAM_ERROR, UPSTREAM_ERROR_MESSAGE, ex);
+        }
         JsonNode usageNode = root.path("usage");
         if (usageNode.isObject()) {
             Integer prompt = usageNode.path("prompt_tokens").isNumber() ? usageNode.path("prompt_tokens").asInt() : null;
@@ -285,6 +300,13 @@ public class DeepSeekChatAdapter implements ChatGateway {
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new LlmException(ErrorCode.LLM_UPSTREAM_ERROR, UPSTREAM_ERROR_MESSAGE, ex);
+        }
+    }
+
+    /** F6：退避结束、下一次上游调用之前检查取消——客户端已断开就不再发新请求。 */
+    private static void ensureNotCancelled(AtomicBoolean cancelled) {
+        if (cancelled.get()) {
+            throw new LlmException(ErrorCode.LLM_UPSTREAM_ERROR, CANCELLED_MESSAGE);
         }
     }
 
