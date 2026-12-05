@@ -25,14 +25,32 @@ public interface DocumentRepository {
     /** 6.5 原子认领：PENDING → PROCESSING 且 attempts+1；返回是否认领成功。 */
     boolean claimPending(UUID id);
 
-    /** 8.1 失败落库：写错误码/消息，置 FAILED。 */
-    void markFailed(UUID id, String errorCode, String errorMessage);
+    /**
+     * 8.1 失败落库：写错误码/消息，置 FAILED。条件写入（A1）：仅当文档仍处于
+     * 本处理者认领的状态（PROCESSING 且 attempts 匹配认领时的值）才生效，
+     * 返回是否写入；为 false 表示期间被巡检重置或被其他处理者认领，调用方放弃写入。
+     */
+    boolean markFailed(UUID id, int expectedAttempts, String errorCode, String errorMessage);
+
+    /** 处理者兜底失败（processSafely）：仅当文档处于 PROCESSING 时置 FAILED（尽力而为的状态守卫）。 */
+    boolean markFailedIfProcessing(UUID id, String errorCode, String errorMessage);
 
     /** 重置为 PENDING（手动重试或巡检），清空错误信息并刷新 updated_at。 */
     void resetToPending(UUID id);
 
-    /** 8.1 原子写入：一个事务里删旧切片、写新切片、置 READY（切片操作在 ChunkRepository）。 */
-    void markReady(UUID id, long charCount, long chunkCount, String embeddingModel, int embeddingDimensions);
+    /**
+     * 8.1 原子写入的最后一步：置 READY。条件写入（A1）：仅当文档仍处于本处理者
+     * 认领的状态（PROCESSING 且 attempts 匹配认领时的值）才生效，返回是否写入。
+     */
+    boolean markReady(UUID id, int expectedAttempts, long charCount, long chunkCount,
+            String embeddingModel, int embeddingDimensions);
+
+    /**
+     * A1 处理心跳：仅当文档仍处于认领状态（PROCESSING 且 attempts 匹配）时刷新
+     * updated_at，返回是否仍持有处理权（false = 已被巡检重置或被他人认领，处理应中止）。
+     * 巡检的 10 分钟阈值因此限定为"真无进展"。
+     */
+    boolean refreshProcessingHeartbeat(UUID id, int expectedAttempts);
 
     void deleteById(UUID id);
 

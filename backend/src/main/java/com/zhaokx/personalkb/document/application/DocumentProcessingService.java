@@ -13,6 +13,7 @@ import com.zhaokx.personalkb.document.domain.DocumentParsingException;
 import com.zhaokx.personalkb.document.domain.DocumentParserRegistry;
 import com.zhaokx.personalkb.document.domain.DocumentRepository;
 import com.zhaokx.personalkb.document.domain.DocumentTextRepository;
+import com.zhaokx.personalkb.document.domain.ProcessingAbandonedException;
 import com.zhaokx.personalkb.document.domain.FileStorage;
 import com.zhaokx.personalkb.document.domain.ParsedBlock;
 import com.zhaokx.personalkb.document.domain.ParsedDocument;
@@ -95,28 +96,35 @@ public class DocumentProcessingService {
             return;
         }
         Document document = documentRepository.findById(documentId).orElseThrow();
+        int attempts = document.processingAttempts();
         try {
-            processClaimed(document);
+            processClaimed(document, attempts);
+        } catch (ProcessingAbandonedException ex) {
+            log.info("文档 {} 处理中止: {}", documentId, ex.getMessage());
         } catch (DocumentParsingException ex) {
-            fail(documentId, ex.getErrorCode(), ex.getMessage());
+            fail(documentId, attempts, ex.getErrorCode(), ex.getMessage());
         } catch (LlmException ex) {
             // 8.1：瞬时错误（429/5xx/超时）在适配器内重试耗尽后，文档级统一落
             // EMBEDDING_FAILED（提示已自动重试）；配置/内容类错误原样保留
             if (ex.getErrorCode() == ErrorCode.EMBEDDING_UPSTREAM_ERROR
                     || ex.getErrorCode() == ErrorCode.EMBEDDING_TIMEOUT) {
-                fail(documentId, ErrorCode.EMBEDDING_FAILED, RETRIED_MESSAGE);
+                fail(documentId, attempts, ErrorCode.EMBEDDING_FAILED, RETRIED_MESSAGE);
             } else {
-                fail(documentId, ex.getErrorCode(), ex.getMessage());
+                fail(documentId, attempts, ex.getErrorCode(), ex.getMessage());
             }
         } catch (StorageException ex) {
             log.warn("文档 {} 存储读取失败: {}", documentId, ex.getMessage());
-            fail(documentId, ErrorCode.STORAGE_ERROR, "文件存储读写失败，请检查存储目录");
+            fail(documentId, attempts, ErrorCode.STORAGE_ERROR, "文件存储读写失败，请检查存储目录");
+        } catch (RuntimeException ex) {
+            log.error("文档 {} 处理出现未预期异常", documentId, ex);
+            fail(documentId, attempts, ErrorCode.INTERNAL_ERROR, "处理失败，请查看服务端日志");
         }
     }
 
-    private void processClaimed(Document document) {
+    private void processClaimed(Document document, int attempts) {
         byte[] content = fileStorage.read(document.storageKey());
         ParsedDocument parsed = parseWithTimeout(document, content);
+        heartbeat(document.id(), attempts);
         String fullText = renderFullText(parsed);
         if (fullText.length() > PARSE_MAX_TOTAL_CHARS) {
             throw new DocumentParsingException(ErrorCode.PARSE_TOO_LARGE, TOO_LARGE_MESSAGE);
@@ -126,9 +134,16 @@ public class DocumentProcessingService {
             throw new DocumentParsingException(ErrorCode.PARSE_NO_TEXT, NO_TEXT_MESSAGE);
         }
         documentTextRepository.upsert(document.id(), fullText);
-        List<ChunkInsert> inserts = vectorize(document, drafts);
-        writeAtomically(document, fullText.length(), inserts);
+        List<ChunkInsert> inserts = vectorize(document, drafts, attempts);
+        writeAtomically(document, attempts, fullText.length(), inserts);
         log.info("文档 {} 处理完成：{} 字符，{} 切片", document.id(), fullText.length(), inserts.size());
+    }
+
+    /** A1 心跳：条件刷新 updated_at；返回 false 说明处理权已丢失（被巡检重置或他人认领），中止处理。 */
+    private void heartbeat(UUID documentId, int attempts) {
+        if (!documentRepository.refreshProcessingHeartbeat(documentId, attempts)) {
+            throw new ProcessingAbandonedException(documentId);
+        }
     }
 
     private ParsedDocument parseWithTimeout(Document document, byte[] content) {
@@ -164,7 +179,7 @@ public class DocumentProcessingService {
     }
 
     /** 批次向量：同一文档最多 EMBEDDING_CONCURRENCY 个批次并发；返回与 drafts 等长的写入载荷。 */
-    private List<ChunkInsert> vectorize(Document document, List<ChunkDraft> drafts) {
+    private List<ChunkInsert> vectorize(Document document, List<ChunkDraft> drafts, int attempts) {
         List<String> texts = drafts.stream().map(ChunkDraft::vectorizeText).toList();
         List<List<String>> batches = batchPlanner.plan(texts);
         ExecutorService batchExecutor = Executors.newFixedThreadPool(
@@ -182,6 +197,7 @@ public class DocumentProcessingService {
             int draftIndex = 0;
             for (int b = 0; b < batches.size(); b++) {
                 BatchResult result = awaitBatch(b, futures.get(b));
+                heartbeat(document.id(), attempts);
                 List<String> batch = batches.get(b);
                 for (int j = 0; j < batch.size(); j++) {
                     ChunkDraft draft = drafts.get(draftIndex);
@@ -246,18 +262,24 @@ public class DocumentProcessingService {
     }
 
     /** 8.1 第六步：一个事务内删旧切片、批量插入新切片、置 READY。 */
-    private void writeAtomically(Document document, long charCount, List<ChunkInsert> inserts) {
+    private void writeAtomically(Document document, int attempts, long charCount, List<ChunkInsert> inserts) {
         transactionTemplate.executeWithoutResult(status -> {
+            // A1：写切片前条件检查（兼心跳），失去处理权即中止（事务回滚，不写切片）
+            heartbeat(document.id(), attempts);
             chunkRepository.deleteByDocument(document.id());
             chunkRepository.insertAll(inserts);
-            documentRepository.markReady(document.id(), charCount, inserts.size(),
-                    inserts.getFirst().embeddingModel(), embeddingDimensions);
+            if (!documentRepository.markReady(document.id(), attempts, charCount, inserts.size(),
+                    inserts.getFirst().embeddingModel(), embeddingDimensions)) {
+                throw new ProcessingAbandonedException(document.id());
+            }
         });
     }
 
-    private void fail(UUID documentId, ErrorCode errorCode, String message) {
+    private void fail(UUID documentId, int expectedAttempts, ErrorCode errorCode, String message) {
         log.warn("文档 {} 处理失败: {} - {}", documentId, errorCode, message);
-        documentRepository.markFailed(documentId, errorCode.name(), message);
+        if (!documentRepository.markFailed(documentId, expectedAttempts, errorCode.name(), message)) {
+            log.info("文档 {} 失败落库被跳过：处理权已丢失（被巡检重置或被他人认领/删除）", documentId);
+        }
     }
 
     private record BatchResult(String model, List<double[]> vectors) {

@@ -113,17 +113,34 @@ public class JdbcDocumentRepository implements DocumentRepository {
     }
 
     @Override
-    public void markFailed(UUID id, String errorCode, String errorMessage) {
-        jdbcClient.sql("""
+    public boolean markFailed(UUID id, int expectedAttempts, String errorCode, String errorMessage) {
+        int affected = jdbcClient.sql("""
                 UPDATE kb_document
                 SET status = 'FAILED', error_code = :errorCode, error_message = :errorMessage,
                     processed_at = now(), updated_at = now()
-                WHERE id = :id
+                WHERE id = :id AND status = 'PROCESSING' AND processing_attempts = :expectedAttempts
+                """)
+                .param("id", id)
+                .param("expectedAttempts", expectedAttempts)
+                .param("errorCode", errorCode)
+                .param("errorMessage", errorMessage)
+                .update();
+        return affected == 1;
+    }
+
+    @Override
+    public boolean markFailedIfProcessing(UUID id, String errorCode, String errorMessage) {
+        int affected = jdbcClient.sql("""
+                UPDATE kb_document
+                SET status = 'FAILED', error_code = :errorCode, error_message = :errorMessage,
+                    processed_at = now(), updated_at = now()
+                WHERE id = :id AND status = 'PROCESSING'
                 """)
                 .param("id", id)
                 .param("errorCode", errorCode)
                 .param("errorMessage", errorMessage)
                 .update();
+        return affected == 1;
     }
 
     @Override
@@ -138,21 +155,36 @@ public class JdbcDocumentRepository implements DocumentRepository {
     }
 
     @Override
-    public void markReady(UUID id, long charCount, long chunkCount, String embeddingModel, int embeddingDimensions) {
-        jdbcClient.sql("""
+    public boolean markReady(UUID id, int expectedAttempts, long charCount, long chunkCount, String embeddingModel, int embeddingDimensions) {
+        int affected = jdbcClient.sql("""
                 UPDATE kb_document
                 SET status = 'READY', error_code = NULL, error_message = NULL,
                     char_count = :charCount, chunk_count = :chunkCount,
                     embedding_model = :embeddingModel, embedding_dimensions = :embeddingDimensions,
                     processed_at = now(), updated_at = now()
-                WHERE id = :id
+                WHERE id = :id AND status = 'PROCESSING' AND processing_attempts = :expectedAttempts
                 """)
                 .param("id", id)
+                .param("expectedAttempts", expectedAttempts)
                 .param("charCount", charCount)
                 .param("chunkCount", chunkCount)
                 .param("embeddingModel", embeddingModel)
                 .param("embeddingDimensions", embeddingDimensions)
                 .update();
+        return affected == 1;
+    }
+
+    @Override
+    public boolean refreshProcessingHeartbeat(UUID id, int expectedAttempts) {
+        int affected = jdbcClient.sql("""
+                UPDATE kb_document
+                SET updated_at = now()
+                WHERE id = :id AND status = 'PROCESSING' AND processing_attempts = :expectedAttempts
+                """)
+                .param("id", id)
+                .param("expectedAttempts", expectedAttempts)
+                .update();
+        return affected == 1;
     }
 
     @Override

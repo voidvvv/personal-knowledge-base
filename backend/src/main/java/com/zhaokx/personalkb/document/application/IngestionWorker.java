@@ -65,13 +65,15 @@ public class IngestionWorker {
         }
     }
 
-    private void processSafely(UUID documentId) {
+    private void processSafely(final UUID documentId) {
         try {
             processingService.process(documentId);
         } catch (Exception ex) {
-            // 未预期异常兜底：置为 FAILED，不让线程池吞掉异常
+            // 未预期异常兜底：不让线程池吞掉异常。A1 条件写入：仅当文档仍处于
+            // PROCESSING 才置 FAILED，避免覆盖巡检重置/其他处理者的状态
             log.error("文档 {} 处理出现未预期异常", documentId, ex);
-            documentRepository.markFailed(documentId, ErrorCode.INTERNAL_ERROR.name(), "处理失败，请查看服务端日志");
+            documentRepository.markFailedIfProcessing(documentId,
+                    ErrorCode.INTERNAL_ERROR.name(), "处理失败，请查看服务端日志");
         }
     }
 

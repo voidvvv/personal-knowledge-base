@@ -8,6 +8,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -29,11 +31,20 @@ public class JdbcChunkRepository implements ChunkRepository {
     /** /similar 不设相似度阈值（7.5 只说"同一知识库内最相似"）；-1 兼容 mock 网关的随机向量（余弦可能为负）。 */
     private static final double MIN_SIMILARITY = -1.0;
 
+    private static final String INSERT_SQL = """
+            INSERT INTO kb_chunk (id, document_id, category_id, chunk_index, heading_path,
+                content, char_count, embedding, embedding_model)
+            VALUES (:id, :documentId, :categoryId, :chunkIndex, :headingPath,
+                :content, :charCount, CAST(:embedding AS vector), :embeddingModel)
+            """;
+
     private final JdbcClient jdbcClient;
+    private final NamedParameterJdbcTemplate batchTemplate;
     private final ChunkRowMapper rowMapper = new ChunkRowMapper();
 
-    public JdbcChunkRepository(JdbcClient jdbcClient) {
+    public JdbcChunkRepository(JdbcClient jdbcClient, NamedParameterJdbcTemplate batchTemplate) {
         this.jdbcClient = jdbcClient;
+        this.batchTemplate = batchTemplate;
     }
 
     @Override
@@ -43,26 +54,24 @@ public class JdbcChunkRepository implements ChunkRepository {
                 .update();
     }
 
+    /** B1（M2 评审）：切片批量插入（方案 8.1 第六步），一次 round-trip 提交全部切片。 */
     @Override
     public void insertAll(List<ChunkInsert> chunks) {
-        for (ChunkInsert chunk : chunks) {
-            jdbcClient.sql("""
-                    INSERT INTO kb_chunk (id, document_id, category_id, chunk_index, heading_path,
-                        content, char_count, embedding, embedding_model)
-                    VALUES (:id, :documentId, :categoryId, :chunkIndex, :headingPath,
-                        :content, :charCount, CAST(:embedding AS vector), :embeddingModel)
-                    """)
-                    .param("id", chunk.id())
-                    .param("documentId", chunk.documentId())
-                    .param("categoryId", chunk.categoryId())
-                    .param("chunkIndex", chunk.chunkIndex())
-                    .param("headingPath", chunk.headingPath())
-                    .param("content", chunk.content())
-                    .param("charCount", chunk.charCount())
-                    .param("embedding", toFloatVector(chunk.embedding()))
-                    .param("embeddingModel", chunk.embeddingModel())
-                    .update();
+        if (chunks.isEmpty()) {
+            return;
         }
+        batchTemplate.batchUpdate(INSERT_SQL, chunks.stream()
+                .map(chunk -> new MapSqlParameterSource()
+                        .addValue("id", chunk.id())
+                        .addValue("documentId", chunk.documentId())
+                        .addValue("categoryId", chunk.categoryId())
+                        .addValue("chunkIndex", chunk.chunkIndex())
+                        .addValue("headingPath", chunk.headingPath())
+                        .addValue("content", chunk.content())
+                        .addValue("charCount", chunk.charCount())
+                        .addValue("embedding", toFloatVector(chunk.embedding()))
+                        .addValue("embeddingModel", chunk.embeddingModel()))
+                .toArray(MapSqlParameterSource[]::new));
     }
 
     @Override
