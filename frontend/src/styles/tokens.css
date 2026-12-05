@@ -1,0 +1,15 @@
+/*
+ * 设计变量（9.6 起点值）：antd ConfigProvider 与 Tailwind 共用同一组值。
+ */
+:root {
+  --kb-color-primary: #4f46e5;
+  --kb-color-bg: #f7f8fa;
+  --kb-color-sidebar: #ffffff;
+  --kb-color-divider: #edeff2;
+  --kb-color-text-primary: #1f2329;
+  --kb-color-text-secondary: #646a73;
+  --kb-radius-card: 10px;
+  --kb-radius-control: 6px;
+  --kb-space: 8px;
+  --kb-font-family: "Inter Variable", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+}

@@ -1,0 +1,10 @@
+@import 'tailwindcss';
+@import './tokens.css';
+@import '@fontsource-variable/inter';
+
+body {
+  margin: 0;
+  background: var(--kb-color-bg);
+  color: var(--kb-color-text-primary);
+  font-family: var(--kb-font-family);
+}
