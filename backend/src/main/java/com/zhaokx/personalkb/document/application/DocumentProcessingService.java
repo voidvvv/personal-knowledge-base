@@ -48,7 +48,6 @@ public class DocumentProcessingService {
     public static final int PARSE_MAX_TOTAL_CHARS = 2_000_000;
     public static final String NO_TEXT_MESSAGE = "未提取到文本：文档无可提取文本，可能是扫描件，本期不支持 OCR";
     public static final String RESPONSE_INVALID_MESSAGE = "向量化服务返回数据异常";
-    public static final String RETRIED_MESSAGE = "向量化服务暂时不可用，已自动重试 3 次";
     public static final String TOO_LARGE_MESSAGE = "文档过大（超过 200 万字符）";
 
     private static final Logger log = LoggerFactory.getLogger(DocumentProcessingService.class);
@@ -104,14 +103,10 @@ public class DocumentProcessingService {
         } catch (DocumentParsingException ex) {
             fail(documentId, attempts, ex.getErrorCode(), ex.getMessage());
         } catch (LlmException ex) {
-            // 8.1：瞬时错误（429/5xx/超时）在适配器内重试耗尽后，文档级统一落
-            // EMBEDDING_FAILED（提示已自动重试）；配置/内容类错误原样保留
-            if (ex.getErrorCode() == ErrorCode.EMBEDDING_UPSTREAM_ERROR
-                    || ex.getErrorCode() == ErrorCode.EMBEDDING_TIMEOUT) {
-                fail(documentId, attempts, ErrorCode.EMBEDDING_FAILED, RETRIED_MESSAGE);
-            } else {
-                fail(documentId, attempts, ex.getErrorCode(), ex.getMessage());
-            }
+            // B2（M2 评审）：保留适配器抛出的真实错误码与文案——重试耗尽由适配器报
+            // EMBEDDING_FAILED（文案含"已自动重试 3 次"），未重试的上游错误保留
+            // EMBEDDING_UPSTREAM_ERROR 等真实码，不再统一改写成"已自动重试 3 次"
+            fail(documentId, attempts, ex.getErrorCode(), ex.getMessage());
         } catch (StorageException ex) {
             log.warn("文档 {} 存储读取失败: {}", documentId, ex.getMessage());
             fail(documentId, attempts, ErrorCode.STORAGE_ERROR, "文件存储读写失败，请检查存储目录");
