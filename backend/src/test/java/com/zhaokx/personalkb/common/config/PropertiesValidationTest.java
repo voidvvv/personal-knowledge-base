@@ -1,7 +1,9 @@
 package com.zhaokx.personalkb.common.config;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -21,5 +23,46 @@ class PropertiesValidationTest {
         assertThatThrownBy(() -> new RagProperties(true, 5, 10, 0.5))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("RAG_TOP_K");
+    }
+
+    @Test
+    void rateLimitPerMinute_mustBePositive() {
+        assertThatThrownBy(() -> new RateLimitProperties(0, 1, 1))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("RATE_LIMIT_");
+    }
+
+    @Test
+    void chatHistoryRounds_mustBeNonNegative() {
+        assertThatThrownBy(() -> new ChatProperties(-1, 100))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("CHAT_HISTORY_ROUNDS");
+    }
+
+    @Test
+    void chatMaxQuestionChars_mustBePositive() {
+        assertThatThrownBy(() -> new ChatProperties(1, 0))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("CHAT_MAX_QUESTION_CHARS");
+    }
+
+    @Test
+    void ingestValues_mustBePositive() {
+        assertThatThrownBy(() -> new IngestProperties(0, 1, 1))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("INGEST_");
+    }
+
+    @Test
+    void webIngestMaxRedirects_mustBeNonNegative() {
+        assertThatThrownBy(() -> new WebIngestProperties(true, -1, 5, 15, 1024L, List.of()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("WEB_INGEST_MAX_REDIRECTS");
+    }
+
+    @Test
+    void webIngestNullHosts_normalizedToEmptyImmutableList() {
+        var properties = new WebIngestProperties(true, 3, 5, 15, 1024L, null);
+        assertThat(properties.extraBlockedHosts()).isEmpty();
     }
 }
