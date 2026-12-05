@@ -50,15 +50,12 @@ export async function apiRaw(
   return { status: response.status(), body: (await response.json()) as Envelope<unknown> }
 }
 
-/** 删除知识库（force 级联，清理测试数据用）。 */
+/** 删除知识库（force 级联，清理测试数据不抛异常，已删除视同成功）。 */
 export async function cleanupCategory(request: APIRequestContext, id: string): Promise<void> {
   if (!id) {
     return
   }
-  const result = await apiRaw(request, 'DELETE', `/categories/${id}?force=true`)
-  if (result.status === 200) {
-    expect(result.body.success).toBe(true)
-  }
+  await apiRaw(request, 'DELETE', `/categories/${id}?force=true`)
 }
 
 /** 创建知识库。 */
@@ -67,6 +64,25 @@ export async function createCategory(request: APIRequestContext, name: string, d
     name,
     description: description ?? null,
   })
+}
+
+/**
+ * 列出所有知识库并按名称前缀强删——每个套件开头清理“自己家族”的残留
+ * （上次失败中断留下的同名/同前缀数据，重试与新运行不再互相干扰）。
+ * 只删自己的前缀，不碰库里已有数据。
+ */
+export async function cleanupByPrefix(request: APIRequestContext, prefix: string) {
+  const data = await apiOk<{ items: Array<{ id: string; name: string }> }>(request, 'GET', '/categories?limit=100')
+  for (const item of data.items) {
+    if (item.name.startsWith(prefix)) {
+      await cleanupCategory(request, item.id)
+    }
+  }
+}
+
+/** 在文档管理页按知识库过滤列表：行定位与断言只看本库数据，隔离同名残留（13.2.1 #2）。 */
+export async function filterByCategory(page: Page, kbName: string): Promise<void> {
+  await pickCategory(page, page.locator('.ant-select').first(), kbName)
 }
 
 /** 等待文档到达任一目标状态（轮询 GET /documents/{id}）。 */
@@ -137,7 +153,7 @@ export async function pickCategory(page: Page, trigger: ReturnType<Page['getByRo
   await listbox.getByTitle(labelPart).click()
 }
 
-/** 在测试页提问并等待流式回答完成（发送按钮重新可用且引用区/正文可见）。 */
+/** 在测试页提问并等待流式回答完成（气泡出现、正文非空、离开 STREAMING）。 */
 export async function askAndWaitAnswer(page: Page, question: string, timeoutMs = 90000) {
   const input = page.getByTestId('chat-input').getByRole('textbox')
   await input.fill(question)
@@ -148,6 +164,7 @@ export async function askAndWaitAnswer(page: Page, question: string, timeoutMs =
   // done 判定：STREAMING 状态的“生成中…”标签消失（完成后 status 离开 STREAMING）。
   // 完成发生在检查开始之前时，标签从未出现过，toBeHidden 同样立即通过。
   await expect(last.getByText('生成中…')).toBeHidden({ timeout: timeoutMs })
-  await expect(last.getByText(/\S/).first()).toBeVisible({ timeout: 15000 })
+  // 正文区域出现非空白文本（只认气泡正文；引用头/切片预览不算——13.2.1 缺陷 1 的教训）。
+  await expect(last.getByTestId('assistant-content')).toContainText(/\S/, { timeout: 15000 })
   return last
 }

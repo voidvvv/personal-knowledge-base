@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
-import { cleanupCategory, createCategory, pickCategory, uploadTxtAndWaitReady, askAndWaitAnswer } from './helpers'
+import { askAndWaitAnswer, cleanupByPrefix, cleanupCategory, createCategory, filterByCategory, pickCategory, uploadTxtAndWaitReady } from './helpers'
 
 /**
  * M5 验收证据：每个页面截图，存到 docs/screenshots/。
@@ -27,6 +27,11 @@ const DEMO_DOC = [
 
 let kbDemoId: string
 
+test.beforeAll(async ({ request }) => {
+  // 用例开头清理“自己家族”的残留，不碰库里已有数据
+  await cleanupByPrefix(request, 'E2E-M5-演示库')
+})
+
 test('M5 截图：四个页面 + 抽屉/弹窗/对话证据', async ({ page, request }) => {
   test.setTimeout(420000)
   KB_DEMO = `E2E-M5-演示库-${Date.now()}-r${test.info().retry}`
@@ -51,6 +56,7 @@ test('M5 截图：四个页面 + 抽屉/弹窗/对话证据', async ({ page, req
 
   // 3. 文档管理页（含演示文档行）
   await page.goto('/documents')
+  await filterByCategory(page, KB_DEMO)
   const demoRow = page.getByRole('row', { name: /demo-guide/ })
   await expect(demoRow.getByText('完成', { exact: true })).toBeVisible({ timeout: 60000 })
   await page.screenshot({ path: `${SHOT_DIR}/03-文档管理.png`, fullPage: true })
@@ -69,7 +75,7 @@ test('M5 截图：四个页面 + 抽屉/弹窗/对话证据', async ({ page, req
   const uploadModal = page.locator('.ant-modal:visible')
   await expect(uploadModal.getByText(/点击或拖拽文件到此处上传/)).toBeVisible()
   await page.screenshot({ path: `${SHOT_DIR}/05-上传弹窗.png`, fullPage: true })
-  await uploadModal.getByRole('button', { name: '取 消' }).click()
+  await uploadModal.getByRole('button', { name: '关闭' }).click()
   await expect(uploadModal).toBeHidden({ timeout: 10000 })
 
   // 6. 网页采集弹窗
@@ -77,23 +83,27 @@ test('M5 截图：四个页面 + 抽屉/弹窗/对话证据', async ({ page, req
   const webModal = page.locator('.ant-modal:visible')
   await expect(webModal.getByPlaceholder(/请输入网页地址/)).toBeVisible()
   await page.screenshot({ path: `${SHOT_DIR}/06-网页采集弹窗.png`, fullPage: true })
-  await webModal.getByRole('button', { name: '取 消' }).click()
+  await webModal.getByRole('button', { name: '关闭' }).click()
   await expect(webModal).toBeHidden({ timeout: 10000 })
 
-  // 7. 测试页：提问后引用展开的对话证据
+  // 7. 测试页：带引用的回答 → 引用展开 → 引导态（三张对话页截图）
   await page.goto('/chat')
   await pickCategory(page, page.locator('aside .ant-select'), KB_DEMO)
   const answer = await askAndWaitAnswer(page, '上传哪些格式的文件？')
   await expect(page.getByTestId('citation-panel')).toBeVisible()
-  await answer.locator('.ant-collapse-header').first().click()
-  await expect(answer.getByText('查看切片').first()).toBeVisible()
-  await page.screenshot({ path: `${SHOT_DIR}/07-知识库测试-对话引用.png`, fullPage: true })
+  await expect(answer.getByTestId('assistant-content')).toContainText(/\S/)
+  await page.screenshot({ path: `${SHOT_DIR}/07-知识库测试-带引用的回答.png`, fullPage: true })
 
-  // 8. 测试页引导态（新开一个页面上下文模拟刷新）
+  // 引用展开：点开引用折叠面板，出现“查看切片”
+  await answer.locator('.ant-collapse-header').first().click()
+  await expect(answer.getByText('查看切片').first()).toBeVisible({ timeout: 15000 })
+  await page.screenshot({ path: `${SHOT_DIR}/08-知识库测试-引用展开.png`, fullPage: true })
+
+  // 8. 测试页引导态（新开一个页面上下文模拟刷新，回到初始引导）
   const guide = await page.context().newPage()
   await guide.goto('/chat')
   await expect(guide.getByTestId('chat-guide')).toBeVisible()
-  await guide.screenshot({ path: `${SHOT_DIR}/08-知识库测试-引导态.png`, fullPage: true })
+  await guide.screenshot({ path: `${SHOT_DIR}/09-知识库测试-引导态.png`, fullPage: true })
   await guide.close()
 
   // 9. 收尾：force 删除演示库（截图是文件证据，界面数据即清）

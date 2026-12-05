@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
-import { askAndWaitAnswer, cleanupCategory, createCategory, pickCategory, uploadTxtAndWaitReady } from './helpers'
+import { askAndWaitAnswer, cleanupByPrefix, cleanupCategory, createCategory, pickCategory, uploadTxtAndWaitReady } from './helpers'
 
 /**
  * 需求 1.3 成功标准 2：新用户 5 分钟核心闭环实测。
@@ -9,6 +9,11 @@ import { askAndWaitAnswer, cleanupCategory, createCategory, pickCategory, upload
 test.describe.configure({ mode: 'serial' })
 
 let KB_LOOP = ''
+
+test.beforeAll(async ({ request }) => {
+  // 用例开头清理“自己家族”的残留，不碰库里已有数据
+  await cleanupByPrefix(request, 'E2E-M5-闭环计时')
+})
 
 test('5 分钟核心闭环计时（真实密钥）', async ({ page, request }) => {
   test.setTimeout(420000)

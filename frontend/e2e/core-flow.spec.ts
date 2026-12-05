@@ -2,6 +2,8 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import {
   apiOk,
   askAndWaitAnswer,
+  cleanupByPrefix,
+  filterByCategory,
   pickCategory,
 } from './helpers'
 
@@ -15,6 +17,11 @@ let KB_NAME = ''
 const SUFFIX = Date.now()
 
 let categoryId: string
+
+test.beforeAll(async ({ request }) => {
+  // 用例开头清理“自己家族”的残留（上次失败中断留下的同前缀数据），不碰库里已有数据
+  await cleanupByPrefix(request, 'E2E-M5-核心链路')
+})
 
 /** 等一个“网页”来源文档到达 READY（轮询列表 API，按标题关键字定位）。 */
 async function waitForWebDocReady(
@@ -87,6 +94,8 @@ test('M5 核心链路（真实密钥）：建库→上传→切片向量→采�
   await expect(uploadModal).toBeHidden({ timeout: 30000 })
 
   // 3. 等处理完成（列表状态列出现“完成”），并复核 API 状态与切片数
+  // 按知识库过滤：行定位与状态断言只看本库数据（隔离同名残留）
+  await filterByCategory(page, KB_NAME)
   const docRow = page.getByRole('row', { name: /e2e-manual/ })
   await expect(docRow.getByText('完成', { exact: true })).toBeVisible({ timeout: 120000 })
   const listed2 = await apiOk<{ items: Array<Record<string, unknown>> }>(request, 'GET',
@@ -129,6 +138,8 @@ test('M5 核心链路（真实密钥）：建库→上传→切片向量→采�
   await pickCategory(page, page.locator('aside .ant-select'), KB_NAME)
   const answer = await askAndWaitAnswer(page, '会议室预订的房间名和最大容量是什么？')
   await expect(page.getByTestId('citation-panel')).toBeVisible()
+  // 正文区域断言：回答正文非空且切题（回答了房间名），引用只是补充证据（13.2.1 缺陷 1 回归）
+  await expect(answer.getByTestId('assistant-content')).toContainText(/青竹|云杉/)
   await expect(answer.getByText(/\[1\] e2e-manual/)).toBeVisible()
   await answer.getByText(/\[1\] e2e-manual/).click()
 
@@ -142,24 +153,48 @@ test('M5 核心链路（真实密钥）：建库→上传→切片向量→采�
   await expect(page.getByTestId('chat-guide')).toBeVisible()
   await expect(page.getByText('选择一个知识库开始测试')).toBeVisible()
 
-  // 10. 删除文档（列表行内“删除”→ 确认框“确认删除”）
+  // 10. 删除文档（列表行内“删除”→ 确认框）。确认框用内容文本锁定（“确认删除该文档”），
+  // 点击落在列表重渲染上时确认框可能不弹（13.2.1 #2）：重试“点击→确认框出现”直到成功。
+  // 确认框 OK 按钮文案是“删除”（MESSAGES.documents.deleteAction），上一批次在此等
+  // “确认删除”按钮从未匹配，表现为“确认框不弹出”的超时。
   await page.goto('/documents')
+  await filterByCategory(page, KB_NAME)
   const docRowAgain = page.getByRole('row', { name: /e2e-manual/ })
-  await docRowAgain.getByRole('button', { name: /删\s*除/ }).click()
-  const confirm1 = page.locator('.ant-modal-confirm:visible')
-  await confirm1.getByRole('button', { name: /确\s*认\s*删\s*除/ }).click()
+  await expect(docRowAgain).toBeVisible({ timeout: 15000 })
+  const docConfirm = page.locator('.ant-modal-confirm:visible', { hasText: '确认删除该文档' })
+  await expect(async () => {
+    if ((await docConfirm.count()) === 0) {
+      await docRowAgain.getByRole('button', { name: /删\s*除/ }).click()
+    }
+    await expect(docConfirm).toBeVisible({ timeout: 2000 })
+  }).toPass({ timeout: 60000 })
+  await docConfirm.getByRole('button', { name: /删\s*除/ }).first().click()
   await expect(docRowAgain).toBeHidden({ timeout: 20000 })
 
-  // 11. force 删除知识库（两级确认：第一级“确认删除”，第二级“确认删除全部内容”）
+  // 11. force 删除知识库（两级确认：第一级“确认删除”，非空 409 后第二级“确认删除全部内容”）。
+  // 两级确认框分别按标题含库名 / 含“知识库非空”锁定，避免多框在场时点错。
   await page.goto('/kb')
   const kbRowAgain = page.getByRole('row', { name: new RegExp(KB_NAME) })
-  await kbRowAgain.getByRole('button', { name: /删\s*除/ }).first().click()
-  const firstConfirm = page.locator('.ant-modal-confirm:visible')
-  await firstConfirm.getByRole('button', { name: /确\s*认\s*删\s*除/ }).click()
-  const secondConfirm = page.locator('.ant-modal-confirm:visible')
-  await secondConfirm.getByRole('button', { name: /确\s*认\s*删\s*除\s*全\s*部\s*内\s*容/ }).click()
+  await expect(kbRowAgain).toBeVisible({ timeout: 15000 })
+  const kbConfirm = page.locator('.ant-modal-confirm:visible', { hasText: KB_NAME })
+  await expect(async () => {
+    if ((await kbConfirm.count()) === 0) {
+      await kbRowAgain.getByRole('button', { name: /删\s*除/ }).first().click()
+    }
+    await expect(kbConfirm).toBeVisible({ timeout: 2000 })
+  }).toPass({ timeout: 60000 })
+  await kbConfirm.getByRole('button', { name: /确\s*认\s*删\s*除/ }).first().click()
+  const forceConfirm = page.locator('.ant-modal-confirm:visible', { hasText: '知识库非空' })
+  await forceConfirm.getByRole('button', { name: /确\s*认\s*删\s*除\s*全\s*部\s*内\s*容/ }).first().click({ timeout: 30000 })
   await expect(kbRowAgain).toBeHidden({ timeout: 20000 })
 
-  // 收尾：确认库已从列表消失
-  await expect(page.getByText(KB_NAME)).toBeHidden()
+  // 收尾：库已从列表消失（查列表 API 判定；确认框标题里也含库名，getByText 全页断言会误伤，
+  // run 2 曾捕获删除成功后仍有确认框在场的快照），并确认没有残留打开的确认框（有则 Esc 关闭）。
+  const rest = await apiOk<{ items: Array<{ id: string; name: string }> }>(request, 'GET', '/categories?limit=100')
+  expect(rest.items.some((item) => item.name === KB_NAME)).toBe(false)
+  while ((await page.locator('.ant-modal-confirm:visible').count()) > 0) {
+    await page.keyboard.press('Escape')
+    await page.locator('.ant-modal-confirm:visible').first().waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {})
+  }
+  await expect(page.locator('.ant-modal-confirm:visible')).toHaveCount(0, { timeout: 5000 })
 })
