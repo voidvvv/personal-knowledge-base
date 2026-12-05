@@ -15,6 +15,33 @@ describe('chatStore', () => {
     expect(state.isStreaming).toBe(true)
   })
 
+  it('appendDelta_withServerMessageId_adoptsIdAndRendersBodyOnCurrentBubble', () => {
+    // 13.2.1 缺陷 1 的回归测试：SSE delta 带服务端 messageId，与本地占位 id 不一致。
+    // 正文必须渲染在当前气泡上，并把服务端 id 过继给气泡；done 带本地占位 id 也能完成气泡。
+    const s = useChatStore.getState()
+    s.beginAssistant('local-1')
+    s.appendDelta('srv-1', '回答第一段。')
+    s.appendDelta('srv-1', '第二段 [1]。')
+    s.finishAssistant('local-1', { promptTokens: 10, completionTokens: 8 })
+    const state = useChatStore.getState()
+    expect(state.isStreaming).toBe(false)
+    expect(state.messages).toHaveLength(1)
+    const assistant = state.messages[0]
+    expect(assistant?.id).toBe('srv-1')
+    expect(assistant?.content).toBe('回答第一段。第二段 [1]。')
+    expect(assistant?.status).toBe('COMPLETE')
+    expect(assistant?.usage?.completionTokens).toBe(8)
+  })
+
+  it('appendDelta_withNoStreamingBubble_isNoop', () => {
+    // 没有当前气泡时 delta 静默丢弃（协议容错，不崩、不留脏数据）。
+    const s = useChatStore.getState()
+    s.appendDelta('srv-x', '孤儿 delta')
+    const state = useChatStore.getState()
+    expect(state.messages).toHaveLength(0)
+    expect(state.isStreaming).toBe(false)
+  })
+
   it('beginAssistant_appendDelta_finishAssistant_updatesStreamingMessage', () => {
     const s = useChatStore.getState()
     s.beginAssistant('a-1')

@@ -31,7 +31,11 @@ export function MessageList({
         }
         return (
           <div key={message.id} className='flex flex-col gap-1' data-testid='assistant-bubble'>
-            <Bubble placement='start' variant='filled' content={<XMarkdown content={message.content} />} />
+            <Bubble placement='start' variant='filled' content={
+              <div data-testid='assistant-content'>
+                <XMarkdown content={message.content} />
+              </div>
+            } />
             {message.status === 'ERROR' && (
               <Alert
                 type='error'

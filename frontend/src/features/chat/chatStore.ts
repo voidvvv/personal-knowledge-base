@@ -32,6 +32,25 @@ interface ChatState {
   reset: () => void
 }
 
+/**
+ * 当前气泡：最后一条 STREAMING 的助手消息（7.7 的 delta/done/error 都面向当前气泡）。
+ * 返回下标，没有时返回 -1。
+ */
+function lastStreamingIndex(messages: readonly ChatMessageView[]): number {
+  for (let i = messages.length - 1; 0 <= i; i -= 1) {
+    const message = messages[i]
+    if (message.role === 'ASSISTANT' && message.status === 'STREAMING') {
+      return i
+    }
+  }
+  return -1
+}
+
+/** 用新数组替换第 i 条消息（12.1 不可变更新，不改动原数组）。 */
+function replaceAt(messages: readonly ChatMessageView[], index: number, next: ChatMessageView): ChatMessageView[] {
+  return [...messages.slice(0, index), next, ...messages.slice(index + 1)]
+}
+
 const initialState = {
   sessionId: null,
   messages: [] as readonly ChatMessageView[],
@@ -67,10 +86,27 @@ export const useChatStore = create<ChatState>((set) => ({
       citations: [],
     }],
   })),
-  appendDelta: (id, text) => set((s) => ({
-    ...s,
-    messages: s.messages.map((m) => m.id === id ? { ...m, content: m.content + text } : m),
-  })),
+  appendDelta: (id, text) => set((s) => {
+    // 按 id 命中：本地占位 id，或首个 delta 已过继的服务端 messageId
+    const byId = s.messages.findIndex((m) => m.id === id)
+    if (byId !== -1) {
+      return {
+        ...s,
+        messages: replaceAt(s.messages, byId, { ...s.messages[byId], content: s.messages[byId].content + text }),
+      }
+    }
+    // 未命中：delta 事件带的是服务端 messageId，与本地占位 id 不一致（7.7 未定义对应关系，
+    // 采取的做法记入 docs/04 第十四章）——把服务端 id 过继给当前气泡，正文落在气泡上。
+    const streaming = lastStreamingIndex(s.messages)
+    if (streaming === -1) {
+      return s
+    }
+    const last = s.messages[streaming]
+    return {
+      ...s,
+      messages: replaceAt(s.messages, streaming, { ...last, id, content: last.content + text }),
+    }
+  }),
   setSources: (citations) => set((s) => {
     const last = s.messages[s.messages.length - 1];
     if (last === undefined || last.role !== "ASSISTANT") {
@@ -84,18 +120,47 @@ export const useChatStore = create<ChatState>((set) => ({
       ],
     }
   }),
-  finishAssistant: (id, usage) => set((s) => ({
-    ...s,
-    isStreaming: false,
-    messages: s.messages.map((m) => m.id === id ? { ...m, status: "COMPLETE" as const, usage } : m),
-  })),
-  failAssistant: (id, message) => set((s) => ({
-    ...s,
-    isStreaming: false,
-    messages: s.messages.map((m) => m.id === id
-      ? { ...m, status: "ERROR" as const, errorMessage: message }
-      : m),
-  })),
+  finishAssistant: (id, usage) => set((s) => {
+    const byId = s.messages.findIndex((m) => m.id === id)
+    if (byId !== -1) {
+      return {
+        ...s,
+        isStreaming: false,
+        messages: replaceAt(s.messages, byId, { ...s.messages[byId], status: "COMPLETE" as const, usage }),
+      }
+    }
+    // done 事件只带服务端 messageId（本地占位 id 对不上，或没有 delta、只有 done）：
+    // 完成当前气泡，不改动它的 id（delta 已过继的服务端 id 不回退）。
+    const streaming = lastStreamingIndex(s.messages)
+    if (streaming === -1) {
+      return { ...s, isStreaming: false }
+    }
+    return {
+      ...s,
+      isStreaming: false,
+      messages: replaceAt(s.messages, streaming, { ...s.messages[streaming], status: "COMPLETE" as const, usage }),
+    }
+  }),
+  failAssistant: (id, message) => set((s) => {
+    const byId = s.messages.findIndex((m) => m.id === id)
+    if (byId !== -1) {
+      return {
+        ...s,
+        isStreaming: false,
+        messages: replaceAt(s.messages, byId, { ...s.messages[byId], status: "ERROR" as const, errorMessage: message }),
+      }
+    }
+    // error 事件不带 messageId（7.7）：失败落到当前气泡，不改动其 id。
+    const streaming = lastStreamingIndex(s.messages)
+    if (streaming === -1) {
+      return { ...s, isStreaming: false }
+    }
+    return {
+      ...s,
+      isStreaming: false,
+      messages: replaceAt(s.messages, streaming, { ...s.messages[streaming], status: "ERROR" as const, errorMessage: message }),
+    }
+  }),
   setError: (message) => set((s) => ({ ...s, error: message })),
   reset: () => set(() => ({ ...initialState, messages: [] as readonly ChatMessageView[] })),
 }))
