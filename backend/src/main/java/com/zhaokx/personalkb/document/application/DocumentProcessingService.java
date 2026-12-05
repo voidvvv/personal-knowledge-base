@@ -17,7 +17,9 @@ import com.zhaokx.personalkb.document.domain.ProcessingAbandonedException;
 import com.zhaokx.personalkb.document.domain.FileStorage;
 import com.zhaokx.personalkb.document.domain.ParsedBlock;
 import com.zhaokx.personalkb.document.domain.ParsedDocument;
+import com.zhaokx.personalkb.document.domain.SourceType;
 import com.zhaokx.personalkb.document.domain.StorageException;
+import com.zhaokx.personalkb.document.domain.WebPageContentStore;
 import com.zhaokx.personalkb.document.domain.TextSplitter;
 import com.zhaokx.personalkb.llm.EmbeddingBatch;
 import com.zhaokx.personalkb.llm.EmbeddingGateway;
@@ -56,6 +58,7 @@ public class DocumentProcessingService {
     private final ChunkRepository chunkRepository;
     private final DocumentTextRepository documentTextRepository;
     private final FileStorage fileStorage;
+    private final WebPageContentStore webPageContentStore;
     private final DocumentParserRegistry parserRegistry;
     private final EmbeddingGateway embeddingGateway;
     private final VectorBatchPlanner batchPlanner;
@@ -69,11 +72,12 @@ public class DocumentProcessingService {
             DocumentTextRepository documentTextRepository, FileStorage fileStorage,
             DocumentParserRegistry parserRegistry, EmbeddingGateway embeddingGateway,
             VectorBatchPlanner batchPlanner, TransactionTemplate transactionTemplate,
-            ProcessingSettings settings) {
+            ProcessingSettings settings, WebPageContentStore webPageContentStore) {
         this.documentRepository = documentRepository;
         this.chunkRepository = chunkRepository;
         this.documentTextRepository = documentTextRepository;
         this.fileStorage = fileStorage;
+        this.webPageContentStore = webPageContentStore;
         this.parserRegistry = parserRegistry;
         this.embeddingGateway = embeddingGateway;
         this.batchPlanner = batchPlanner;
@@ -117,8 +121,7 @@ public class DocumentProcessingService {
     }
 
     private void processClaimed(Document document, int attempts) {
-        byte[] content = fileStorage.read(document.storageKey());
-        ParsedDocument parsed = parseWithTimeout(document, content);
+        ParsedDocument parsed = loadParsed(document);
         heartbeat(document.id(), attempts);
         String fullText = renderFullText(parsed);
         if (fullText.length() > PARSE_MAX_TOTAL_CHARS) {
@@ -139,6 +142,16 @@ public class DocumentProcessingService {
         if (!documentRepository.refreshProcessingHeartbeat(documentId, attempts)) {
             throw new ProcessingAbandonedException(documentId);
         }
+    }
+
+    /** M3：WEB 文档没有 storage_key，正文块从 kb_web_page_content 读回（M2 交接项的专门分支）。 */
+    private ParsedDocument loadParsed(Document document) {
+        if (document.sourceType() == SourceType.WEB) {
+            return webPageContentStore.find(document.id()).orElseThrow(
+                    () -> new DocumentParsingException(ErrorCode.INTERNAL_ERROR, "网页正文数据缺失，请重新采集"));
+        }
+        byte[] content = fileStorage.read(document.storageKey());
+        return parseWithTimeout(document, content);
     }
 
     private ParsedDocument parseWithTimeout(Document document, byte[] content) {

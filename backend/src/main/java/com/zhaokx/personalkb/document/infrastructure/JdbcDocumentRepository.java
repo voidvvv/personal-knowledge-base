@@ -32,9 +32,11 @@ public class JdbcDocumentRepository implements DocumentRepository {
     public void insert(Document document) {
         jdbcClient.sql("""
                 INSERT INTO kb_document (id, category_id, source_type, title, status,
-                    file_name, file_extension, mime_type, file_size, storage_key, content_sha256)
+                    file_name, file_extension, mime_type, file_size, storage_key, content_sha256,
+                    source_url, final_url, error_code, error_message)
                 VALUES (:id, :categoryId, :sourceType, :title, :status,
-                    :fileName, :fileExtension, :mimeType, :fileSize, :storageKey, :contentSha256)
+                    :fileName, :fileExtension, :mimeType, :fileSize, :storageKey, :contentSha256,
+                    :sourceUrl, :finalUrl, :errorCode, :errorMessage)
                 """)
                 .param("id", document.id())
                 .param("categoryId", document.categoryId())
@@ -47,6 +49,10 @@ public class JdbcDocumentRepository implements DocumentRepository {
                 .param("fileSize", document.fileSize())
                 .param("storageKey", document.storageKey())
                 .param("contentSha256", document.contentSha256())
+                .param("sourceUrl", document.sourceUrl())
+                .param("finalUrl", document.finalUrl())
+                .param("errorCode", document.errorCode())
+                .param("errorMessage", document.errorMessage())
                 .update();
     }
 
@@ -257,6 +263,49 @@ public class JdbcDocumentRepository implements DocumentRepository {
                 .stream()
                 .collect(java.util.stream.Collectors.toUnmodifiableMap(java.util.Map.Entry::getKey,
                         java.util.Map.Entry::getValue));
+    }
+
+    @Override
+    public Optional<Document> findWebByCategoryAndUrl(UUID categoryId, String sourceUrl) {
+        return jdbcClient.sql(SELECT_BASE
+                        + " WHERE category_id = :categoryId AND source_type = 'WEB' AND source_url = :sourceUrl")
+                .param("categoryId", categoryId)
+                .param("sourceUrl", sourceUrl)
+                .query(rowMapper)
+                .optional();
+    }
+
+    @Override
+    public void updateWebContentForReprocess(UUID id, String title, String finalUrl, long fileSize,
+            String contentSha256) {
+        jdbcClient.sql("""
+                UPDATE kb_document
+                SET title = :title, final_url = :finalUrl, file_size = :fileSize,
+                    content_sha256 = :contentSha256, status = 'PENDING',
+                    error_code = NULL, error_message = NULL,
+                    processing_attempts = 0, processed_at = NULL, updated_at = now()
+                WHERE id = :id
+                """)
+                .param("id", id)
+                .param("title", title)
+                .param("finalUrl", finalUrl)
+                .param("fileSize", fileSize)
+                .param("contentSha256", contentSha256)
+                .update();
+    }
+
+    @Override
+    public void markWebPageNoText(UUID id, String errorCode, String errorMessage) {
+        jdbcClient.sql("""
+                UPDATE kb_document
+                SET status = 'FAILED', error_code = :errorCode, error_message = :errorMessage,
+                    processed_at = now(), updated_at = now()
+                WHERE id = :id
+                """)
+                .param("id", id)
+                .param("errorCode", errorCode)
+                .param("errorMessage", errorMessage)
+                .update();
     }
 
     /** 动态筛选条件的拼接（全部命名参数，值走 params）。 */

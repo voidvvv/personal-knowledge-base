@@ -71,4 +71,13 @@ public interface DocumentRepository {
 
     /** 批量取知识库名称（7.5 文档响应带 categoryName；SQL 级联表，不依赖 category 模块）。 */
     java.util.Map<UUID, String> findCategoryNames(java.util.Set<UUID> categoryIds);
+
+    /** M3 网页去重：按（知识库, 规范化 source_url）找已有 WEB 文档（uk_document_web_url）。 */
+    Optional<Document> findWebByCategoryAndUrl(UUID categoryId, String sourceUrl);
+
+    /** M3 同 URL 内容变化：更新网页文档并重置为待处理（清错误、attempts 归零）。 */
+    void updateWebContentForReprocess(UUID id, String title, String finalUrl, long fileSize, String contentSha256);
+
+    /** M3 页面无正文（8.2）：把网页文档置为 FAILED(WEB_PAGE_NO_TEXT)，失败原因可读。 */
+    void markWebPageNoText(UUID id, String errorCode, String errorMessage);
 }
