@@ -9,14 +9,19 @@ import com.zhaokx.personalkb.common.api.ErrorCode;
 import com.zhaokx.personalkb.common.api.FieldError;
 import com.zhaokx.personalkb.common.api.PageResponse;
 import com.zhaokx.personalkb.common.util.SqlLikeEscaper;
+import com.zhaokx.personalkb.document.application.CategoryDocumentCleanupPort;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 /**
  * 7.4 知识库类型业务逻辑。事务边界在 application 层（12.2）。
  * 校验规则：名称去首尾空白后 1-50 字符且全局唯一；描述可选、最长 200。
+ * force 删除：级联删除由外键完成；原始文件在事务提交后经 document 模块的
+ * 清理接口删除（尽力而为，失败只记日志）。
  */
 @Service
 public class CategoryService {
@@ -27,9 +32,11 @@ public class CategoryService {
     private static final String VERSION_CONFLICT_MESSAGE = "该知识库已被修改，请刷新后重试";
 
     private final CategoryRepository repository;
+    private final CategoryDocumentCleanupPort documentCleanupPort;
 
-    public CategoryService(CategoryRepository repository) {
+    public CategoryService(CategoryRepository repository, CategoryDocumentCleanupPort documentCleanupPort) {
         this.repository = repository;
+        this.documentCleanupPort = documentCleanupPort;
     }
 
     @Transactional
@@ -85,13 +92,33 @@ public class CategoryService {
     @Transactional
     public void delete(UUID id, boolean force) {
         var category = get(id);
-        if (!force) {
+        List<String> storageKeys = List.of();
+        if (force) {
+            storageKeys = documentCleanupPort.findStorageKeys(id);
+        } else {
             var usage = repository.usageOf(id);
             if (usage.isNotEmpty()) {
                 throw new ApiException(ErrorCode.CATEGORY_NOT_EMPTY, notEmptyMessage(usage));
             }
         }
         repository.deleteById(category.id());
+        deleteFilesAfterCommit(storageKeys);
+    }
+
+    private void deleteFilesAfterCommit(List<String> storageKeys) {
+        if (storageKeys.isEmpty()) {
+            return;
+        }
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    documentCleanupPort.deleteFiles(storageKeys);
+                }
+            });
+        } else {
+            documentCleanupPort.deleteFiles(storageKeys);
+        }
     }
 
     private static String notEmptyMessage(CategoryUsage usage) {

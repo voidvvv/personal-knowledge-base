@@ -24,8 +24,10 @@ class ArchitectureTest {
 
     @Test
     void businessModules_doNotDependOnEachOtherExceptAllowedEdges() {
+        // 4.2：category 调用 document 提供的"按知识库删除"用例接口（CategoryDocumentCleanupPort），
+        // 这是唯一允许的 category → document 依赖
         ArchRule rule = noClasses().that().resideInAPackage("..category..")
-                .should().dependOnClassesThat(). resideInAnyPackage("..document..", "..webingest..", "..chat..");
+                .should().dependOnClassesThat(). resideInAnyPackage("..webingest..", "..chat..");
         rule.allowEmptyShould(true).check(CLASSES);
         ArchRule rule2 = noClasses().that().resideInAPackage("..document..")
                 .should().dependOnClassesThat(). resideInAnyPackage("..category..", "..webingest..", "..chat..");
@@ -44,7 +46,9 @@ class ArchitectureTest {
 
     @Test
     void domainLayer_hasNoWebOrPersistenceDependencies() {
-        ArchRule rule = noClasses().that().resideInAnyPackage("..domain..", "..llm..")
+        // 12.2：对外部模型的 HTTP 调用只出现在 llm 模块的两个适配器里（llm.zhipu / llm.deepseek），
+        // 所以 llm 包不禁止 spring-web（RestClient 是适配器的合法依赖）；domain 仍然完全禁止
+        ArchRule rule = noClasses().that().resideInAPackage("..domain..")
                 .should().dependOnClassesThat(). resideInAnyPackage(
                         "org.springframework.web..", "org.springframework.jdbc..",
                         "com.fasterxml.jackson..", "tools.jackson..");

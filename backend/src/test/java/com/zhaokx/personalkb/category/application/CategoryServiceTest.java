@@ -29,7 +29,7 @@ import org.mockito.ArgumentCaptor;
 class CategoryServiceTest {
 
     private final CategoryRepository repository = mock(CategoryRepository.class);
-    private final CategoryService service = new CategoryService(repository);
+    private final CategoryService service = new CategoryService(repository, noOpCleanupPort());
 
     private static Category storedCategory(String name) {
         return new Category(UUID.randomUUID(), name, null, 0, 0, 0, 0, null, null);
@@ -151,5 +151,19 @@ class CategoryServiceTest {
         when(repository.countBySearchPattern(null)).thenReturn(0L);
         service.list(1, 20, "   ");
         verify(repository).findPage(null, 0, 20);
+    }
+    /** 单测里的空清理端口：不应被调用（force 分支有专门用例时会显式 verify）。 */
+    private static com.zhaokx.personalkb.document.application.CategoryDocumentCleanupPort noOpCleanupPort() {
+        return new com.zhaokx.personalkb.document.application.CategoryDocumentCleanupPort() {
+            @Override
+            public java.util.List<String> findStorageKeys(java.util.UUID categoryId) {
+                return java.util.List.of();
+            }
+
+            @Override
+            public void deleteFiles(java.util.List<String> storageKeys) {
+                // no-op
+            }
+        };
     }
 }

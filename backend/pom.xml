@@ -135,7 +135,7 @@
 		<dependency>
 			<groupId>org.postgresql</groupId>
 			<artifactId>postgresql</artifactId>
-			<scope>runtime</scope>
+			<!-- pgvector 库的编译需要 pgjdbc 的 PGBinaryObject 类型，因此不设 runtime scope -->
 		</dependency>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>

@@ -1,0 +1,265 @@
+package com.zhaokx.personalkb.document.application;
+
+import com.zhaokx.personalkb.common.api.ErrorCode;
+import com.zhaokx.personalkb.common.config.ChunkProperties;
+import com.zhaokx.personalkb.common.config.IngestProperties;
+import com.zhaokx.personalkb.common.config.ZhipuProperties;
+import com.zhaokx.personalkb.document.domain.ChunkDraft;
+import com.zhaokx.personalkb.document.domain.ChunkInsert;
+import com.zhaokx.personalkb.document.domain.ChunkRepository;
+import com.zhaokx.personalkb.document.domain.Document;
+import com.zhaokx.personalkb.document.domain.DocumentFileType;
+import com.zhaokx.personalkb.document.domain.DocumentParsingException;
+import com.zhaokx.personalkb.document.domain.DocumentParserRegistry;
+import com.zhaokx.personalkb.document.domain.DocumentRepository;
+import com.zhaokx.personalkb.document.domain.DocumentTextRepository;
+import com.zhaokx.personalkb.document.domain.FileStorage;
+import com.zhaokx.personalkb.document.domain.ParsedBlock;
+import com.zhaokx.personalkb.document.domain.ParsedDocument;
+import com.zhaokx.personalkb.document.domain.StorageException;
+import com.zhaokx.personalkb.document.domain.TextSplitter;
+import com.zhaokx.personalkb.llm.EmbeddingBatch;
+import com.zhaokx.personalkb.llm.EmbeddingGateway;
+import com.zhaokx.personalkb.llm.LlmException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * 8.1 第三步：认领 → 解析（看门狗限时）→ 切片 → 存全文 → 批次向量化（并发）→
+ * 一个事务里删旧切片、写新切片、置 READY。失败按 7.3 的文档级错误码落库。
+ * 幂等：重试时旧切片先删后写，不会产生重复切片。
+ */
+@Service
+public class DocumentProcessingService {
+
+    public static final int PARSE_TIMEOUT_SECONDS = 60;
+    public static final int PARSE_MAX_TOTAL_CHARS = 2_000_000;
+    public static final String NO_TEXT_MESSAGE = "未提取到文本：文档无可提取文本，可能是扫描件，本期不支持 OCR";
+    public static final String RESPONSE_INVALID_MESSAGE = "向量化服务返回数据异常";
+    public static final String RETRIED_MESSAGE = "向量化服务暂时不可用，已自动重试 3 次";
+    public static final String TOO_LARGE_MESSAGE = "文档过大（超过 200 万字符）";
+
+    private static final Logger log = LoggerFactory.getLogger(DocumentProcessingService.class);
+
+    private final DocumentRepository documentRepository;
+    private final ChunkRepository chunkRepository;
+    private final DocumentTextRepository documentTextRepository;
+    private final FileStorage fileStorage;
+    private final DocumentParserRegistry parserRegistry;
+    private final EmbeddingGateway embeddingGateway;
+    private final VectorBatchPlanner batchPlanner;
+    private final TransactionTemplate transactionTemplate;
+    private final TextSplitter splitter;
+    private final ExecutorService parseExecutor;
+    private final int embeddingConcurrency;
+    private final int embeddingDimensions;
+
+    public DocumentProcessingService(DocumentRepository documentRepository, ChunkRepository chunkRepository,
+            DocumentTextRepository documentTextRepository, FileStorage fileStorage,
+            DocumentParserRegistry parserRegistry, EmbeddingGateway embeddingGateway,
+            VectorBatchPlanner batchPlanner, TransactionTemplate transactionTemplate,
+            ProcessingSettings settings) {
+        this.documentRepository = documentRepository;
+        this.chunkRepository = chunkRepository;
+        this.documentTextRepository = documentTextRepository;
+        this.fileStorage = fileStorage;
+        this.parserRegistry = parserRegistry;
+        this.embeddingGateway = embeddingGateway;
+        this.batchPlanner = batchPlanner;
+        this.transactionTemplate = transactionTemplate;
+        this.splitter = new TextSplitter(settings.chunk().targetChars(), settings.chunk().maxChars(),
+                settings.chunk().overlapChars());
+        this.parseExecutor = Executors.newFixedThreadPool(settings.ingest().workerThreads(),
+                Thread.ofPlatform().name("ingest-parse-", 0).factory());
+        this.embeddingConcurrency = settings.zhipu().concurrency();
+        this.embeddingDimensions = settings.zhipu().embeddingDimensions();
+    }
+
+    /** 入库处理所需的三个配置段（10.2），打包成一个参数对象。 */
+    public record ProcessingSettings(ChunkProperties chunk, IngestProperties ingest, ZhipuProperties zhipu) {
+    }
+
+    public void process(UUID documentId) {
+        if (!documentRepository.claimPending(documentId)) {
+            return;
+        }
+        Document document = documentRepository.findById(documentId).orElseThrow();
+        try {
+            processClaimed(document);
+        } catch (DocumentParsingException ex) {
+            fail(documentId, ex.getErrorCode(), ex.getMessage());
+        } catch (LlmException ex) {
+            // 8.1：瞬时错误（429/5xx/超时）在适配器内重试耗尽后，文档级统一落
+            // EMBEDDING_FAILED（提示已自动重试）；配置/内容类错误原样保留
+            if (ex.getErrorCode() == ErrorCode.EMBEDDING_UPSTREAM_ERROR
+                    || ex.getErrorCode() == ErrorCode.EMBEDDING_TIMEOUT) {
+                fail(documentId, ErrorCode.EMBEDDING_FAILED, RETRIED_MESSAGE);
+            } else {
+                fail(documentId, ex.getErrorCode(), ex.getMessage());
+            }
+        } catch (StorageException ex) {
+            log.warn("文档 {} 存储读取失败: {}", documentId, ex.getMessage());
+            fail(documentId, ErrorCode.STORAGE_ERROR, "文件存储读写失败，请检查存储目录");
+        }
+    }
+
+    private void processClaimed(Document document) {
+        byte[] content = fileStorage.read(document.storageKey());
+        ParsedDocument parsed = parseWithTimeout(document, content);
+        String fullText = renderFullText(parsed);
+        if (fullText.length() > PARSE_MAX_TOTAL_CHARS) {
+            throw new DocumentParsingException(ErrorCode.PARSE_TOO_LARGE, TOO_LARGE_MESSAGE);
+        }
+        List<ChunkDraft> drafts = splitter.split(parsed);
+        if (drafts.isEmpty()) {
+            throw new DocumentParsingException(ErrorCode.PARSE_NO_TEXT, NO_TEXT_MESSAGE);
+        }
+        documentTextRepository.upsert(document.id(), fullText);
+        List<ChunkInsert> inserts = vectorize(document, drafts);
+        writeAtomically(document, fullText.length(), inserts);
+        log.info("文档 {} 处理完成：{} 字符，{} 切片", document.id(), fullText.length(), inserts.size());
+    }
+
+    private ParsedDocument parseWithTimeout(Document document, byte[] content) {
+        DocumentFileType fileType = DocumentFileType.fromExtension(document.fileExtension())
+                .orElseThrow(() -> new DocumentParsingException(ErrorCode.PARSE_UNSUPPORTED_FORMAT,
+                        "暂不支持的文件类型: " + document.fileExtension()));
+        Future<ParsedDocument> future = parseExecutor.submit(() -> parserRegistry.parse(fileType, content));
+        try {
+            return future.get(PARSE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } catch (TimeoutException ex) {
+            future.cancel(true);
+            throw new DocumentParsingException(ErrorCode.PARSE_TIMEOUT, "文档解析超时，已终止");
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new DocumentParsingException(ErrorCode.INTERNAL_ERROR, "处理被中断", ex);
+        } catch (ExecutionException ex) {
+            if (ex.getCause() instanceof DocumentParsingException parsingException) {
+                throw parsingException;
+            }
+            throw new DocumentParsingException(ErrorCode.PARSE_ENCRYPTED_OR_CORRUPT, "文件已损坏，无法解析", ex.getCause());
+        }
+    }
+
+    private static String renderFullText(ParsedDocument parsed) {
+        StringBuilder text = new StringBuilder();
+        for (ParsedBlock block : parsed.blocks()) {
+            if (!text.isEmpty()) {
+                text.append('\n');
+            }
+            text.append(block.text());
+        }
+        return text.toString();
+    }
+
+    /** 批次向量：同一文档最多 EMBEDDING_CONCURRENCY 个批次并发；返回与 drafts 等长的写入载荷。 */
+    private List<ChunkInsert> vectorize(Document document, List<ChunkDraft> drafts) {
+        List<String> texts = drafts.stream().map(ChunkDraft::vectorizeText).toList();
+        List<List<String>> batches = batchPlanner.plan(texts);
+        ExecutorService batchExecutor = Executors.newFixedThreadPool(
+                Math.min(embeddingConcurrency, Math.max(1, batches.size())),
+                Thread.ofPlatform().name("ingest-embed-", 0).factory());
+        try {
+            List<Future<BatchResult>> futures = new ArrayList<>();
+            int offset = 0;
+            for (List<String> batch : batches) {
+                List<String> batchTexts = List.copyOf(batch);
+                futures.add(batchExecutor.submit(() -> embedBatch(batchTexts)));
+                offset += batch.size();
+            }
+            List<ChunkInsert> inserts = new ArrayList<>(drafts.size());
+            int draftIndex = 0;
+            for (int b = 0; b < batches.size(); b++) {
+                BatchResult result = awaitBatch(b, futures.get(b));
+                List<String> batch = batches.get(b);
+                for (int j = 0; j < batch.size(); j++) {
+                    ChunkDraft draft = drafts.get(draftIndex);
+                    inserts.add(new ChunkInsert(UUID.randomUUID(), document.id(), document.categoryId(),
+                            draftIndex, draft.headingPath(), draft.content(), draft.content().length(),
+                            result.model(), result.vectors().get(j)));
+                    draftIndex++;
+                }
+            }
+            if (inserts.size() != drafts.size()) {
+                throw new IllegalStateException("切片数与向量数不一致");
+            }
+            return List.copyOf(inserts);
+        } finally {
+            batchExecutor.shutdownNow();
+        }
+    }
+
+    private BatchResult embedBatch(List<String> texts) {
+        EmbeddingBatch batch = embeddingGateway.embed(texts);
+        validateBatch(texts, batch);
+        return new BatchResult(batch.model(), batch.vectors());
+    }
+
+    private BatchResult awaitBatch(int batchNumber, Future<BatchResult> future) {
+        try {
+            return future.get();
+        } catch (ExecutionException ex) {
+            if (ex.getCause() instanceof LlmException llmException) {
+                throw llmException;
+            }
+            throw new LlmException(ErrorCode.EMBEDDING_FAILED, "向量化失败", ex.getCause());
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new LlmException(ErrorCode.EMBEDDING_FAILED, "处理被中断", ex);
+        } catch (RuntimeException ex) {
+            log.warn("批次 {} 处理异常", batchNumber, ex);
+            throw ex;
+        }
+    }
+
+    /** 8.1 第五步的返回校验：条数一致、维度正确、无 NaN、范数大于 0。 */
+    private void validateBatch(List<String> texts, EmbeddingBatch batch) {
+        if (batch.vectors().size() != texts.size()) {
+            throw new LlmException(ErrorCode.EMBEDDING_UPSTREAM_ERROR, RESPONSE_INVALID_MESSAGE);
+        }
+        for (double[] vector : batch.vectors()) {
+            if (vector.length != embeddingDimensions) {
+                throw new LlmException(ErrorCode.EMBEDDING_UPSTREAM_ERROR, RESPONSE_INVALID_MESSAGE);
+            }
+            double sumSquares = 0.0;
+            for (double value : vector) {
+                if (Double.isNaN(value)) {
+                    throw new LlmException(ErrorCode.EMBEDDING_UPSTREAM_ERROR, RESPONSE_INVALID_MESSAGE);
+                }
+                sumSquares += value * value;
+            }
+            if (sumSquares <= 0.0) {
+                throw new LlmException(ErrorCode.EMBEDDING_UPSTREAM_ERROR, RESPONSE_INVALID_MESSAGE);
+            }
+        }
+    }
+
+    /** 8.1 第六步：一个事务内删旧切片、批量插入新切片、置 READY。 */
+    private void writeAtomically(Document document, long charCount, List<ChunkInsert> inserts) {
+        transactionTemplate.executeWithoutResult(status -> {
+            chunkRepository.deleteByDocument(document.id());
+            chunkRepository.insertAll(inserts);
+            documentRepository.markReady(document.id(), charCount, inserts.size(),
+                    inserts.getFirst().embeddingModel(), embeddingDimensions);
+        });
+    }
+
+    private void fail(UUID documentId, ErrorCode errorCode, String message) {
+        log.warn("文档 {} 处理失败: {} - {}", documentId, errorCode, message);
+        documentRepository.markFailed(documentId, errorCode.name(), message);
+    }
+
+    private record BatchResult(String model, List<double[]> vectors) {
+    }
+}

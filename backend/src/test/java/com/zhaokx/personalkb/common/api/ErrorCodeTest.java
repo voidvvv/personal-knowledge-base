@@ -34,6 +34,16 @@ class ErrorCodeTest {
         m.put("WEB_PAGE_TOO_LARGE", 422);
         // WEB_PAGE_NO_TEXT 是 7.3 异步错误码表里的值，不是 HTTP 状态码
         m.put("WEB_PAGE_NO_TEXT", 0);
+        m.put("PARSE_UNSUPPORTED_FORMAT", 0);
+        m.put("PARSE_ENCRYPTED_OR_CORRUPT", 0);
+        m.put("PARSE_TOO_LARGE", 0);
+        m.put("PARSE_TIMEOUT", 0);
+        m.put("PARSE_NO_TEXT", 0);
+        m.put("EMBEDDING_AUTH_ERROR", 0);
+        m.put("EMBEDDING_CONTENT_FILTERED", 0);
+        m.put("EMBEDDING_INPUT_TOO_LONG", 0);
+        m.put("EMBEDDING_FAILED", 0);
+        m.put("STORAGE_ERROR", 0);
         m.put("RATE_LIMITED", 429);
         m.put("WEB_FETCH_FAILED", 502);
         m.put("WEB_REDIRECT_TOO_MANY", 502);

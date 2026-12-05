@@ -8,10 +8,14 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * 集成测试基类：Testcontainers 启动 pgvector/pgvector:pg17（13.2 硬性要求），
- * mock profile 跳过密钥校验；MockMvc 走完整的过滤器链与全局异常处理。
+ * 集成测试基类：Testcontainers pgvector/pgvector:pg17（13.2 硬性要求），mock profile；
+ * 巡检间隔调大到 1 小时（避免 60s 巡检干扰状态断言），需要巡检的用例直接调 worker.inspect()；
+ * 存储目录固定到 target/test-uploads（gitignored）。
  */
-@SpringBootTest
+@SpringBootTest(properties = {
+        "app.ingest.inspection-interval-ms=3600000",
+        "app.storage.local-dir=target/test-uploads"
+})
 @AutoConfigureMockMvc
 @ActiveProfiles("mock")
 @Import(TestcontainersConfiguration.class)

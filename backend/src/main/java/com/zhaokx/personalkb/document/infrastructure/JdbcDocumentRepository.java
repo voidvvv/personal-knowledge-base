@@ -1,0 +1,259 @@
+package com.zhaokx.personalkb.document.infrastructure;
+
+import com.zhaokx.personalkb.document.domain.Document;
+import com.zhaokx.personalkb.document.domain.DocumentQuery;
+import com.zhaokx.personalkb.document.domain.DocumentRepository;
+import com.zhaokx.personalkb.document.domain.DocumentSort;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+/**
+ * 12.2：JdbcClient + 命名参数 + RowMapper 直接映射 record。
+ * 筛选条件全部命名参数化，排序走 DocumentSort 白名单。
+ */
+@Repository
+public class JdbcDocumentRepository implements DocumentRepository {
+
+    private static final String SELECT_BASE = "SELECT * FROM kb_document";
+    private static final String SUPPORTED_STATUS_COLUMN = "status";
+
+    private final JdbcClient jdbcClient;
+    private final DocumentRowMapper rowMapper = new DocumentRowMapper();
+
+    public JdbcDocumentRepository(JdbcClient jdbcClient) {
+        this.jdbcClient = jdbcClient;
+    }
+
+    @Override
+    public void insert(Document document) {
+        jdbcClient.sql("""
+                INSERT INTO kb_document (id, category_id, source_type, title, status,
+                    file_name, file_extension, mime_type, file_size, storage_key, content_sha256)
+                VALUES (:id, :categoryId, :sourceType, :title, :status,
+                    :fileName, :fileExtension, :mimeType, :fileSize, :storageKey, :contentSha256)
+                """)
+                .param("id", document.id())
+                .param("categoryId", document.categoryId())
+                .param("sourceType", document.sourceType().name())
+                .param("title", document.title())
+                .param("status", document.status().name())
+                .param("fileName", document.fileName())
+                .param("fileExtension", document.fileExtension())
+                .param("mimeType", document.mimeType())
+                .param("fileSize", document.fileSize())
+                .param("storageKey", document.storageKey())
+                .param("contentSha256", document.contentSha256())
+                .update();
+    }
+
+    @Override
+    public Optional<Document> findById(UUID id) {
+        return jdbcClient.sql(SELECT_BASE + " WHERE id = :id")
+                .param("id", id)
+                .query(rowMapper)
+                .optional();
+    }
+
+    @Override
+    public boolean categoryExists(UUID categoryId) {
+        Boolean exists = jdbcClient.sql("SELECT EXISTS(SELECT 1 FROM kb_category WHERE id = :id)")
+                .param("id", categoryId)
+                .query(Boolean.class)
+                .single();
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
+    public long countByFilters(DocumentQuery query) {
+        var criteria = FilterSql.of(query);
+        Long count = jdbcClient.sql("SELECT COUNT(*) FROM kb_document" + criteria.where())
+                .params(criteria.params())
+                .query(Long.class)
+                .single();
+        return count == null ? 0 : count;
+    }
+
+    @Override
+    public List<Document> findByFilters(DocumentQuery query, DocumentSort sort, int offset, int limit) {
+        var criteria = FilterSql.of(query);
+        String order = sort == DocumentSort.CREATED_AT_ASC ? " ORDER BY created_at ASC, id ASC" : " ORDER BY created_at DESC, id DESC";
+        return jdbcClient.sql(SELECT_BASE + criteria.where() + order + " LIMIT :limit OFFSET :offset")
+                .params(criteria.params())
+                .param("limit", limit)
+                .param("offset", offset)
+                .query(rowMapper)
+                .list();
+    }
+
+    @Override
+    public List<Document> findByIds(List<UUID> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        return jdbcClient.sql(SELECT_BASE + " WHERE id IN (:ids)")
+                .param("ids", ids)
+                .query(rowMapper)
+                .list();
+    }
+
+    @Override
+    public boolean claimPending(UUID id) {
+        int affected = jdbcClient.sql("""
+                UPDATE kb_document
+                SET status = 'PROCESSING', processing_attempts = processing_attempts + 1, updated_at = now()
+                WHERE id = :id AND status = 'PENDING'
+                """)
+                .param("id", id)
+                .update();
+        return affected == 1;
+    }
+
+    @Override
+    public void markFailed(UUID id, String errorCode, String errorMessage) {
+        jdbcClient.sql("""
+                UPDATE kb_document
+                SET status = 'FAILED', error_code = :errorCode, error_message = :errorMessage,
+                    processed_at = now(), updated_at = now()
+                WHERE id = :id
+                """)
+                .param("id", id)
+                .param("errorCode", errorCode)
+                .param("errorMessage", errorMessage)
+                .update();
+    }
+
+    @Override
+    public void resetToPending(UUID id) {
+        jdbcClient.sql("""
+                UPDATE kb_document
+                SET status = 'PENDING', error_code = NULL, error_message = NULL, updated_at = now()
+                WHERE id = :id
+                """)
+                .param("id", id)
+                .update();
+    }
+
+    @Override
+    public void markReady(UUID id, long charCount, long chunkCount, String embeddingModel, int embeddingDimensions) {
+        jdbcClient.sql("""
+                UPDATE kb_document
+                SET status = 'READY', error_code = NULL, error_message = NULL,
+                    char_count = :charCount, chunk_count = :chunkCount,
+                    embedding_model = :embeddingModel, embedding_dimensions = :embeddingDimensions,
+                    processed_at = now(), updated_at = now()
+                WHERE id = :id
+                """)
+                .param("id", id)
+                .param("charCount", charCount)
+                .param("chunkCount", chunkCount)
+                .param("embeddingModel", embeddingModel)
+                .param("embeddingDimensions", embeddingDimensions)
+                .update();
+    }
+
+    @Override
+    public void deleteById(UUID id) {
+        jdbcClient.sql("DELETE FROM kb_document WHERE id = :id")
+                .param("id", id)
+                .update();
+    }
+
+    @Override
+    public boolean deleteIfNotProcessing(UUID id) {
+        int affected = jdbcClient.sql("DELETE FROM kb_document WHERE id = :id AND status <> 'PROCESSING'")
+                .param("id", id)
+                .update();
+        return affected == 1;
+    }
+
+    @Override
+    public int resetStaleProcessing(int staleMinutes) {
+        return jdbcClient.sql("""
+                UPDATE kb_document
+                SET status = 'PENDING', updated_at = now()
+                WHERE status = 'PROCESSING' AND updated_at < now() - make_interval(mins => :staleMinutes)
+                """)
+                .param("staleMinutes", staleMinutes)
+                .update();
+    }
+
+    @Override
+    public List<UUID> findPendingIds(int limit) {
+        return jdbcClient.sql("SELECT id FROM kb_document WHERE status = 'PENDING' ORDER BY created_at LIMIT :limit")
+                .param("limit", limit)
+                .query(UUID.class)
+                .list();
+    }
+
+    @Override
+    public int resetFailedForAutoRetry(List<String> transientErrorCodes, int maxAttempts) {
+        return jdbcClient.sql("""
+                UPDATE kb_document
+                SET status = 'PENDING', error_code = NULL, error_message = NULL, updated_at = now()
+                WHERE status = 'FAILED' AND processing_attempts < :maxAttempts
+                  AND error_code IN (:transientErrorCodes)
+                """)
+                .param("maxAttempts", maxAttempts)
+                .param("transientErrorCodes", transientErrorCodes)
+                .update();
+    }
+
+    @Override
+    public List<String> findStorageKeysByCategory(UUID categoryId) {
+        return jdbcClient.sql(
+                "SELECT storage_key FROM kb_document WHERE category_id = :categoryId AND storage_key IS NOT NULL")
+                .param("categoryId", categoryId)
+                .query(String.class)
+                .list();
+    }
+
+    @Override
+    public java.util.Map<UUID, String> findCategoryNames(java.util.Set<UUID> categoryIds) {
+        if (categoryIds.isEmpty()) {
+            return java.util.Map.of();
+        }
+        return jdbcClient.sql("SELECT id, name FROM kb_category WHERE id IN (:ids)")
+                .param("ids", categoryIds)
+                .query((rs, rowNum) -> java.util.Map.entry(
+                        rs.getObject("id", UUID.class), rs.getString("name")))
+                .list()
+                .stream()
+                .collect(java.util.stream.Collectors.toUnmodifiableMap(java.util.Map.Entry::getKey,
+                        java.util.Map.Entry::getValue));
+    }
+
+    /** 动态筛选条件的拼接（全部命名参数，值走 params）。 */
+    private record FilterSql(String where, java.util.Map<String, Object> params) {
+
+        private static FilterSql of(DocumentQuery query) {
+            List<String> conditions = new ArrayList<>();
+            java.util.Map<String, Object> params = new java.util.HashMap<>();
+            if (query.categoryId() != null) {
+                conditions.add("category_id = :categoryId");
+                params.put("categoryId", query.categoryId());
+            }
+            if (query.sourceType() != null) {
+                conditions.add("source_type = :sourceType");
+                params.put("sourceType", query.sourceType().name());
+            }
+            if (query.status() != null) {
+                conditions.add(SUPPORTED_STATUS_COLUMN + " = :status");
+                params.put("status", query.status().name());
+            }
+            if (query.titlePattern() != null) {
+                conditions.add("title ILIKE :titlePattern");
+                params.put("titlePattern", query.titlePattern());
+            }
+            if (!query.ids().isEmpty()) {
+                conditions.add("id IN (:ids)");
+                params.put("ids", query.ids());
+            }
+            String where = conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions);
+            return new FilterSql(where, java.util.Map.copyOf(params));
+        }
+    }
+}
