@@ -24,15 +24,16 @@ class ErrorCodeTest {
 
         m.put("CATEGORY_NAME_DUPLICATE", 409);
         m.put("CATEGORY_NOT_EMPTY", 409);
-        m.put("DOCUMENT_DUPLICATE", 409);
         m.put("DOCUMENT_STATE_CONFLICT", 409);
         m.put("CATEGORY_VERSION_CONFLICT", 409);
         m.put("FILE_TOO_LARGE", 413);
         m.put("UNSUPPORTED_FILE_TYPE", 415);
         m.put("WEB_URL_INVALID", 422);
         m.put("WEB_URL_BLOCKED", 422);
-        m.put("WEB_PAGE_NO_CONTENT", 422);
+        m.put("WEB_CONTENT_TYPE_UNSUPPORTED", 422);
         m.put("WEB_PAGE_TOO_LARGE", 422);
+        // WEB_PAGE_NO_TEXT 是 7.3 异步错误码表里的值，不是 HTTP 状态码
+        m.put("WEB_PAGE_NO_TEXT", 0);
         m.put("RATE_LIMITED", 429);
         m.put("WEB_FETCH_FAILED", 502);
         m.put("WEB_REDIRECT_TOO_MANY", 502);
