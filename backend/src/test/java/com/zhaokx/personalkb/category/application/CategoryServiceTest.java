@@ -63,6 +63,7 @@ class CategoryServiceTest {
         when(repository.existsByName("已占用")).thenReturn(true);
         assertThatThrownBy(() -> service.create("已占用", null))
                 .isInstanceOf(ApiException.class)
+                .hasMessage("知识库名称“已占用”已存在")
                 .extracting("errorCode").isEqualTo(ErrorCode.CATEGORY_NAME_DUPLICATE);
     }
 

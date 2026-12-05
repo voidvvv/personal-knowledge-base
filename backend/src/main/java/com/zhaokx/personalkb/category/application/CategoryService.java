@@ -45,7 +45,7 @@ public class CategoryService {
         var name = rawName.trim();
         var description = normalizeDescription(rawDescription);
         if (repository.existsByName(name)) {
-            throw new ApiException(ErrorCode.CATEGORY_NAME_DUPLICATE, DUPLICATE_PREFIX + name + "已存在");
+            throw new ApiException(ErrorCode.CATEGORY_NAME_DUPLICATE, DUPLICATE_PREFIX + name + "”已存在");
         }
         var id = UUID.randomUUID();
         repository.insert(new Category(id, name, description, 0, 0, 0, 0, null, null));
