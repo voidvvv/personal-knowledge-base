@@ -2,7 +2,7 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | v0.1（2026-12-05，仓库首版） |
+| 版本 | v0.2（2026-12-05，对齐《02-技术方案》v1.0） |
 | 文档负责人 | 个人知识库项目运维 |
 | 状态 | 待评审；部署优先级低，不阻塞开发 |
 | 关联仓库 | personal-knowledge-base |
@@ -66,13 +66,13 @@ dev 数据库由仓库内部署配置启动：`deploy/docker-compose.yml` 加仓
 | JDBC | `jdbc:postgresql://localhost:5432/knowledge_base?sslmode=disable` |
 
 - 启动命令（仓库根目录执行）：`docker compose --env-file .env -f deploy/docker-compose.yml up -d`。
-- 后端经 `DatabaseConfig.java` 从环境变量读 `DB_URI` / `DB_USERNAME` / `DB_PASSWORD`，无需改动。
+- 后端从环境变量读 `DB_HOST` / `DB_PORT` / `DB_NAME` / `DB_USER` / `DB_PASSWORD`，JDBC URL 由这五个变量拼装（技术方案 §10.3：`jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}`）。
 
 ## 4. 生产部署分项方案
 
 ### 4.1 前端 → Cloudflare Pages
 
-- 接入方式：Pages 连接 Git 仓库，推送到主分支自动构建部署；构建命令 `npm run build`，产物目录 `dist/`。
+- 接入方式：Pages 连接 Git 仓库，推送到主分支自动构建部署；构建命令 `pnpm build`（pnpm 12.x，lockfile `pnpm-lock.yaml`），产物目录 `dist/`。
 - SPA 回退：`frontend/public/_redirects` 写入一行 `/* /index.html 200`（详见附录 E），前端路由刷新不再 404。
 - 环境变量：构建时注入 `VITE_API_BASE_URL`，只填后端地址（如 `https://kb-api.<域名>`）；前端代码不出现任何 Key。
 - 域名：绑定自定义域名 `kb.<域名>`；`*.pages.dev` 默认域名在大陆可达性一般，正式使用一律走自定义域名。
@@ -101,7 +101,7 @@ dev 数据库由仓库内部署配置启动：`deploy/docker-compose.yml` 加仓
 **方案 B（备选）：Neon / Supabase 托管 Postgres**
 
 - 二者都支持 pgvector；若源站不稳定（如家用电脑常断电断网）再切换。
-- 切换只改源站 `.env` 里的 `DB_URI` / `DB_USERNAME` / `DB_PASSWORD`，应用代码不动。
+- 切换只改源站 `.env` 里的 `DB_HOST` / `DB_PORT` / `DB_NAME` / `DB_USER` / `DB_PASSWORD`，应用代码不动。
 
 **备份**
 
@@ -232,8 +232,9 @@ dev 数据库由仓库内部署配置启动：`deploy/docker-compose.yml` 加仓
 
 - architect / dev 确认后端最终形态：`rag_learning` 目前是纯 Java CLI，转 Spring Boot 后本文档 §4.2 / 附录 B / 附录 C 需复核修订。
 - 上线前重新确认 Cloudflare Containers 的产品状态与免费额度（§6 观察项）。
-- Owner 确认 §10 后出 v0.2，把决策结果回填正文。
-- 架构师的 `docs/02-技术方案.md` 产出后与本文档对齐（截至 v0.1 该文件尚未创建，暂无可核对内容）。
+- Owner 确认 §10 后把决策结果回填正文。
+- 《02-技术方案》v1.0 已发布，本文档 v0.2 已与它对齐；架构师《02-技术方案》v1.1（与需求文档对齐）出来后再次复核本文档。
+- 技术方案 v1.0 用 `ZHIPU_API_KEY`，PM 已定 `ZAI_API_KEY`，待架构师 v1.1 统一。
 
 ## 附录 A：本地 dev 环境（以 deploy/ 实际文件为准）
 
@@ -270,11 +271,16 @@ services:
     build: ./backend        # Dockerfile 见附录 C
     restart: unless-stopped
     environment:
-      DB_URI: jdbc:postgresql://postgres:5432/knowledge_base?sslmode=disable
-      DB_USERNAME: kb
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: knowledge_base
+      DB_USER: kb
       DB_PASSWORD: ${POSTGRES_PASSWORD}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY}
       ZAI_API_KEY: ${ZAI_API_KEY}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+    volumes:
+      - ./backend/data:/app/data   # STORAGE_LOCAL_DIR 默认 ./data/uploads（相对运行目录）；上传文件是私有数据，必须持久化
     depends_on:
       postgres:
         condition: service_healthy
@@ -295,11 +301,11 @@ volumes:
 
 ## 附录 C：后端 Dockerfile 模板
 
-多阶段构建：构建阶段用 Maven 加 JDK 21，运行阶段只带 JRE，镜像更小：
+多阶段构建：构建阶段用 Maven 加 JDK 25，运行阶段只带 JRE，镜像更小：
 
 ```dockerfile
 # ---- 构建阶段 ----
-FROM maven:3.9-eclipse-temurin-21 AS build
+FROM maven:3.9-eclipse-temurin-25 AS build
 WORKDIR /app
 COPY pom.xml .
 RUN mvn -B dependency:go-offline
@@ -307,7 +313,7 @@ COPY src ./src
 RUN mvn -B -DskipTests package
 
 # ---- 运行阶段 ----
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:25-jre
 WORKDIR /app
 COPY --from=build /app/target/*.jar app.jar
 EXPOSE 8080
@@ -330,8 +336,8 @@ ENTRYPOINT ["java", "-jar", "app.jar"]
 
   Vite 构建会把它带进 `dist/`，前端路由刷新不再 404。
 - 环境变量：Pages 构建设置里配 `VITE_API_BASE_URL`，只填后端地址（如 `https://kb-api.<域名>`）。
-- 构建命令 `npm run build`，产物目录 `dist/`。
+- 构建命令 `pnpm build`（pnpm 12.x，lockfile `pnpm-lock.yaml`），产物目录 `dist/`。
 
 ---
 
-维护者：运维；变更记录 v0.1 2026-12-05。
+维护者：运维；变更记录 v0.1 2026-12-05；v0.2 2026-12-05 对齐《02-技术方案》v1.0。
