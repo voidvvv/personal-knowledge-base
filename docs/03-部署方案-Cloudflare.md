@@ -281,6 +281,8 @@ services:
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY}
       ZAI_API_KEY: ${ZAI_API_KEY}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+      # 生产激活 prod profile：关闭 springdoc 接口文档（backend/application-prod.yml）
+      SPRING_PROFILES_ACTIVE: prod
     volumes:
       - ./backend/data:/app/data   # STORAGE_LOCAL_DIR 默认 ./data/uploads（相对运行目录）；上传文件是私有数据，必须持久化
     depends_on:
@@ -342,4 +344,4 @@ ENTRYPOINT ["java", "-jar", "app.jar"]
 
 ---
 
-维护者：运维；变更记录 v0.1 2026-12-05；v0.2 2026-12-05 对齐《02-技术方案》v1.0；v0.3 2026-12-05 对齐《02-技术方案》v1.1：删去 ZHIPU_API_KEY 过期备注，补会话清理定时任务说明（启动 1 分钟后一次、每天 03:30），上传限额对策对齐技术方案默认值，补 CORS 配套与 mock profile 生产禁用。
+维护者：运维；变更记录 v0.1 2026-12-05；v0.2 2026-12-05 对齐《02-技术方案》v1.0；v0.3 2026-12-05 对齐《02-技术方案》v1.1：删去 ZHIPU_API_KEY 过期备注，补会话清理定时任务说明（启动 1 分钟后一次、每天 03:30），上传限额对策对齐技术方案默认值，补 CORS 配套与 mock profile 生产禁用；v0.4 2026-12-06 对齐《02-技术方案》v1.1.2：附录 B 补 SPRING_PROFILES_ACTIVE=prod（生产关闭 springdoc）。
