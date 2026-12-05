@@ -16,7 +16,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -97,7 +96,7 @@ public class ChatController {
      * 7.7 发送问题。默认 SSE 流；?stream=false 阻塞返回完整消息（8.5 排障入口）。
      * 前置校验在流开始之前完成，失败返回 400/404 统一响应体。
      */
-    @PostMapping(value = "/{id}/messages", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @PostMapping("/{id}/messages")
     public Object sendMessage(
             @PathVariable UUID id,
             @RequestBody ChatQuestionRequest questionRequest,

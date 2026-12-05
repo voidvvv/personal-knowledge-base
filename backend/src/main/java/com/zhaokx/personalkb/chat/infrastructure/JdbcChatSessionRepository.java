@@ -2,7 +2,6 @@ package com.zhaokx.personalkb.chat.infrastructure;
 
 import com.zhaokx.personalkb.chat.domain.ChatSession;
 import com.zhaokx.personalkb.chat.domain.ChatSessionRepository;
-import java.sql.Timestamp;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;

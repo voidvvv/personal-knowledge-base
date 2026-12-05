@@ -51,10 +51,12 @@ public class ChatRetrievalService {
      * 8.3 检索第 3 步：内容完全相同的切片只保留相似度最高的一个
      * （同名文件重复上传会产生内容相同的切片）。输入按相似度降序。
      */
-    static List<RetrievedChunk> dedupByContent(List<RelevantChunk> rows) {
+    public static List<RetrievedChunk> dedupByContent(List<RelevantChunk> rows) {
+        List<RelevantChunk> sorted = new ArrayList<>(rows);
+        sorted.sort((a, b) -> Double.compare(b.similarity(), a.similarity()));
         Set<String> seen = new HashSet<>();
         List<RetrievedChunk> result = new ArrayList<>();
-        for (RelevantChunk row : rows) {
+        for (RelevantChunk row : sorted) {
             if (seen.add(row.chunk().content())) {
                 result.add(toRetrievedChunk(row));
             }
@@ -63,7 +65,7 @@ public class ChatRetrievalService {
     }
 
     /** 按相似度从高到低编号，rank 从 1 开始（回答里的 [n] 对应 sources[n-1]）。 */
-    static List<RetrievedChunk> rank(List<RetrievedChunk> chunks) {
+    public static List<RetrievedChunk> rank(List<RetrievedChunk> chunks) {
         List<RetrievedChunk> ranked = new ArrayList<>();
         for (int i = 0; i < chunks.size(); i++) {
             RetrievedChunk source = chunks.get(i);

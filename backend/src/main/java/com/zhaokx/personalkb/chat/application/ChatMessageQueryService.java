@@ -54,7 +54,8 @@ public class ChatMessageQueryService {
         ChatMessage message = messageRepository.findById(messageId)
                 .orElseThrow(() -> new com.zhaokx.personalkb.common.api.ApiException(
                         com.zhaokx.personalkb.common.api.ErrorCode.NOT_FOUND, "消息不存在"));
-        return toResponse(message, java.util.Map.of());
+        List<ChatCitation> citations = citationRepository.findByMessage(messageId);
+        return toResponse(message, java.util.Map.of(messageId, citations));
     }
 
     private ChatMessageResponse toResponse(ChatMessage message,

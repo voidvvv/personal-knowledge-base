@@ -14,7 +14,6 @@ import com.zhaokx.personalkb.llm.ChatGateway;
 import com.zhaokx.personalkb.llm.ChatRequest;
 import com.zhaokx.personalkb.llm.ChatStreamHandle;
 import com.zhaokx.personalkb.llm.ChatStreamListener;
-import com.zhaokx.personalkb.llm.ChatTurn;
 import com.zhaokx.personalkb.llm.ChatUsage;
 import com.zhaokx.personalkb.llm.LlmException;
 import java.util.ArrayList;
@@ -89,35 +88,8 @@ public class ChatOrchestrationService {
             String finalUserMessage = promptAssembler.finalUserMessage(question, retrieval.sources());
             ChatRequest chatRequest = new ChatRequest(systemPrompt,
                     promptAssembler.buildTurns(history, finalUserMessage));
-            chatGateway.stream(chatRequest, new ChatStreamListener() {
-                @Override
-                public void onStart(ChatStreamHandle handle) {
-                    upstreamHandle.set(handle);
-                }
-                @Override
-                public void onDelta(String text) {
-                    partialContent.append(text);
-                    if (!sink.isActive()) {
-                        return;
-                    }
-                    try {
-                        sink.sendDelta(text, assistantId);
-                    } catch (RuntimeException ex) {
-                        // 发送失败即用户断开，断开处理已在 sink 内完成
-                    }
-                }
-                @Override
-                public void onComplete(ChatUsage usage) {
-                    messageStore.saveCompleteAnswer(assistantId, sessionId,
-                            partialContent.toString(), chatModelName(), usage, retrieval.sources());
-                    sink.sendDone(assistantId, usage, requestId);
-                }
-                @Override
-                public void onError(LlmException ex) {
-                    finishFailure(assistantId, sessionId, partialContent.toString(),
-                            ex.getErrorCode(), ex.getMessage(), sink, requestId);
-                }
-            });
+            chatGateway.stream(chatRequest, streamListener(sessionId, assistantId, partialContent,
+                    upstreamHandle, retrieval.sources(), sink, requestId));
         } catch (LlmException ex) {
             finishFailure(assistantId, sessionId, partialContent.toString(),
                     ex.getErrorCode(), ex.getMessage(), sink, requestId);
@@ -161,6 +133,44 @@ public class ChatOrchestrationService {
         } else {
             messageStore.saveFailedAnswer(assistantId, sessionId, partialContent, MessageStatus.ABORTED, null);
         }
+    }
+
+    /** 8.3 流式回调：转发 delta、落库与终态事件（onStart 保存上游句柄供取消）。 */
+    private ChatStreamListener streamListener(UUID sessionId, UUID assistantId, StringBuilder partialContent,
+            AtomicReference<ChatStreamHandle> upstreamHandle, List<RetrievedChunk> sources,
+            ChatSink sink, String requestId) {
+        return new ChatStreamListener() {
+            @Override
+            public void onStart(ChatStreamHandle handle) {
+                upstreamHandle.set(handle);
+            }
+
+            @Override
+            public void onDelta(String text) {
+                partialContent.append(text);
+                if (!sink.isActive()) {
+                    return;
+                }
+                try {
+                    sink.sendDelta(text, assistantId);
+                } catch (RuntimeException ex) {
+                    // 发送失败即用户断开，断开处理已在 sink 内完成
+                }
+            }
+
+            @Override
+            public void onComplete(ChatUsage usage) {
+                messageStore.saveCompleteAnswer(assistantId, sessionId, partialContent.toString(),
+                        chatModelName(), usage, sources);
+                sink.sendDone(assistantId, usage, requestId);
+            }
+
+            @Override
+            public void onError(LlmException ex) {
+                finishFailure(assistantId, sessionId, partialContent.toString(),
+                        ex.getErrorCode(), ex.getMessage(), sink, requestId);
+            }
+        };
     }
 
     /** 8.3 历史：用户消息与其后紧接的 COMPLETE 助手消息配对，只保留最近 N 轮。 */

@@ -110,29 +110,11 @@ public class DeepSeekChatAdapter implements ChatGateway {
                     streamOnce(payload, listener, state, currentStream);
                     return;
                 } catch (RetryableUpstreamException ex) {
-                    if (state.hasReceivedContent()) {
-                        throw new LlmException(ErrorCode.LLM_UPSTREAM_ERROR, UPSTREAM_ERROR_MESSAGE, ex);
-                    }
-                    if (attempt >= MAX_RETRIES || cancelled.get()) {
-                        throw ex.toLlmException();
-                    }
-                    sleepBeforeRetry(attempt);
+                    retryOrThrow(ex, state, cancelled, attempt);
                 } catch (IOException ex) {
-                    if (cancelled.get()) {
-                        throw new LlmException(ErrorCode.LLM_UPSTREAM_ERROR, "用户已停止生成", ex);
-                    }
-                    boolean isTimeout = ex instanceof SocketTimeoutException || ex instanceof HttpTimeoutException;
-                    if (state.hasReceivedContent()) {
-                        if (state.stallMillis() >= properties.timeoutSeconds() * 1000L) {
-                            throw new LlmException(ErrorCode.LLM_TIMEOUT, TIMEOUT_MESSAGE, ex);
-                        }
-                        throw new LlmException(ErrorCode.LLM_UPSTREAM_ERROR, UPSTREAM_ERROR_MESSAGE, ex);
-                    }
-                    RetryableUpstreamException retryable = new RetryableUpstreamException(
-                            isTimeout ? ErrorCode.LLM_TIMEOUT : ErrorCode.LLM_UPSTREAM_ERROR,
-                            isTimeout ? TIMEOUT_MESSAGE : UPSTREAM_ERROR_MESSAGE);
-                    if (attempt >= MAX_RETRIES) {
-                        throw retryable.toLlmException();
+                    LlmException terminal = mapIoFailure(ex, state, cancelled, attempt);
+                    if (terminal != null) {
+                        throw terminal;
                     }
                     sleepBeforeRetry(attempt);
                 } catch (InterruptedException ex) {
@@ -142,9 +124,44 @@ public class DeepSeekChatAdapter implements ChatGateway {
                     throw ex;
                 }
             }
+        } catch (LlmException ex) {
+            listener.onError(ex);
         } finally {
             watchdog.cancel(false);
         }
+    }
+
+    /** 可重试错误：首个增量之前重试；已收到内容或重试耗尽后按 8.3 映射抛出。 */
+    private void retryOrThrow(RetryableUpstreamException ex, StreamState state, AtomicBoolean cancelled, int attempt) {
+        if (state.hasReceivedContent()) {
+            throw new LlmException(ErrorCode.LLM_UPSTREAM_ERROR, UPSTREAM_ERROR_MESSAGE, ex);
+        }
+        if (attempt >= MAX_RETRIES || cancelled.get()) {
+            throw ex.toLlmException();
+        }
+        sleepBeforeRetry(attempt);
+    }
+
+    /**
+     * IO 异常映射：用户取消 → 已取消（编排改判 ABORTED）；停顿超时 → LLM_TIMEOUT；
+     * 已收到内容后断开 → LLM_UPSTREAM_ERROR（不重试）；返回 null 表示可重试。
+     */
+    private LlmException mapIoFailure(IOException ex, StreamState state, AtomicBoolean cancelled, int attempt) {
+        if (cancelled.get()) {
+            return new LlmException(ErrorCode.LLM_UPSTREAM_ERROR, "用户已停止生成", ex);
+        }
+        boolean isTimeout = ex instanceof SocketTimeoutException || ex instanceof HttpTimeoutException;
+        if (state.hasReceivedContent()) {
+            if (state.stallMillis() >= properties.timeoutSeconds() * 1000L) {
+                return new LlmException(ErrorCode.LLM_TIMEOUT, TIMEOUT_MESSAGE, ex);
+            }
+            return new LlmException(ErrorCode.LLM_UPSTREAM_ERROR, UPSTREAM_ERROR_MESSAGE, ex);
+        }
+        if (attempt >= MAX_RETRIES) {
+            return isTimeout ? new LlmException(ErrorCode.LLM_TIMEOUT, TIMEOUT_MESSAGE, ex)
+                    : new LlmException(ErrorCode.LLM_UPSTREAM_ERROR, UPSTREAM_ERROR_MESSAGE, ex);
+        }
+        return null;
     }
 
     private void streamOnce(Map<String, Object> payload, ChatStreamListener listener, StreamState state,

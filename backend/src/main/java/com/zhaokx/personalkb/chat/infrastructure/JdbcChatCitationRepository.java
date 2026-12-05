@@ -2,7 +2,6 @@ package com.zhaokx.personalkb.chat.infrastructure;
 
 import com.zhaokx.personalkb.chat.domain.ChatCitation;
 import com.zhaokx.personalkb.chat.domain.ChatCitationRepository;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
