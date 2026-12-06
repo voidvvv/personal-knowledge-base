@@ -1,0 +1,152 @@
+// 无状态 MCP 服务（02·16.3）：createMcpHandler 传工厂函数，每请求新建 McpServer。
+// 工具执行 + 16.8 运行日志（ctx.waitUntil 异步写，不阻塞响应）。
+import { McpServer } from '@modelcontextprotocol/server';
+import type { EmbedClient } from './zhipu';
+import {
+  candidateLimitFor,
+  filterExistingCategories,
+  listKnowledgeBases,
+  matchCategories,
+  searchChunksInCategories,
+  type RetrievedChunk,
+} from './retrieval';
+import {
+  categoryNotFoundMessage,
+  NO_MATCH_MESSAGE,
+  SQL_FAILED_MESSAGE,
+  ToolError,
+} from './errors';
+import {
+  LIST_DESCRIPTION,
+  listSchema,
+  SEARCH_IN_DESCRIPTION,
+  SEARCH_DESCRIPTION,
+  searchInSchema,
+  searchSchema,
+  TOOL_LIST,
+  TOOL_SEARCH,
+  TOOL_SEARCH_IN,
+} from './tools';
+import { writeCallLog, type CallLogEntry } from './call-log';
+import type { McpConfig } from './env';
+import type { DbClient } from './db';
+
+export interface ToolRequestContext {
+  client: DbClient;
+  embed: EmbedClient;
+  config: McpConfig;
+  tokenLabel: string;
+  connectionString: string;
+  waitUntil: (promise: Promise<unknown>) => void;
+}
+
+interface MatchedCategoryPayload {
+  id: string;
+  name: string;
+  similarity: number;
+}
+
+interface SearchPayload {
+  matchedKnowledgeBases?: MatchedCategoryPayload[];
+  chunks: RetrievedChunk[];
+  message: string | null;
+}
+
+interface ListPayload {
+  knowledgeBases: { id: string; name: string; description: string | null; documentCount: number }[];
+  count: number;
+}
+
+export function createKbMcpServer(context: ToolRequestContext): McpServer {
+  const server = new McpServer({ name: 'kb-mcp', version: '0.1.0' });
+  server.registerTool(TOOL_SEARCH, {
+    description: SEARCH_DESCRIPTION,
+    inputSchema: searchSchema,
+  }, (args) => runTool(context, TOOL_SEARCH, args.question, () => searchAutoMatch(context, args)));
+  server.registerTool(TOOL_SEARCH_IN, {
+    description: SEARCH_IN_DESCRIPTION,
+    inputSchema: searchInSchema,
+  }, (args) => runTool(context, TOOL_SEARCH_IN, args.question, () => searchInCategories(context, args)));
+  server.registerTool(TOOL_LIST, {
+    description: LIST_DESCRIPTION,
+    inputSchema: listSchema,
+  }, () => runTool(context, TOOL_LIST, null, () => listAll(context)));
+  return server;
+}
+
+async function searchAutoMatch(context: ToolRequestContext, args: { question: string; limit?: number }): Promise<SearchPayload> {
+  const vector = await context.embed.embed(args.question);
+  const matched = await matchCategories(context.client, {
+    queryVector: vector,
+    topN: context.config.matchTopN,
+    minSimilarity: context.config.matchMinSimilarity,
+  });
+  if (matched.length === 0) {
+    return { matchedKnowledgeBases: [], chunks: [], message: NO_MATCH_MESSAGE };
+  }
+  const topK = args.limit ?? context.config.ragTopK;
+  const chunks = await searchChunksInCategories(context.client, {
+    categoryIds: matched.map((item) => item.id),
+    queryVector: vector,
+    candidateLimit: candidateLimitFor(matched.length, context.config.ragCandidateLimit),
+    minSimilarity: context.config.ragMinSimilarity,
+    topK,
+  });
+  return { matchedKnowledgeBases: matched, chunks, message: null };
+}
+
+async function searchInCategories(context: ToolRequestContext, args: { question: string; knowledgeBaseIds: string[]; limit?: number }): Promise<SearchPayload> {
+  const missing = await filterExistingCategories(context.client, args.knowledgeBaseIds);
+  if (missing.length > 0) {
+    throw new ToolError('KB_NOT_FOUND', categoryNotFoundMessage(missing));
+  }
+  const vector = await context.embed.embed(args.question);
+  const topK = args.limit ?? context.config.ragTopK;
+  const chunks = await searchChunksInCategories(context.client, {
+    categoryIds: args.knowledgeBaseIds,
+    queryVector: vector,
+    candidateLimit: candidateLimitFor(args.knowledgeBaseIds.length, context.config.ragCandidateLimit),
+    minSimilarity: context.config.ragMinSimilarity,
+    topK,
+  });
+  return { chunks, message: null };
+}
+
+async function listAll(context: ToolRequestContext): Promise<ListPayload> {
+  const knowledgeBases = await listKnowledgeBases(context.client);
+  return { knowledgeBases, count: knowledgeBases.length };
+}
+
+interface ToolResult {
+  [key: string]: unknown;
+  content: { type: 'text'; text: string }[];
+  isError: boolean;
+}
+
+/** 工具执行外壳：计时、错误转 isError 文本、waitUntil 异步写一行调用日志（16.8）。 */
+async function runTool(context: ToolRequestContext, toolName: string, question: string | null, work: () => Promise<unknown>): Promise<ToolResult> {
+  const startedAt = Date.now();
+  try {
+    const payload = await work();
+    logAfterResponse(context, toolName, 'OK', startedAt, null, null, question);
+    return { content: [{ type: 'text', text: JSON.stringify(payload) }], isError: false };
+  } catch (error: unknown) {
+    const toolError = error instanceof ToolError ? error : new ToolError('SQL_FAILED', SQL_FAILED_MESSAGE);
+    logAfterResponse(context, toolName, 'FAILED', startedAt, toolError.errorCode, toolError.message, question);
+    return { content: [{ type: 'text', text: toolError.message }], isError: true };
+  }
+}
+
+function logAfterResponse(context: ToolRequestContext, toolName: string, status: 'OK' | 'FAILED',
+    startedAt: number, errorCode: string | null, errorMessage: string | null, question: string | null): void {
+  const entry: CallLogEntry = {
+    tokenLabel: context.tokenLabel,
+    toolName,
+    status,
+    durationMs: Date.now() - startedAt,
+    errorCode,
+    errorMessage,
+    questionSnippet: question,
+  };
+  context.waitUntil(writeCallLog(context.connectionString, entry));
+}

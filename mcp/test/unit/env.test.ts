@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest';
+import { parseConfig, type Env } from '../../src/env';
+
+function envWith(overrides: Partial<Env>): Env {
+  return {
+    HYPERDRIVE: { connectionString: '' },
+    ZAI_API_KEY: 'k',
+    MCP_ALLOWED_ORIGINS: '',
+    KB_MATCH_TOP_N: undefined,
+    KB_MATCH_MIN_SIMILARITY: undefined,
+    RAG_TOP_K: undefined,
+    RAG_MIN_SIMILARITY: undefined,
+    RAG_CANDIDATE_LIMIT: undefined,
+    MCP_RATE_LIMIT_PER_MIN: undefined,
+    ...overrides,
+  } as Env;
+}
+
+describe('配置解析（02·16.3/16.4 参数表）', () => {
+  it('缺省值：topN=3、matchSim=0.5、topK=5、minSim=0.5、candidate=10、rate=60', () => {
+    const config = parseConfig(envWith({}));
+    expect(config).toEqual({
+      matchTopN: 3,
+      matchMinSimilarity: 0.5,
+      ragTopK: 5,
+      ragMinSimilarity: 0.5,
+      ragCandidateLimit: 10,
+      rateLimitPerMin: 60,
+    });
+  });
+
+  it('超范围的配置报错并带变量名', () => {
+    expect(() => parseConfig(envWith({ RAG_TOP_K: '0' }))).toThrow(/RAG_TOP_K/);
+    expect(() => parseConfig(envWith({ KB_MATCH_MIN_SIMILARITY: '1.5' }))).toThrow(/KB_MATCH_MIN_SIMILARITY/);
+    expect(() => parseConfig(envWith({ MCP_RATE_LIMIT_PER_MIN: 'abc' }))).toThrow(/MCP_RATE_LIMIT_PER_MIN/);
+  });
+});

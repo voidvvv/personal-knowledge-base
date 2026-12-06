@@ -1,0 +1,49 @@
+// Worker 环境绑定与配置解析（02·16.2/16.4 参数表）。
+export interface Env {
+  // Hyperdrive 绑定（本地 dev 为本地模拟，读环境变量连接串）。
+  HYPERDRIVE: { connectionString: string };
+  ZAI_API_KEY: string;
+  MCP_ALLOWED_ORIGINS: string;
+  KB_MATCH_TOP_N: string;
+  KB_MATCH_MIN_SIMILARITY: string;
+  RAG_TOP_K: string;
+  RAG_MIN_SIMILARITY: string;
+  RAG_CANDIDATE_LIMIT: string;
+  MCP_RATE_LIMIT_PER_MIN: string;
+}
+
+// 解析后的运行配置（数字参数带默认值与边界校验，02·16.3/16.4）。
+export interface McpConfig {
+  matchTopN: number;
+  matchMinSimilarity: number;
+  ragTopK: number;
+  ragMinSimilarity: number;
+  ragCandidateLimit: number;
+  rateLimitPerMin: number;
+}
+
+function parseNumberVar(raw: string | undefined, name: string, fallback: number): number {
+  const value = raw === undefined || raw === '' ? fallback : Number(raw);
+  if (!Number.isFinite(value)) {
+    throw new Error(`配置项 ${name} 不是合法数字: ${String(raw)}`);
+  }
+  return value;
+}
+
+function requireRange(value: number, min: number, max: number, name: string): number {
+  if (value < min || value > max) {
+    throw new Error(`配置项 ${name} 超出范围 [${min}, ${max}]: ${value}`);
+  }
+  return value;
+}
+
+export function parseConfig(env: Env): McpConfig {
+  return {
+    matchTopN: requireRange(parseNumberVar(env.KB_MATCH_TOP_N, 'KB_MATCH_TOP_N', 3), 1, 50, 'KB_MATCH_TOP_N'),
+    matchMinSimilarity: requireRange(parseNumberVar(env.KB_MATCH_MIN_SIMILARITY, 'KB_MATCH_MIN_SIMILARITY', 0.5), 0, 1, 'KB_MATCH_MIN_SIMILARITY'),
+    ragTopK: requireRange(parseNumberVar(env.RAG_TOP_K, 'RAG_TOP_K', 5), 1, 10, 'RAG_TOP_K'),
+    ragMinSimilarity: requireRange(parseNumberVar(env.RAG_MIN_SIMILARITY, 'RAG_MIN_SIMILARITY', 0.5), 0, 1, 'RAG_MIN_SIMILARITY'),
+    ragCandidateLimit: requireRange(parseNumberVar(env.RAG_CANDIDATE_LIMIT, 'RAG_CANDIDATE_LIMIT', 10), 1, 50, 'RAG_CANDIDATE_LIMIT'),
+    rateLimitPerMin: requireRange(parseNumberVar(env.MCP_RATE_LIMIT_PER_MIN, 'MCP_RATE_LIMIT_PER_MIN', 60), 1, 100000, 'MCP_RATE_LIMIT_PER_MIN'),
+  };
+}

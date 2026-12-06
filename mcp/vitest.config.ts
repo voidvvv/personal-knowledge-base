@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/node'
+import { defineConfig } from 'vitest/config'
 
 // M3 测试分层（02·16.18）：单元测试不连库；契约测试直连 kb-dev-v2 自建夹具库
 // mcp_contract_fixture（随测试创建与删除，不经 workerd）。
