@@ -226,3 +226,15 @@ KB_PROXY_TARGET=http://localhost:8081 KB_E2E_API_ORIGIN=http://localhost:8081 KB
 > PowerShell 用户：五个 DB 变量与 `SERVER_PORT` 用 `$env:名字 = '值'` 设进当前进程（照第三节的手法，密钥从 Machine 级补读），再 `.\mvnw.cmd spring-boot:run`；前端与端到端同理（`$env:KB_PROXY_TARGET` 等）。
 
 测试库账号密码是开发专用值，写进样例与文档即可；**不要把任何模型密钥写进文件**，密钥只在进程环境里流转。
+
+### MCP 的本地开发和测试（M3，2026-12-07）
+
+MCP 服务（mcp/，V3 里程碑交付）本地开发与测试一律连本地测试库，绝不连 Neon。同一 Worker 代码、同一绑定 API：生产经 Hyperdrive 连 Neon（升级部署时创建配置，docs/03 13.2/13.4），本地经 Hyperdrive 本地模拟直连 kb-dev-v2（2026-12-07 四路探针实测通过，docs/02·16.14）：
+
+```bash
+# 终端（mcp/ 目录）：连接串值 = .env.dev 五变量拼成 postgres://kb_dev:<密码>@localhost:5433/knowledge_base_dev
+CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE="postgres://kb_dev:<密码>@localhost:5433/knowledge_base_dev" npx wrangler dev
+# 端点 http://localhost:8788/mcp；mcp/.dev.vars 只放 ZAI_API_KEY 与 MCP_ALLOWED_ORIGINS（不含数据库连接串）
+```
+
+老板本地验收顺序（详见 docs/02·16.18）：起后端（8081）→ 界面建库传文档 → 对本地库签发本地测试令牌（docs/03 13.3）→ 起 wrangler dev → `claude mcp add --transport http kb-local http://localhost:8788/mcp --header "Authorization: Bearer <本地测试令牌>"` → 列出并调用三工具，读到的就是主应用刚写入测试库的真实数据。

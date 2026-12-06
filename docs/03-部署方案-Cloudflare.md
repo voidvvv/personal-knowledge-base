@@ -2,7 +2,7 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | v0.7（2026-12-06，按 v0 技术验证结果修订第 13 章：13.5 线上验收改由老板亲自执行并写明批准环节与 claude mcp get 令牌提醒；上一版 v0.6 为同日对齐评审修订。基线 v0.5 对齐《02-技术方案》v2.0.0 第 16 章，v0.7 对齐其 v2.0.3） |
+| 版本 | v0.8（2026-12-07，按「开发与测试绝不连 Neon」规矩修订第 13 章：连接方式改 Hyperdrive + 原生驱动、13.4 部署步骤换 Hyperdrive 创建、13.6 卸载加 Hyperdrive 配置删除、13.7 本地测试改连本地测试库 kb-dev-v2；上一版 v0.7 为 2026-12-06 按 v0 技术验证结果修订。基线 v0.5 对齐《02-技术方案》v2.0.0 第 16 章，v0.8 对齐其 v2.0.4） |
 | 文档负责人 | 个人知识库项目运维 |
 | 状态 | 待评审；部署优先级低，不阻塞开发 |
 | 关联仓库 | personal-knowledge-base |
@@ -234,9 +234,10 @@ dev 数据库由仓库内部署配置启动：`deploy/docker-compose.yml` 加仓
 
 ## 13. MCP 服务（Cloudflare Workers）：部署与卸载
 
-> 本章是 v2 追加（2026-12-06）。设计依据：《02-技术方案》v2.0.3 第 16 章（16.2 工程形态、
-> 16.3 协议、16.5 访问令牌、16.6 连 Neon、16.8 运行日志）。外部事实出处与查阅日期见
-> docs/02 的 16.17。文中 `<域名>` 表示老板已托管在 Cloudflare 的自有域名。
+> 本章是 v2 追加（2026-12-06），2026-12-07 按 02·v2.0.4 修订连接与本地测试相关条目。设计依据：
+> 《02-技术方案》v2.0.4 第 16 章（16.2 工程形态、16.3 协议、16.5 访问令牌、16.6 数据库连接、
+> 16.8 运行日志、16.18 M3 测试策略）。外部事实出处与查阅日期见 docs/02 的 16.17。
+> 文中 `<域名>` 表示老板已托管在 Cloudflare 的自有域名。
 > 02 的 16.14 技术验证（V-1 至 V-3）已于 2026-12-06 完成（结论与遗留见 02·16.14 v0 验证结果块；
 > V-1 数据回环待 Neon 有向量数据后补验），执行本章前先看该结果块。
 
@@ -247,17 +248,20 @@ dev 数据库由仓库内部署配置启动：`deploy/docker-compose.yml` 加仓
 | 部署单元 | 一个 Worker：仓库 `mcp/` 目录，名称建议 `kb-mcp` |
 | 账号与套餐 | 老板已有 Cloudflare 账号；Workers 免费套餐可跑（无状态服务，无 Durable Object） |
 | 数据库 | 现有 Neon 库，不新建库；为 MCP 建专用角色 mcp_ro（只读+日志写入，见 02 的 16.1 权限清单） |
-| 连接方式 | Neon serverless driver（HTTP 模式），**不建 Hyperdrive**（02 的 16.6） |
+| 连接方式 | Hyperdrive + 原生驱动 pg（02 的 16.6）；开发与测试一律连本地测试库 kb-dev-v2（02 的 16.6/16.18），绝不连 Neon |
 | 域名 | 绑定自定义域名 `mcp.<域名>`（Workers Custom Domain） |
 | 本地工具 | Node 24 LTS + pnpm；wrangler 经 npx 临时执行，不做全局安装 |
 | 前置条件 | 02 第 16.10/16.11 的 V4/V5 迁移已交付（描述向量表）、V6 迁移已交付（MCP 两张表）、V0 技术验证（V-1~V-3）已完成（2026-12-06，v0 报告：V-1 数据回环待数据就绪补验；Claude Code 接入验收由老板亲自执行，见 13.5） |
 
 ### 13.2 准备工作（一次性）
 
-1. `wrangler login`（npx wrangler login，浏览器授权 Cloudflare 账号）。
+1. `wrangler login`（npx wrangler login，浏览器授权 Cloudflare 账号）。**升级部署时才做**；开发与测试不登录 Cloudflare、不连 Neon。
 2. 在 Neon 控制台为库创建专用角色 `mcp_ro`，保存其连接串（形如
    postgresql://mcp_ro:密码@ep-xxx.neon.tech/knowledge_base）。不要复用主应用的数据库账号。
 3. 确认主应用迁移已执行（kb_category_embedding、kb_mcp_token、kb_mcp_call_log 三张表存在）。
+4. 创建 Hyperdrive 配置（升级部署时执行）：`npx wrangler hyperdrive create kb-mcp-hd --connection-string="postgresql://mcp_ro:<密码>@ep-xxx.neon.tech/knowledge_base?sslmode=require"`。
+   Neon 指南要求非池化连接串（Hyperdrive 自管池化 [N1]）；Hyperdrive 免费版可用 [CF6]；
+   连接串存于配置内，Worker 经 HYPERDRIVE 绑定取用（02·16.6）。
 
 
 ### 13.3 访问令牌：签发与作废
@@ -295,9 +299,9 @@ SELECT label, created_at, revoked_at FROM kb_mcp_token;
 | 步骤 | 命令 / 操作 | 说明 |
 | --- | --- | --- |
 | 1 | `cd mcp && pnpm install` | 安装依赖（Node 24 + pnpm，非全局） |
-| 2 | 写 `mcp/.dev.vars`（本地测试用，gitignore） | NEON_CONNECTION_STRING、ZAI_API_KEY、MCP_ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173 |
+| 2 | 写 `mcp/.dev.vars`（本地测试用，gitignore） | 只放 ZAI_API_KEY、MCP_ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173；**数据库连接串不进 .dev.vars**：本地连 kb-dev-v2，连接串经环境变量 CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE 注入（02·16.6/16.18、README 第十节），绝不连 Neon |
 | 3 | `npx wrangler secret put ZAI_API_KEY` | 线上密钥，交互输入 |
-| 4 | `npx wrangler secret put NEON_CONNECTION_STRING` | 线上数据库连接串（mcp_ro 角色） |
+| 4 | `npx wrangler hyperdrive create kb-mcp-hd --connection-string="postgresql://mcp_ro:<密码>@ep-xxx.neon.tech/knowledge_base?sslmode=require"` | 建 Hyperdrive 配置（免费版可用 [CF6]）；Neon 指南要求非池化连接串 [N1]；连接串存配置内，Worker 经 HYPERDRIVE 绑定取用（02·16.6）；与 13.2 第 4 步是同一件事，此处为部署流程内的执行点 |
 | 5 | 写 `mcp/wrangler.jsonc` 的 `vars` | MCP_ALLOWED_ORIGINS、KB_MATCH_TOP_N=3、KB_MATCH_MIN_SIMILARITY=0.50、RAG_TOP_K=5、RAG_MIN_SIMILARITY=0.5（02·16.4 参数表默认值；相似度门槛经 16.14 V-8 校准后可调）、MCP_RATE_LIMIT_PER_MIN=60（限流，02·16.3）；线上允许列表同样配本地前端两个来源（管理页只跑在本地） |
 | 6 | `npx wrangler deploy` | 部署到 `*.workers.dev/mcp` |
 | 7 | 绑定自定义域名 `mcp.<域名>` | 控制台：Workers & Pages → kb-mcp → Settings → Domains & Routes → Add Custom Domain；或 wrangler.jsonc 的 routes 配 `custom_domain: true` 后重新 deploy |
@@ -335,22 +339,23 @@ SELECT label, created_at, revoked_at FROM kb_mcp_token;
 
 | 步骤 | 操作 | 说明 |
 | --- | --- | --- |
-| 1 | `npx wrangler delete` | 删 Worker，其 secrets、vars、routes/自定义域一并删除 |
-| 2 | dashboard 复核 | Workers & Pages 列表无 kb-mcp；无残留 Domains & Routes 与 secrets |
-| 3 | `claude mcp remove kb` | 清理各调用方的客户端配置 |
-| 4 | 执行附录 F **A 段**卸载 SQL | 删 MCP 两张表 + 撤销并删除 mcp_ro 角色（见附录 F）；**默认只执行 A 段**，主应用不受影响 |
-| 5 | 删除本地 `mcp/.dev.vars` | 本地密钥文件 |
+| 1 | `npx wrangler delete` | 删 Worker，secrets、vars、routes/自定义域一并删除 |
+| 2 | `npx wrangler hyperdrive delete kb-mcp-hd` | 删 Hyperdrive 配置（v0.8 起 MCP 建有该配置，见 13.2/13.4；官方删除命令见 Neon 指南 [N1]） |
+| 3 | dashboard 复核 | Workers & Pages 列表无 kb-mcp；Hyperdrive 页无 kb-mcp-hd；无残留 Domains & Routes 与 secrets |
+| 4 | `claude mcp remove kb` | 清理各调用方的客户端配置 |
+| 5 | 执行附录 F **A 段**卸载 SQL | 判 MCP 两张表 + 撤销并删除 mcp_ro 角色（见附录 F）；**默认只执行 A 段**，主应用不受影响 |
+| 6 | 删除本地 `mcp/.dev.vars` | 本地密钥文件（v0.8 起只放 ZAI_API_KEY 与 MCP_ALLOWED_ORIGINS；本地库连接串走环境变量，见 13.7） |
 
 > **只卸 MCP ≠ v2 全量回退**：验收 H7 的"照着做能拆干净"按"只卸 MCP、主应用不受影响"理解，A 段执行完毕即拆干净 MCP 相关部分。附录 F 的 B 段（v2 全量回退）**默认不执行**：仅当主应用也回退 v2 版本时才执行；主应用 v2 仍在运行时执行 B 段会损坏描述向量化与多选会话功能（02·16.10/16.11）。
 
-**Hyperdrive 备注**：本方案不建 Hyperdrive，无需清理；若技术验证走了 Hyperdrive 路线（02 的 16.6 备选），加一条 `npx wrangler hyperdrive delete`。
+**Hyperdrive 备注（v0.8 更新）**：本方案建有 Hyperdrive 配置 kb-mcp-hd，卸载清单相应多一条（上表第 2 步）；开发/测试期间未创建任何 Cloudflare 资源（创建与删除都发生在升级部署阶段，13.2/13.4）。
 
 ### 13.7 本地测试的启动与卸载
 
 **启动**：
 
-1. `cd mcp && pnpm install`，写好 `.dev.vars`（同 13.4 第 2 步）。
-2. `npx wrangler dev`（终端显示 Ready on http://localhost:8788）。
+1. `cd mcp && pnpm install`，写好 `.dev.vars`（同 13.4 第 2 步：只放 ZAI_API_KEY 与 MCP_ALLOWED_ORIGINS）。
+2. 设本地库连接串环境变量 CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=<kb-dev-v2 连接串>（README 第十节）后 `npx wrangler dev`（终端显示 Ready on http://localhost:8788）；Hyperdrive 本地模拟连 kb-dev-v2，同一代码路径，绝不连 Neon。
 3. Claude Code 添加：`claude mcp add --transport http kb-local http://localhost:8788/mcp --header "Authorization: Bearer <访问令牌>"`。
 4. 列出工具并试调一次 list_knowledge_bases 即视为本地闭环可用（接入验证由老板亲自在
    交互终端执行，同 13.5 的调整口径；自动化只用会话级加载做协议级检查，02·16.5）。
@@ -362,7 +367,7 @@ SELECT label, created_at, revoked_at FROM kb_mcp_token;
 3. 删除 `mcp/` 目录（node_modules 随目录删除，无全局安装、无服务残留）。
 4. npm 缓存里的 wrangler 副本属 npm 全局缓存，可按需 `npm cache clean`（可选）。
 
-**为什么本地也走 wrangler dev**：本地 = workerd 本地模拟 + 同一 Neon（.dev.vars 指同一库），与线上行为一致，验收路径统一。
+**为什么本地也走 wrangler dev**：本地 = workerd 本地模拟 + 本地测试库 kb-dev-v2（经 Hyperdrive 本地模拟，同一代码路径），与线上行为一致，验收路径统一——并且数据回环闭合在本地：主应用（8081）写、MCP（8788）读同一个库，老板本地验收读到的就是真实数据（02·16.18）。
 
 ## 待办
 
