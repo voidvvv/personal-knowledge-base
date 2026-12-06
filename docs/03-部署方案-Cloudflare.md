@@ -2,7 +2,7 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | v0.3（2026-12-05，对齐《02-技术方案》v1.1） |
+| 版本 | v0.5（2026-12-06，对齐《02-技术方案》v2.0.0 第 16 章；v0.4 见文末维护记录） |
 | 文档负责人 | 个人知识库项目运维 |
 | 状态 | 待评审；部署优先级低，不阻塞开发 |
 | 关联仓库 | personal-knowledge-base |
@@ -15,6 +15,7 @@
 3. 数据库与后端同源站，**不向公网暴露任何数据库端口**；备选：Neon / Supabase 托管 Postgres（开发早期用过 Neon，见 `DatabaseConfig.java`）。
 4. LLM API（DeepSeek 会话 / 智谱 embedding）只由后端调用，**API Key 永不进前端**。
 5. §10 列出 5 事项待 Owner 确认，上线前拍板即可，不阻塞开发。
+6. **v0.5 追加**：MCP 服务（Cloudflare Workers）的部署与卸载见第 13 章；主应用（前端 Pages + 后端源站 Tunnel）的上线计划维持不变，本次不动。
 
 ## 2. 总体架构
 
@@ -231,11 +232,121 @@ dev 数据库由仓库内部署配置启动：`deploy/docker-compose.yml` 加仓
 
 个人自用场景下，固定成本基本只有域名；源站选家用常开电脑则没有 VPS 月费。
 
+## 13. MCP 服务（Cloudflare Workers）：部署与卸载
+
+> 本章是 v2 追加（2026-12-06）。设计依据：《02-技术方案》v2.0.0 第 16 章（16.2 工程形态、
+> 16.3 协议、16.5 访问令牌、16.6 连 Neon、16.8 运行日志）。外部事实出处与查阅日期见
+> docs/02 的 16.17。文中 `<域名>` 表示老板已托管在 Cloudflare 的自有域名。
+> 先过一遍 02 的 16.14 技术验证（V-1 至 V-3）再执行本章。
+
+### 13.1 组成与前提
+
+| 项 | 内容 |
+| --- | --- |
+| 部署单元 | 一个 Worker：仓库 `mcp/` 目录，名称建议 `kb-mcp` |
+| 账号与套餐 | 老板已有 Cloudflare 账号；Workers 免费套餐可跑（无状态服务，无 Durable Object） |
+| 数据库 | 现有 Neon 库，不新建库；为 MCP 建专用角色 mcp_ro（只读+日志写入，见 02 的 16.1 权限清单） |
+| 连接方式 | Neon serverless driver（HTTP 模式），**不建 Hyperdrive**（02 的 16.6） |
+| 域名 | 绑定自定义域名 `mcp.<域名>`（Workers Custom Domain） |
+| 本地工具 | Node 24 LTS + pnpm；wrangler 经 npx 临时执行，不做全局安装 |
+| 前置条件 | 02 第 16.10/16.11 的 V4/V5 迁移已交付（描述向量表）、V6 迁移已交付（MCP 两张表）、V0 技术验证（V-1~V-3）已通过 |
+
+### 13.2 准备工作（一次性）
+
+1. `wrangler login`（npx wrangler login，浏览器授权 Cloudflare 账号）。
+2. 在 Neon 控制台为库创建专用角色 `mcp_ro`，保存其连接串（形如
+   postgresql://mcp_ro:密码@ep-xxx.neon.tech/knowledge_base）。不要复用主应用的数据库账号。
+3. 确认主应用迁移已执行（kb_category_embedding、kb_mcp_token、kb_mcp_call_log 三张表存在）。
+
+
+### 13.3 访问令牌：签发与作废
+
+令牌机制见《02-技术方案》16.5：库里只存 SHA-256 哈希。所有 SQL 在 Neon 控制台（或 psql 连 Neon）执行：
+
+```sql
+-- 签发：先在本地生成随机令牌，再存哈希
+-- 令牌生成（Git Bash）：
+--   TOKEN="kbmcp_$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')"
+--   HASH=$(printf '%s' "$TOKEN" | sha256sum | cut -d' ' -f1)
+-- 令牌生成（PowerShell）：
+--   $t = 'kbmcp_' + [Convert]::ToBase64String((1..32 | ForEach-Object { Get-Random -Maximum 256 }) -as [byte[]])
+--   $h = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($t))).Replace('-','').ToLower()
+INSERT INTO kb_mcp_token (id, token_hash, label)
+VALUES (gen_random_uuid(), '<上面算出的 64 位十六进制哈希>', '<使用者标签，如 owner>');
+-- 签发后把 TOKEN 明文交付本人（一次性），不留存
+```
+
+```sql
+-- 作废其中一个人（立即生效，不影响其他人）
+UPDATE kb_mcp_token SET revoked_at = now() WHERE label = '<使用者标签>' AND revoked_at IS NULL;
+-- 查看令牌清单（不含明文）
+SELECT label, created_at, revoked_at FROM kb_mcp_token;
+```
+
+### 13.4 部署步骤
+
+| 步骤 | 命令 / 操作 | 说明 |
+| --- | --- | --- |
+| 1 | `cd mcp && pnpm install` | 安装依赖（Node 24 + pnpm，非全局） |
+| 2 | 写 `mcp/.dev.vars`（本地测试用，gitignore） | NEON_CONNECTION_STRING、ZAI_API_KEY、MCP_ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173 |
+| 3 | `npx wrangler secret put ZAI_API_KEY` | 线上密钥，交互输入 |
+| 4 | `npx wrangler secret put NEON_CONNECTION_STRING` | 线上数据库连接串（mcp_ro 角色） |
+| 5 | 写 `mcp/wrangler.jsonc` 的 `vars` | MCP_ALLOWED_ORIGINS、KB_MATCH_TOP_N=3、KB_MATCH_MIN_SIMILARITY、RAG_TOP_K=5、RAG_MIN_SIMILARITY；线上允许列表同样配本地前端两个来源（管理页只跑在本地） |
+| 6 | `npx wrangler deploy` | 部署到 `*.workers.dev/mcp` |
+| 7 | 绑定自定义域名 `mcp.<域名>` | 控制台：Workers & Pages → kb-mcp → Settings → Domains & Routes → Add Custom Domain；或 wrangler.jsonc 的 routes 配 `custom_domain: true` 后重新 deploy |
+| 8 | 线上 URL | `https://mcp.<域名>/mcp` |
+
+注：第 5 步的配置项说明见 02 的 16.4 参数表；wrangler.jsonc 的 routes 自定义域名写法见 Cloudflare 官方 Custom Domains 文档（02 的 [CF4]）。
+
+### 13.5 线上验收（Claude Code 命令行）
+
+按老板确认的验收方式：
+
+1. `claude mcp add --transport http kb https://mcp.<域名>/mcp --header "Authorization: Bearer <访问令牌>"`
+2. `claude mcp list` 显示 kb 已连接。
+3. 让 Claude 分别调用三个工具各一次：
+   - list_knowledge_bases：返回库清单（id、名称、描述、文档数）；
+   - search_knowledge_base：给一个明确属于某库的问题，返回片段；给一个与所有库都不相关的问题，返回"未匹配到知识库"提示；
+   - search_knowledge_base_in：传一个有效 id 检索成功；传一个不存在的 id，返回可读的"知识库不存在"报错。
+4. 令牌校验：用错误令牌（或已作废令牌）添加，应连接失败（401）。
+5. 管理页：本地起前端（5173），MCP 管理页输入 `https://mcp.<域名>/mcp`（或输入 `mcp.<域名>` 由地址解析补全）+ 访问令牌，能连接、看工具清单、试调、看日志。
+
+### 13.6 线上卸载（可拆干净）
+
+| 步骤 | 操作 | 说明 |
+| --- | --- | --- |
+| 1 | `npx wrangler delete` | 删 Worker，其 secrets、vars、routes/自定义域一并删除 |
+| 2 | dashboard 复核 | Workers & Pages 列表无 kb-mcp；无残留 Domains & Routes 与 secrets |
+| 3 | `claude mcp remove kb` | 清理各调用方的客户端配置 |
+| 4 | 执行附录 F 卸载 SQL | 删 v2 新增的数据库表（见附录 F） |
+| 5 | 删除本地 `mcp/.dev.vars` | 本地密钥文件 |
+
+**Hyperdrive 备注**：本方案不建 Hyperdrive，无需清理；若技术验证走了 Hyperdrive 路线（02 的 16.6 备选），加一条 `npx wrangler hyperdrive delete`。
+
+### 13.7 本地测试的启动与卸载
+
+**启动**：
+
+1. `cd mcp && pnpm install`，写好 `.dev.vars`（同 13.4 第 2 步）。
+2. `npx wrangler dev`（终端显示 Ready on http://localhost:8788）。
+3. Claude Code 添加：`claude mcp add --transport http kb-local http://localhost:8788/mcp --header "Authorization: Bearer <访问令牌>"`。
+4. 列出工具并试调一次 list_knowledge_bases 即视为本地闭环可用。
+
+**卸载**：
+
+1. 停掉 wrangler dev 进程（终端 Ctrl+C）。
+2. `claude mcp remove kb-local` 清理客户端配置。
+3. 删除 `mcp/` 目录（node_modules 随目录删除，无全局安装、无服务残留）。
+4. npm 缓存里的 wrangler 副本属 npm 全局缓存，可按需 `npm cache clean`（可选）。
+
+**为什么本地也走 wrangler dev**：本地 = workerd 本地模拟 + 同一 Neon（.dev.vars 指同一库），与线上行为一致，验收路径统一。
+
 ## 待办
 
 - architect / dev 确认后端最终形态：`rag_learning` 目前是纯 Java CLI，转 Spring Boot 后本文档 §4.2 / 附录 B / 附录 C 需复核修订。
 - 上线前重新确认 Cloudflare Containers 的产品状态与免费额度（§6 观察项）。
 - Owner 确认 §10 后把决策结果回填正文。
+- v2（MCP 部署）：执行第 13 章前先完成《02-技术方案》16.14 的 V-1~V-3 技术验证；部署后在验收记录里回填 workers.dev 与自定义域名的大陆可达性实测结论（16.14 的 V-4/V-5 保留项）。
 
 **v0.2 待办了结（v0.3）**：《02-技术方案》v1.1 已发布，本文档本版已对照复核；`ZHIPU_API_KEY` 命名已在 v1.1 统一为 `ZAI_API_KEY`，过期备注随之删除。
 
@@ -345,4 +456,29 @@ ENTRYPOINT ["java", "-jar", "app.jar"]
 
 ---
 
-维护者：运维；变更记录 v0.1 2026-12-05；v0.2 2026-12-05 对齐《02-技术方案》v1.0；v0.3 2026-12-05 对齐《02-技术方案》v1.1：删去 ZHIPU_API_KEY 过期备注，补会话清理定时任务说明（启动 1 分钟后一次、每天 03:30），上传限额对策对齐技术方案默认值，补 CORS 配套与 mock profile 生产禁用；v0.4 2026-12-06 对齐《02-技术方案》v1.1.2：附录 B 补 SPRING_PROFILES_ACTIVE=prod（生产关闭 springdoc）。
+维护者：运维；变更记录 v0.1 2026-12-05；v0.2 2026-12-05 对齐《02-技术方案》v1.0；v0.3 2026-12-05 对齐《02-技术方案》v1.1：删去 ZHIPU_API_KEY 过期备注，补会话清理定时任务说明（启动 1 分钟后一次、每天 03:30），上传限额对策对齐技术方案默认值，补 CORS 配套与 mock profile 生产禁用；v0.4 2026-12-06 对齐《02-技术方案》v1.1.2：附录 B 补 SPRING_PROFILES_ACTIVE=prod（生产关闭 springdoc）。；v0.5 2026-12-06 新增第 13 章（MCP 服务部署与卸载）与附录 F（v2 数据库卸载 SQL），对齐《02-技术方案》v2.0.0 第 16 章。
+
+## 附录 F：v2 数据库卸载 SQL
+
+> 由主应用侧执行（psql 连 Neon 或 Neon 控制台）。删 v2 新增的表，业务表（kb_category、kb_document、kb_chunk、chat_*）不动。执行前先备份。
+
+```sql
+-- 1) MCP 两张表与描述向量表
+DROP TABLE IF EXISTS kb_mcp_call_log;
+DROP TABLE IF EXISTS kb_mcp_token;
+DROP TABLE IF EXISTS kb_category_embedding;
+
+-- 2) 恢复 chat_session.category_id（从关联表回填，恢复 v1 单选结构）
+ALTER TABLE chat_session ADD COLUMN category_id uuid;
+UPDATE chat_session
+SET category_id = (SELECT c.category_id FROM chat_session_category c WHERE c.session_id = chat_session.id LIMIT 1);
+DELETE FROM chat_session WHERE NOT EXISTS (SELECT 1 FROM chat_session_category WHERE session_id = chat_session.id);
+ALTER TABLE chat_session ALTER COLUMN category_id SET NOT NULL;
+ALTER TABLE chat_session ADD CONSTRAINT fk_session_category FOREIGN KEY (category_id)
+    REFERENCES kb_category (id) ON DELETE CASCADE;
+CREATE INDEX idx_session_category_updated
+    ON chat_session (category_id, updated_at DESC, id);
+DROP TABLE IF EXISTS chat_session_category;
+```
+
+执行后核对：chat_session 表结构与 V1__init.sql 的原始定义一致。
