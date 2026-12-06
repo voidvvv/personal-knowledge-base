@@ -4,8 +4,9 @@
  */
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
 
-export const API = 'http://localhost:8080/api/v1'
-export const FRONT = 'http://localhost:5173'
+// 多人同机并行开发：端点可用环境变量覆盖（KB_E2E_API_ORIGIN / KB_E2E_FRONT_ORIGIN），默认不变。
+const apiOrigin = process.env.KB_E2E_API_ORIGIN ?? 'http://localhost:8080'
+export const API = `${apiOrigin}/api/v1`
 
 export interface Category {
   id: string

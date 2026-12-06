@@ -4,16 +4,19 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
 // 端口 5173（技术方案端口约定）；/api 与 /actuator 代理到后端 8080。
+// 代理目标可用环境变量 KB_PROXY_TARGET 覆盖（多人同机并行开发时避免打到别人的后端），默认不变。
 // B9：vendor 按包分组拆 chunk（rolldown codeSplitting），消掉 >500 kB 体积警告；
 // 路由级拆分已由 router.tsx 的 React.lazy 承担。
+const proxyTarget = process.env.KB_PROXY_TARGET ?? 'http://localhost:8080'
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   server: {
     port: 5173,
     proxy: {
-      '/api': { target: 'http://localhost:8080', changeOrigin: true },
-      '/actuator': { target: 'http://localhost:8080', changeOrigin: true },
+      '/api': { target: proxyTarget, changeOrigin: true },
+      '/actuator': { target: proxyTarget, changeOrigin: true },
     },
   },
   build: {
