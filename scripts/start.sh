@@ -2,33 +2,103 @@
 # 个人知识库 一键启动（数据库 + 后端 + 前端）
 # 用法（仓库根目录）：
 #   sh scripts/start.sh            # 需要密钥在环境里（DEEPSEEK_API_KEY / ZAI_API_KEY）
-#   sh scripts/start.sh --mock     # 无密钥 mock 模式
-#   sh scripts/start.sh stop       # 停止后台的后端与前端
 set -u
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$ROOT"
 
-if ! command -v docker >/dev/null 2>&1 || ! command -v java >/dev/null 2>&1 || ! command -v node >/dev/null 2>&1; then
-  echo "缺少前置依赖：docker / java / node 之一不在 PATH（Node 24.x >= 24.15）。" >&2
-  exit 1
+BACKEND_PORT=8080
+FRONTEND_PORT=5173
+
+# 端口占用探测：curl 连 127.0.0.1:port，连接被拒（退出码 7）= 空闲；其余一律视为占用
+port_busy() {
+  if command -v netstat >/dev/null 2>&1; then
+    netstat -an | grep -E "[:.]$1[[:space:]]" | grep -qi "listen"
+  elif command -v lsof >/dev/null 2>&1; then
+    lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1
+  else
+    return 1
+  fi
+}
+
+# 按进程树终止：先递归终止子进程，再终止自身；每一步失败都不报错
+kill_tree() {
+  target=$1
+  [ -n "${target:-}" ] || return 0
+  children=$(ps -eo pid=,ppid= 2>/dev/null | awk -v t="$target" '$2==t {print $1}')
+  for c in $children; do
+    kill_tree "$c"
+  done
+  kill "$target" 2>/dev/null || true
+}
+
+# 停止单个服务：pid 文件（进程树）→ 端口探测兜底（Windows 用 netstat+taskkill，Unix 用 lsof）
+stop_one() {
+  name=$1; pidfile=$2; port=$3
+  pid=""
+  if [ -f "$pidfile" ]; then
+    pid=$(cat "$pidfile" 2>/dev/null || true)
+  fi
+  if [ -n "$pid" ]; then
+    echo "  停止 $name（pid $pid，含子进程）…"
+    kill_tree "$pid"
+  fi
+  rm -f "$pidfile"
+  if port_busy "$port"; then
+    case "$(uname -s)" in
+      MINGW*|MSYS*|CYGWIN*)
+        for orphan in $(netstat -ano | grep -E "[:.]$port[[:space:]]" | grep -i "LISTENING" | awk '{print $NF}' | sort -u); do
+          echo "  $name 端口 $port 仍有进程监听（pid $orphan），强制结束"
+          taskkill //F //T //PID "$orphan" >/dev/null 2>&1 || true
+        done
+        ;;
+      *)
+        for orphan in $(lsof -ti "tcp:$port" 2>/dev/null); do
+          echo "  $name 端口 $port 仍有进程监听（pid $orphan），终止"
+          kill "$orphan" 2>/dev/null || true
+        done
+        ;;
+    esac
+  fi
+}
+
+if [ "${1:-}" = "stop" ]; then
+  echo "停止后端与前端…"
+  stop_one "后端" "backend/backend.pid" "$BACKEND_PORT"
+  stop_one "前端" "backend/frontend.pid" "$FRONTEND_PORT"
+  if port_busy "$BACKEND_PORT" || port_busy "$FRONTEND_PORT"; then
+    echo "  注意：仍有端口未释放，可能有第三方进程占用，请人工确认。" >&2
+  fi
+  echo "已停止后端与前端（数据库仍在：docker compose -f deploy/docker-compose.yml down 可停止）。"
+  exit 0
 fi
 
 MOCK=0
 if [ "${1:-}" = "--mock" ]; then
   MOCK=1
-elif [ "${1:-}" = "stop" ]; then
-  for f in backend/backend.pid frontend/frontend.pid; do
-    if [ -f "$f" ]; then
-      kill "$(cat "$f")" 2>/dev/null || true
-      rm -f "$f"
-    fi
-  done
-  echo "已请求停止后端与前端（数据库仍在：docker compose -f deploy/docker-compose.yml down 可停止）。"
-  exit 0
 fi
 
-if [ ! -f .env ]; then
+if ! command -v docker >/dev/null 2>&1 || ! command -v java >/dev/null 2>&1 \
+   || ! command -v node >/dev/null 2>&1 || ! command -v corepack >/dev/null 2>&1 \
+   || ! command -v curl >/dev/null 2>&1; then
+  echo "缺少前置依赖：docker / java / node / corepack / curl 之一不在 PATH（Node 24.x >= 24.15，pnpm 用 corepack 启用）。" >&2
+  exit 1
+fi
+
+# 启动前探测端口：被占用就明确报错并给出处理办法，绝不带病启动（避免探到旧实例误报就绪）
+if port_busy "$BACKEND_PORT"; then
+  echo "端口 $BACKEND_PORT 已被占用（很可能是旧的后端实例）。" >&2
+  echo "  处理：Windows 在 Git Bash 里执行 sh scripts/start.sh stop，或 netstat -ano | findstr :$BACKEND_PORT 找到 PID 后 taskkill /F /PID <pid>；" >&2
+  echo "        也可改 SERVER_PORT 并同步改 frontend/vite.config.ts 的代理目标。" >&2
+  exit 1
+fi
+if port_busy "$FRONTEND_PORT"; then
+  echo "端口 $FRONTEND_PORT 已被占用（很可能是旧的前端实例）。" >&2
+  echo "  处理：sh scripts/start.sh stop；或 netstat -ano | findstr :$FRONTEND_PORT 找到 PID 后 taskkill /F /PID <pid>。" >&2
+  exit 1
+fi
+
+if [ ! -f .env ] ; then
   echo "仓库根目录缺 .env（Docker Compose 用）。请先复制 .env.example 为 .env 并填写数据库账号密码。" >&2
   exit 1
 fi
@@ -42,10 +112,11 @@ while IFS='=' read -r k v; do
   [ -z "$v" ] && continue
   export "$k=$v"
 done < .env
+
 if [ "$MOCK" = "1" ]; then
   export SPRING_PROFILES_ACTIVE=mock
 elif [ -z "${DEEPSEEK_API_KEY:-}" ] || [ -z "${ZAI_API_KEY:-}" ]; then
-  echo "未找到 DEEPSEEK_API_KEY / ZAI_API_KEY。请在环境里提供，或用 --mock 以无密钥模式启动。" >&2
+  echo "未找到 DEEPSEEK_API_KEY / ZAI_API_KEY。请在环境里提供，或用 --mock 以无密钥 mock 模式启动。" >&2
   exit 1
 fi
 
@@ -61,10 +132,11 @@ cd ..
 
 echo "4/4 启动前端（后台，日志 frontend/frontend.log）…"
 cd frontend
-if [ ! -d node_modules ]; then
-  corepack pnpm install
+if [ "$MOCK" = "1" ]; then
+  nohup corepack pnpm dev > frontend.log 2>&1 &
+else
+  nohup corepack pnpm dev > frontend.log 2>&1 &
 fi
-nohup corepack pnpm dev > frontend.log 2>&1 &
 echo $! > frontend.pid
 cd ..
 

@@ -32,6 +32,21 @@ Require-Tool docker "请先安装 Docker Desktop 并启动。"
 Require-Tool java "请安装 JDK 25。"
 Require-Tool node "Node 24.x（不低于 24.15）需在 PATH 最前；pnpm 用 corepack 启用（corepack enable）。"
 
+# 1.5) 端口探测（8080/5173）：被旧实例占用就明确报错并给出处理办法，绝不带病启动、误报就绪
+function Test-PortBusy([int]$Port) {
+  $conn = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
+  return $null -ne $conn
+}
+foreach ($entry in @(@{ Port = 8080; What = '后端' }, @{ Port = 5173; What = '前端' })) {
+  if (Test-PortBusy $entry.Port) {
+    $owners = (Get-NetTCPConnection -LocalPort $entry.Port -State Listen -ErrorAction SilentlyContinue |
+      Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { try { (Get-Process -Id $_).ProcessName + '(' + $_ + ')' } catch { '' + $_ } }) -join ', '
+    $msg = ("端口 {0} 已被占用（很可能是旧的{1}实例，占用进程：{2}）。处理：关闭旧的后端/前端 PowerShell 窗口或 Ctrl+C，" -f $entry.Port, $entry.What, $owners) +
+      "或用 Get-NetTCPConnection -LocalPort {0} 找到 OwningProcess 后 Stop-Process -Id <pid> -Force；也可改 SERVER_PORT 并同步改 frontend/vite.config.ts 的代理目标。" -f $entry.Port
+    Write-Error $msg
+  }
+}
+
 # 2) 数据库（compose 用 .env 里的 DB_* 变量）
 if (-not (Test-Path .env)) {
   Write-Error "仓库根目录缺 .env（Docker Compose 用）。请先复制 .env.example 为 .env 并填写数据库账号密码。"
