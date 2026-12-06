@@ -3,6 +3,7 @@
  */
 export const MESSAGES = {
   appTitle: '个人知识库',
+  appTitleCollapsed: 'KB',
   layout: {
     toggleSidebar: '折叠侧边栏',
   },

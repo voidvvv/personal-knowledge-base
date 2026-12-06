@@ -26,6 +26,9 @@ export function buildAntdTheme(resolved: ResolvedTheme): ThemeConfig {
       colorTextHeading: palette.heading,
       colorText: palette.text,
       colorTextSecondary: palette.secondary,
+      // M5A 评审 A1：antd 的 colorTextDescription 别名读 colorTextTertiary（Statistic
+      // 标题等描述级文字），不映射会拿 antd 默认 rgba(0,0,0,.45)，明亮下 3.35:1 低于 AA。
+      colorTextTertiary: palette.secondary,
       colorTextQuaternary: palette.faint,
       colorTextDisabled: palette.disabled,
       fontFamily: DESIGN_TOKENS.shared.fontFamily,

@@ -36,7 +36,7 @@ export function AppLayout() {
         style={{ background: 'var(--kb-color-sidebar)' }}
       >
         <div className="flex h-16 items-center justify-center font-semibold">
-          {isCollapsed ? 'KB' : MESSAGES.appTitle}
+          {isCollapsed ? MESSAGES.appTitleCollapsed : MESSAGES.appTitle}
         </div>
         <Menu
           mode="vertical"

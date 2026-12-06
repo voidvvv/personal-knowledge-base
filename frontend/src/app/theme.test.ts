@@ -19,6 +19,10 @@ describe('antd theme config', () => {
     expect(dark.token?.colorBgContainer).toBe(DESIGN_TOKENS.dark.surface)
     expect(light.token?.colorText).toBe(DESIGN_TOKENS.light.text)
     expect(dark.token?.colorText).toBe(DESIGN_TOKENS.dark.text)
+    // M5A review A1: colorTextTertiary must follow the spec secondary text color
+    // (antd colorTextDescription alias reads it; Statistic titles need >= 4.5:1).
+    expect(light.token?.colorTextTertiary).toBe(DESIGN_TOKENS.light.secondary)
+    expect(dark.token?.colorTextTertiary).toBe(DESIGN_TOKENS.dark.secondary)
     expect(light.token?.colorBorder).toBe(DESIGN_TOKENS.light.borderStrong)
     expect(dark.token?.colorBorder).toBe(DESIGN_TOKENS.dark.borderStrong)
   })

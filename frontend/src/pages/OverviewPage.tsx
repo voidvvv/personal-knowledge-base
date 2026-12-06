@@ -93,15 +93,15 @@ export default function OverviewPage() {
                   hoverable={card.onClick !== undefined}
                   onClick={card.onClick}
                   styles={{ body: { padding: 16 } }}
-                  style={card.highlight ? { borderColor: '#faad14', borderWidth: 2 } : undefined}
+                  style={card.highlight ? { borderColor: 'var(--kb-color-warning)', borderWidth: 2 } : undefined}
                 >
                   <Statistic
                     title={card.title}
                     value={card.value}
-                    valueStyle={card.highlight ? { color: '#faad14' } : undefined}
+                    valueStyle={card.highlight ? { color: 'var(--kb-color-warning)' } : undefined}
                   />
                   {card.highlight && (
-                    <Typography.Text style={{ color: '#faad14' }}>
+                    <Typography.Text style={{ color: 'var(--kb-color-warning)' }}>
                       {MESSAGES.overview.statsActiveHintFailed.replace('{n}', String(failedCount))}
                     </Typography.Text>
                     )}
