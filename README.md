@@ -173,3 +173,56 @@ e2e 用例清单与 12.5.4 的对应关系见 `docs/04` 的 M5 章节。
 | 没有登录鉴权 | 只适合在本地或内网使用；放到公网前必须加访问控制（见 docs/02 14.3 的部署前提）。 |
 | 尚未部署上线 | Cloudflare 上流式输出（SSE）的表现没有实测，仅有部署计划文档（docs/03）。 |
 | 重定向到内网的拦截由集成测试覆盖 | 未在真实网络上复现；真实网络环境下的行为以测试结论为准。 |
+
+## 十、v2 开发环境（独立测试库 kb-dev-v2）
+
+v2 开发与测试一律用本地独立测试库：Docker 容器 kb-dev-v2（PostgreSQL 17 + pgvector，端口 5433），与 v1 的 kb-postgres（5432）和线上 Neon 完全隔离。
+**铁律：开发构建绝不连 Neon。** 后端启动时 Flyway 自动建表，测试库可随时卸载重来。
+
+| 项 | 值 |
+| --- | --- |
+| 容器 | kb-dev-v2（compose 项目同名，文件 deploy/docker-compose.dev-v2.yml） |
+| 镜像 | pgvector/pgvector:pg17（复用本机已有镜像，未新拉取） |
+| 端口 | 5433（宿主机）→ 5432（容器内） |
+| 库 / 用户 / 密码 | knowledge_base_dev / kb_dev / kb-dev-v2-local（开发专用，可公开） |
+| 数据卷 | kb-dev-v2-pgdata（具名卷） |
+| 网络 | kb-dev-v2-net（具名网络） |
+| 连接文件 | 仓库根目录 .env.dev（被 .gitignore 忽略，不提交；样例 .env.dev.example 已提交，复制为 .env.dev 即可用） |
+
+启动 / 卸载（两种 shell 同效）：
+
+```bash
+sh scripts/dev-db.sh up      # 启动容器 + 等待健康 + 确保 vector 扩展
+sh scripts/dev-db.sh down    # 卸载 = 删容器 + 卷 kb-dev-v2-pgdata + 网络 kb-dev-v2-net，不留别的
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\dev-db.ps1 up
+powershell -ExecutionPolicy Bypass -File scripts\dev-db.ps1 down
+```
+
+### v2 开发/测试各一条命令
+
+后端、前端、后端测试、端到端都显式带上测试库五变量（.env.dev 的值），进程环境里的同名变量（本机是 Neon 的连接参数）会被覆盖，绝不会打到 Neon：
+
+```bash
+# 启动后端（backend/ 目录，端口 8081）
+DB_HOST=localhost DB_PORT=5433 DB_NAME=knowledge_base_dev DB_USER=kb_dev DB_PASSWORD=kb-dev-v2-local SERVER_PORT=8081 ./mvnw spring-boot:run
+
+# 启动前端（frontend/ 目录，端口 5174，代理指向 8081）
+KB_PROXY_TARGET=http://localhost:8081 corepack pnpm dev --port 5174 --strictPort
+
+# 后端测试（backend/ 目录；Testcontainers 自管容器，不用测试库，也绝不碰 Neon）
+./mvnw verify
+
+# 端到端（frontend/ 目录；需后端已启动。KB_E2E_* 换端口避免占 5173；后端直连走 KB_E2E_API_ORIGIN）
+KB_PROXY_TARGET=http://localhost:8081 KB_E2E_API_ORIGIN=http://localhost:8081 KB_E2E_FRONT_ORIGIN=http://localhost:5174 corepack pnpm e2e
+```
+
+（跑完后 `docs/screenshots` 与 `docs/m5-loop-timing.txt` 会被重写，用 `git checkout -- docs/screenshots docs/m5-loop-timing.txt` 还原，不要提交。）
+
+> 注意：前端不在默认 5173 端口时（如 5174），后端进程环境要加 `CORS_ALLOWED_ORIGINS=http://localhost:5173,http://localhost:5174`（跨站写校验默认只放行 5173；该变量非空时完全覆盖默认列表，5173 也要带上）。
+
+> PowerShell 用户：五个 DB 变量与 `SERVER_PORT` 用 `$env:名字 = '值'` 设进当前进程（照第三节的手法，密钥从 Machine 级补读），再 `.\mvnw.cmd spring-boot:run`；前端与端到端同理（`$env:KB_PROXY_TARGET` 等）。
+
+测试库账号密码是开发专用值，写进样例与文档即可；**不要把任何模型密钥写进文件**，密钥只在进程环境里流转。
