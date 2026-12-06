@@ -116,8 +116,8 @@ describe("ChatPage", () => {
     const CAT2 = '4f2504e0-4f89-11d3-9a0c-0305e82c7777'
     fetchCategoriesMock.mockResolvedValue({
       items: [
-        { id: CAT1, name: '甲库', description: null, documentCount: 1, readyDocumentCount: 1, chunkCount: 2, version: 0, createdAt: '', updatedAt: '' },
-        { id: CAT2, name: '乙库', description: null, documentCount: 2, readyDocumentCount: 2, chunkCount: 4, version: 0, createdAt: '', updatedAt: '' },
+        { id: CAT1, name: '甲库', description: null, documentCount: 1, descriptionPresent: true, readyDocumentCount: 1, chunkCount: 2, version: 0, createdAt: '', updatedAt: '' },
+        { id: CAT2, name: '乙库', description: null, documentCount: 2, descriptionPresent: true, readyDocumentCount: 2, chunkCount: 4, version: 0, createdAt: '', updatedAt: '' },
       ],
       total: 2,
       page: 1,
