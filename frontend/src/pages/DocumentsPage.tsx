@@ -17,6 +17,7 @@ import { StatusBadge } from '@/features/document/components/StatusBadge'
 import { UploadModal } from '@/features/document/components/UploadModal'
 import { WebCollectModal } from '@/features/webingest/components/WebCollectModal'
 import { DocumentDetailDrawer } from '@/features/document/components/DocumentDetailDrawer'
+import { formatDateTime } from '@/shared/format/time'
 import type { DocumentItem } from '@/features/document/schemas'
 
 const SEARCH_DEBOUNCE_MS = 300
@@ -27,8 +28,10 @@ const PAGE_SIZE = 20
  */
 export default function DocumentsPage() {
   const { modal, message } = App.useApp()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [categoryId, setCategoryId] = useState<string | undefined>(undefined)
-  const [status, setStatus] = useState<string | undefined>(undefined)
+  // 总览页失败卡片深链接（/documents?status=FAILED）：挂载时初始化状态筛选
+  const [status, setStatus] = useState<string | undefined>(() => searchParams.get('status') ?? undefined)
   const [searchText, setSearchText] = useState('')
   const keyword = useDebouncedValue(searchText, SEARCH_DEBOUNCE_MS)
   const [page, setPage] = useState(1)
@@ -38,9 +41,8 @@ export default function DocumentsPage() {
   const retryMutation = useRetryDocument()
   const [uploadOpen, setUploadOpen] = useState(false)
   const [webOpen, setWebOpen] = useState(false)
-  const [searchParams, setSearchParams] = useSearchParams()
   // 测试页引用跳转深链接（9.3）：/documents?documentId=…&chunkId=…，挂载时初始化
-  const [detailId, setDetailId] = useState<string | null>(() => searchParams.get("documentId"))
+  const [detailId, setDetailId] = useState<string | null>(() => searchParams.get('documentId'))
   const deepLinkChunkId = searchParams.get("chunkId")
   const polling = query.data ? hasActiveDocuments(query.data.items) : false
   const pollTimedOut = usePollingTimeout(polling)
@@ -89,7 +91,11 @@ export default function DocumentsPage() {
     },
     { title: MESSAGES.documents.columns.chunkCount, dataIndex: 'chunkCount', key: 'chunkCount' },
     { title: MESSAGES.documents.columns.fileSize, dataIndex: 'fileSize', key: 'fileSize' },
-    { title: MESSAGES.documents.columns.updatedAt, dataIndex: 'updatedAt', key: 'updatedAt' },
+    {
+      title: MESSAGES.documents.columns.updatedAt,
+      key: 'updatedAt',
+      render: (_: unknown, doc: DocumentItem) => <Typography.Text>{formatDateTime(doc.updatedAt)}</Typography.Text>,
+    },
     {
       title: MESSAGES.documents.columns.actions,
       key: 'actions',

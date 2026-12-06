@@ -17,6 +17,16 @@ vi.mock('@/features/category/api', () => ({
   fetchCategory: vi.fn(),
 }))
 
+vi.mock('@/features/document/api', () => ({
+  deleteDocument: vi.fn(),
+  uploadDocuments: vi.fn(),
+  fetchDocument: vi.fn(),
+  fetchDocuments: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, limit: 10 }),
+  retryDocument: vi.fn(),
+  fetchDocumentChunks: vi.fn(),
+  fetchChunkVector: vi.fn(),
+}))
+
 /** 页面骨架与 App 组合可渲染。 */
 describe('pages', () => {
   it('appShell_rendersOverviewWithNav', async () => {

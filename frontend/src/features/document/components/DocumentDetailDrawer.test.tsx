@@ -75,6 +75,9 @@ describe('DocumentDetailDrawer', () => {
     })
     expect(screen.getAllByText(MESSAGES.documents.drawerFieldModel).length).toBeGreaterThan(0)
     expect((await screen.findAllByText(/切片正文内容/)).length).toBeGreaterThan(0)
+    // 创建时间本地化显示：YYYY-MM-DD HH:mm，不再是原始 ISO 字符串
+    expect(screen.getByText(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)).toBeInTheDocument()
+    expect(screen.queryByText(/2026-12-05T/)).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByText(/#0 切片正文内容/))
     await waitFor(() => {

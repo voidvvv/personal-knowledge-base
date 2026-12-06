@@ -1,6 +1,7 @@
 import { App, Button, Collapse, Descriptions, Drawer, Empty, Input, List, Typography } from 'antd'
 import { useCallback, useState } from 'react'
 import { MESSAGES } from '@/i18n/zh-CN'
+import { formatDateTime } from '@/shared/format/time'
 import { useChunkVector, useDocument, useDocumentChunks } from '../hooks'
 import { StatusBadge } from './StatusBadge'
 import type { ChunkItem } from '../schemas'
@@ -90,7 +91,7 @@ export function DocumentDetailDrawer({
                 {documentData.sourceUrl ?? '-'}
               </Descriptions.Item>
             )}
-            <Descriptions.Item label={MESSAGES.documents.drawerFieldCreated}>{documentData.createdAt}</Descriptions.Item>
+            <Descriptions.Item label={MESSAGES.documents.drawerFieldCreated}>{formatDateTime(documentData.createdAt)}</Descriptions.Item>
           </Descriptions>
 
           <Input.Search

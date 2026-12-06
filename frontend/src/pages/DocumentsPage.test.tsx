@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { App as AntdApp } from 'antd'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
 import { renderWithProviders } from '@/test/utils'
 import { MESSAGES } from '@/i18n/zh-CN'
 import type { DocumentItem } from '@/features/document/schemas'
@@ -69,6 +72,9 @@ describe('DocumentsPage', () => {
     })
     expect(screen.getByText(MESSAGES.documents.statusReady)).toBeInTheDocument()
     expect(screen.getByText('技术文档')).toBeInTheDocument()
+    // 时间列本地化：YYYY-MM-DD HH:mm，不再是原始 ISO 字符串
+    expect(screen.getByText(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)).toBeInTheDocument()
+    expect(screen.queryByText(/2026-12-05T/)).not.toBeInTheDocument()
   })
 
   it('render_showsEmptyTableWithoutDocuments', async () => {
@@ -176,4 +182,25 @@ describe('DocumentsPage', () => {
     })
     expect(screen.getByText(MESSAGES.documents.sourceWeb)).toBeInTheDocument()
     expect(screen.queryByText(MESSAGES.documents.sourceUpload)).not.toBeInTheDocument()
+  })
+
+  it('statusDeepLink_initializesStatusFilterFromUrl', async () => {
+    vi.mocked(fetchDocuments).mockResolvedValue(pageResponse([
+      { ...doc, status: 'FAILED' as const, errorMessage: '解析失败' },
+    ]))
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <AntdApp>
+          <MemoryRouter initialEntries={['/documents?status=FAILED']}>
+            <DocumentsPage />
+          </MemoryRouter>
+        </AntdApp>
+      </QueryClientProvider>,
+    )
+    await waitFor(() => {
+      expect(fetchDocuments).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'FAILED' }),
+      )
+    })
+    expect(screen.getByText(MESSAGES.documents.statusFailed)).toBeInTheDocument()
   })
