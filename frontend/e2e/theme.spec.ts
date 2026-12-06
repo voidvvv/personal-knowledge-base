@@ -12,7 +12,7 @@ test.describe('主题三态（M5A）', () => {
   test('切换立即生效且不刷新；选择被记住', async ({ page }) => {
     // 探针：页面刷新/重载会重置探针，断言失败即说明发生了刷新。
     await page.addInitScript(() => {
-      ;(window as { __kbThemeProbe?: string }).__kbThemeProbe = 'alive'
+      ;(globalThis as { __kbThemeProbe?: string }).__kbThemeProbe = 'alive'
     })
     await page.goto('/')
     // 无存储值 → 跟随默认明亮（headless Chromium 色彩偏好默认 light）。
@@ -22,19 +22,19 @@ test.describe('主题三态（M5A）', () => {
     // 明亮 → 黑暗：立即生效、不刷新、写入存储。
     await page.getByText('黑暗', { exact: true }).click()
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-    expect(await page.evaluate(() => (window as { __kbThemeProbe?: string }).__kbThemeProbe)).toBe('alive')
-    expect(await page.evaluate(() => window.localStorage.getItem('kb.theme'))).toBe('dark')
+    expect(await page.evaluate(() => (globalThis as { __kbThemeProbe?: string }).__kbThemeProbe)).toBe('alive')
+    expect(await page.evaluate(() => (globalThis as { localStorage: { getItem(key: string): string | null } }).localStorage.getItem('kb.theme'))).toBe('dark')
 
     // 黑暗 → 跟随系统：仍不刷新；headless 默认浅色偏好 → 明亮。
     await page.getByText('跟随系统', { exact: true }).click()
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
-    expect(await page.evaluate(() => (window as { __kbThemeProbe?: string }).__kbThemeProbe)).toBe('alive')
+    expect(await page.evaluate(() => (globalThis as { __kbThemeProbe?: string }).__kbThemeProbe)).toBe('alive')
 
     // 选择被记住：切回黑暗 → 刷新 → 仍为黑暗（防闪烁脚本按存储值先设 data-theme）。
     await page.getByText('黑暗', { exact: true }).click()
     await page.reload()
     expect(await page.locator('html').getAttribute('data-theme')).toBe('dark')
-    expect(await page.evaluate(() => window.localStorage.getItem('kb.theme'))).toBe('dark')
+    expect(await page.evaluate(() => (globalThis as { localStorage: { getItem(key: string): string | null } }).localStorage.getItem('kb.theme'))).toBe('dark')
   })
 
   test('跟随系统模式：系统切深色实时跟随、切回浅色实时跟随', async ({ page }) => {
