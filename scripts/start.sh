@@ -40,6 +40,15 @@ is_local_db_host() {
   esac
 }
 
+# DB_HOST 取值顺序与 docker compose 一致：先进程环境变量（有值就用它），没有再读 .env；两边都没有返回空串
+resolve_db_host() {
+  if [ -n "${DB_HOST:-}" ]; then
+    printf '%s' "$DB_HOST"
+  else
+    dotenv_value DB_HOST
+  fi
+}
+
 # 按进程树终止：先递归终止子进程，再终止自身；每一步失败都不报错
 kill_tree() {
   target=$1
@@ -122,7 +131,7 @@ if [ ! -f .env ] ; then
   exit 1
 fi
 
-db_host=$(dotenv_value DB_HOST)
+db_host=$(resolve_db_host)
 if is_local_db_host "$db_host"; then
   echo "1/4 启动数据库…"
   docker compose --env-file .env -f deploy/docker-compose.yml up -d || exit 1

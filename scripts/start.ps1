@@ -43,6 +43,13 @@ function Test-LocalDbHost([string]$DbHost) {
   return @('localhost', '127.0.0.1', '::1') -contains $DbHost.Trim()
 }
 
+# DB_HOST 取值顺序与 docker compose 一致：先进程环境变量（有值就用它），没有再读 .env；两边都没有返回空串
+function Resolve-DbHost {
+  $fromEnv = [Environment]::GetEnvironmentVariable('DB_HOST', 'Process')
+  if (-not [string]::IsNullOrWhiteSpace($fromEnv)) { return $fromEnv.Trim() }
+  return (Get-DotEnvValue 'DB_HOST')
+}
+
 # 1) 前置检查
 Require-Tool docker "请先安装 Docker Desktop 并启动。"
 Require-Tool java "请安装 JDK 25。"
@@ -63,11 +70,11 @@ foreach ($entry in @(@{ Port = 8080; What = '后端' }, @{ Port = 5173; What = '
   }
 }
 
-# 2) 数据库（compose 用 .env 里的 DB_* 变量）
+# 2) 数据库（compose 的 DB_* 变量按 进程环境变量 → .env 的顺序取值）
 if (-not (Test-Path .env)) {
   Write-Error "仓库根目录缺 .env（Docker Compose 用）。请先复制 .env.example 为 .env 并填写数据库账号密码。"
 }
-$dbHost = Get-DotEnvValue 'DB_HOST'
+$dbHost = Resolve-DbHost
 if (Test-LocalDbHost $dbHost) {
   docker compose --env-file .env -f deploy/docker-compose.yml up -d
   if ($LASTEXITCODE -ne 0) { Write-Error "Docker 数据库启动失败。" }

@@ -66,7 +66,7 @@ FLYWAY_BASELINE_ON_MIGRATE=true
 FLYWAY_BASELINE_VERSION=3 # 已手工执行到的最大迁移版本
 ```
 
-启动脚本检测到 `DB_HOST` 不是本机地址（localhost / 127.0.0.1 / ::1，空按本机算）时，跳过本地数据库容器并只提示主机名，其余步骤不变；本地模式行为不变。
+启动脚本检测到 `DB_HOST` 不是本机地址（localhost / 127.0.0.1 / ::1，空按本机算）时，跳过本地数据库容器并只提示主机名，其余步骤不变；本地模式行为不变。连接信息放在系统环境变量里时按同样的规则判断：`DB_HOST` 先取进程环境变量，没有再读 `.env`，两边都没有按本机算——取值顺序与 docker compose 解析 `${DB_USER}` 等变量的顺序一致。
 
 表结构由后端启动时自动创建：Flyway 显式管理 public schema，public 不存在时后端会自建（手工 `DROP SCHEMA public` 后也能正常启动并建完全部表；老版本在 public 缺失时会报 `3F000 no schema has been selected to create in`）。托管库里不要手工 DROP SCHEMA public。
 
