@@ -1,0 +1,32 @@
+{
+  "name": "kb-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "MCP 服务（Cloudflare Workers）：知识库检索，02·16 章；本地开发/测试连 kb-dev-v2，绝不连 Neon",
+  "scripts": {
+    "dev": "wrangler dev",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src test scripts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "agents": "0.35.0",
+    "@modelcontextprotocol/server": "2.4.0",
+    "pg": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261203.1",
+    "@eslint/js": "10.0.1",
+    "eslint": "10.16.0",
+    "globals": "16.5.0",
+    "typescript": "7.0.2",
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.2",
+    "wrangler": "4.171.0"
+  },
+  "pnpm": {
+    "ignoredBuiltDependencies": ["core-js-pure", "esbuild", "workerd"]
+  }
+}

@@ -1,0 +1,5 @@
+# pnpm config for the mcp project (pnpm >= 10 reads these here, not from package.json)
+ignoredBuiltDependencies:
+  - core-js-pure
+  - esbuild
+  - workerd

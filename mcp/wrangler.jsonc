@@ -1,0 +1,30 @@
+// MCP 服务（Cloudflare Workers）：知识库检索。设计依据 docs/02-技术方案.md 16 章。
+// 本地开发/测试：Hyperdrive 本地模拟连 kb-dev-v2（连接串经环境变量
+// CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE 注入，凭证不落文件），
+// 绝不连 Neon（02·16.6）。
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kb-mcp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-01-05",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": false },
+  // Hyperdrive 绑定。id 为占位：升级部署时（docs/03 13.4 第 4 步）创建真实配置后替换；
+  // 本地开发用不到它——wrangler dev 读环境变量的本地连接串（优先于本文件的 localConnectionString）。
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "placeholder-local-dev-only"
+    }
+  ],
+  // 默认值（02·16.3/16.4 参数表）；本地 .dev.vars 可覆盖（gitignored）。
+  "vars": {
+    "MCP_ALLOWED_ORIGINS": "http://localhost:5173,http://127.0.0.1:5173",
+    "KB_MATCH_TOP_N": "3",
+    "KB_MATCH_MIN_SIMILARITY": "0.50",
+    "RAG_TOP_K": "5",
+    "RAG_MIN_SIMILARITY": "0.5",
+    "RAG_CANDIDATE_LIMIT": "10",
+    "MCP_RATE_LIMIT_PER_MIN": "60"
+  }
+}
