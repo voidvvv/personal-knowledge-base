@@ -1,15 +1,76 @@
 /*
- * 设计变量（9.6 起点值）：antd ConfigProvider 与 Tailwind 共用同一组值。
+ * Design tokens, CSS-side single source (firefly spec, 02 16.13.2-16.13.4).
+ * :root = light; :root[data-theme="dark"] = dark (set on <html> by the theme
+ * mechanism and the anti-flash inline script in index.html).
+ * Mirrors tokens.ts value by value (checked by tokens.test.ts).
  */
 :root {
-  --kb-color-primary: #4f46e5;
-  --kb-color-bg: #f7f8fa;
-  --kb-color-sidebar: #ffffff;
-  --kb-color-divider: #edeff2;
-  --kb-color-text-primary: #1f2329;
-  --kb-color-text-secondary: #646a73;
-  --kb-radius-card: 10px;
-  --kb-radius-control: 6px;
+  color-scheme: light;
+  --kb-color-bg: #f4f4fb;
+  --kb-color-surface: #ffffff;
+  --kb-color-sidebar: #eef0fa;
+  --kb-color-elevated: #ffffff;
+  --kb-color-border: #e4e6f5;
+  --kb-color-border-strong: #cdd0e8;
+  --kb-color-heading: #191627;
+  --kb-color-text: #2e2b3f;
+  --kb-color-text-secondary: #64617a;
+  --kb-color-text-faint: #8f8ca8;
+  --kb-color-text-disabled: #b6b3c9;
+  --kb-color-primary: #5b48e8;
+  --kb-color-primary-hover: #4c3ad1;
+  --kb-color-primary-2: #7c4ef0;
+  --kb-color-primary-soft: #ebe8fd;
+  --kb-color-link: #5843d6;
+  --kb-color-on-accent: #ffffff;
+  --kb-color-success: #0f7b4f;
+  --kb-color-success-soft: #e2f5eb;
+  --kb-color-warning: #a34a08;
+  --kb-color-warning-soft: #fdf0dd;
+  --kb-color-danger: #c22f45;
+  --kb-color-danger-soft: #fde8ec;
+  --kb-color-hover-bg: #f4f4fb;
+  --kb-color-selected-bg: #ebe8fd;
+  --kb-shadow-card: 0 2px 10px rgba(80,70,180,.07);
+  --kb-shadow-pop: 0 4px 14px rgba(80,70,180,.14);
+  --kb-shadow-glow: 0 3px 10px rgba(91,72,232,.3);
+  --kb-radius-card: 16px;
+  --kb-radius-control: 10px;
+  --kb-radius-small: 6px;
+  --kb-radius-pill: 999px;
   --kb-space: 8px;
-  --kb-font-family: "Inter Variable", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --kb-font-family: "Inter Variable", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --kb-color-divider: var(--kb-color-border);
+  --kb-color-text-primary: var(--kb-color-text);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --kb-color-bg: #131118;
+  --kb-color-surface: #1a1725;
+  --kb-color-sidebar: #171427;
+  --kb-color-elevated: #211d31;
+  --kb-color-border: #2a2740;
+  --kb-color-border-strong: #3a3554;
+  --kb-color-heading: #f0eef8;
+  --kb-color-text: #d6d2e8;
+  --kb-color-text-secondary: #9c98b8;
+  --kb-color-text-faint: #8a86a4;
+  --kb-color-text-disabled: #565269;
+  --kb-color-primary: #6553e8;
+  --kb-color-primary-hover: #6a59f0;
+  --kb-color-primary-2: #7c4ef0;
+  --kb-color-primary-soft: rgba(124,108,255,.16);
+  --kb-color-link: #b3a7ff;
+  --kb-color-on-accent: #ffffff;
+  --kb-color-success: #4cc38a;
+  --kb-color-success-soft: rgba(76,195,138,.14);
+  --kb-color-warning: #e5a56b;
+  --kb-color-warning-soft: rgba(229,165,107,.14);
+  --kb-color-danger: #f88080;
+  --kb-color-danger-soft: rgba(248,128,128,.13);
+  --kb-color-hover-bg: #211d31;
+  --kb-color-selected-bg: rgba(124,108,255,.16);
+  --kb-shadow-card: 0 2px 10px rgba(0,0,0,.30);
+  --kb-shadow-pop: 0 4px 14px rgba(0,0,0,.40);
 }

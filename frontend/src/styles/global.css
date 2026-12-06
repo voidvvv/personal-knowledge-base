@@ -5,6 +5,42 @@
 body {
   margin: 0;
   background: var(--kb-color-bg);
-  color: var(--kb-color-text-primary);
+  color: var(--kb-color-text);
   font-family: var(--kb-font-family);
+}
+
+/*
+ * 顶栏主题切换（16.13.6 效果图形态）：胶囊轨道 + 渐变选中块。
+ * 令牌只收纯色，渐变以少量自定义 CSS 实现（16.13.5），变量随明暗自动切换。
+ */
+.kb-theme-switch.ant-segmented {
+  border-radius: var(--kb-radius-pill);
+  background: var(--kb-color-surface);
+  box-shadow: var(--kb-shadow-card);
+}
+
+.kb-theme-switch .ant-segmented-thumb {
+  border-radius: var(--kb-radius-pill);
+  background: linear-gradient(135deg, var(--kb-color-primary) 0%, var(--kb-color-primary-2) 100%);
+  box-shadow: var(--kb-shadow-glow);
+}
+
+.kb-theme-switch .ant-segmented-item {
+  border-radius: var(--kb-radius-pill);
+}
+
+.kb-theme-switch .ant-segmented-item-selected .kb-theme-option-text {
+  color: var(--kb-color-on-accent);
+  font-weight: 600;
+}
+
+.kb-theme-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kb-theme-option-icon {
+  display: inline-flex;
+  align-items: center;
 }

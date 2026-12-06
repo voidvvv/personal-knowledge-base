@@ -1,0 +1,64 @@
+import { theme as antdThemeAlgorithm } from 'antd'
+import { describe, expect, it } from 'vitest'
+import { buildAntdTheme } from './theme'
+import { DESIGN_TOKENS } from '@/styles/tokens'
+
+/**
+ * 主题配置与设计变量一致（16.13.9 步骤 1 验收：两处关键色值一致），
+ * 算法随明暗切换（16.13 实现方案）。
+ */
+describe('antd theme config', () => {
+  it('lightAndDark_useTheirPalettes', () => {
+    const light = buildAntdTheme('light')
+    const dark = buildAntdTheme('dark')
+    expect(light.token?.colorPrimary).toBe(DESIGN_TOKENS.light.primary)
+    expect(dark.token?.colorPrimary).toBe(DESIGN_TOKENS.dark.primary)
+    expect(light.token?.colorBgLayout).toBe(DESIGN_TOKENS.light.bg)
+    expect(dark.token?.colorBgLayout).toBe(DESIGN_TOKENS.dark.bg)
+    expect(light.token?.colorBgContainer).toBe(DESIGN_TOKENS.light.surface)
+    expect(dark.token?.colorBgContainer).toBe(DESIGN_TOKENS.dark.surface)
+    expect(light.token?.colorText).toBe(DESIGN_TOKENS.light.text)
+    expect(dark.token?.colorText).toBe(DESIGN_TOKENS.dark.text)
+    expect(light.token?.colorBorder).toBe(DESIGN_TOKENS.light.borderStrong)
+    expect(dark.token?.colorBorder).toBe(DESIGN_TOKENS.dark.borderStrong)
+  })
+
+  it('algorithm_switchesWithResolvedTheme', () => {
+    expect(buildAntdTheme('dark').algorithm).toBe(antdThemeAlgorithm.darkAlgorithm)
+    expect(buildAntdTheme('light').algorithm).toBe(antdThemeAlgorithm.defaultAlgorithm)
+  })
+
+  it('radiusPerSpec', () => {
+    // 16.13.4: control 10 / small 6 / card & overlay 16.
+    for (const resolved of ['light', 'dark'] as const) {
+      const config = buildAntdTheme(resolved)
+      expect(config.token?.borderRadius).toBe(10)
+      expect(config.token?.borderRadiusSM).toBe(6)
+      expect(config.token?.borderRadiusLG).toBe(16)
+    }
+  })
+
+  it('shadowsPerPalette', () => {
+    expect(buildAntdTheme('light').token?.boxShadow).toBe(DESIGN_TOKENS.light.shadowPop)
+    expect(buildAntdTheme('dark').token?.boxShadow).toBe(DESIGN_TOKENS.dark.shadowPop)
+    expect(buildAntdTheme('light').token?.boxShadowTertiary).toBe(DESIGN_TOKENS.light.shadowCard)
+    expect(buildAntdTheme('dark').token?.boxShadowTertiary).toBe(DESIGN_TOKENS.dark.shadowCard)
+  })
+
+  it('menuTokensPerSpec', () => {
+    // 16.13.6: menu container = sidebar bg; selected = surface + link color; no active bar.
+    for (const resolved of ['light', 'dark'] as const) {
+      const menu = buildAntdTheme(resolved).components?.Menu
+      const palette = resolved === 'dark' ? DESIGN_TOKENS.dark : DESIGN_TOKENS.light
+      expect(menu?.itemBg).toBe(palette.sidebar)
+      expect(menu?.itemSelectedBg).toBe(palette.surface)
+      expect(menu?.itemSelectedColor).toBe(palette.link)
+      expect(menu?.activeBarWidth).toBe(0)
+    }
+  })
+
+  it('fontFamilyFromSharedTokens', () => {
+    expect(buildAntdTheme('light').token?.fontFamily).toBe(DESIGN_TOKENS.shared.fontFamily)
+    expect(buildAntdTheme('dark').token?.fontFamily).toBe(DESIGN_TOKENS.shared.fontFamily)
+  })
+})

@@ -6,6 +6,12 @@ export const MESSAGES = {
   layout: {
     toggleSidebar: '折叠侧边栏',
   },
+  theme: {
+    label: '主题',
+    light: '明亮',
+    dark: '黑暗',
+    system: '跟随系统',
+  },
   nav: {
     overview: '总览',
     kb: '知识库',
