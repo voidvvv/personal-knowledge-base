@@ -221,6 +221,8 @@ KB_PROXY_TARGET=http://localhost:8081 KB_E2E_API_ORIGIN=http://localhost:8081 KB
 
 （跑完后 `docs/screenshots` 与 `docs/m5-loop-timing.txt` 会被重写，用 `git checkout -- docs/screenshots docs/m5-loop-timing.txt` 还原，不要提交。）
 
+> 注意：连的库不是默认库名 knowledge_base_dev 时（如评审自建库），e2e 必须带 `KB_E2E_DB_NAME=<库名>`：kb-description 用例要 `docker exec` 进容器对连接库做数据手术（把自建库的描述清空模拟存量库），库名按默认值拼命令时手术按主键打不到行、该用例失败（M5A 评审 C1）。容器名同理可用 `KB_E2E_DB_CONTAINER` 覆盖。
+
 > 注意：前端不在默认 5173 端口时（如 5174），后端进程环境要加 `CORS_ALLOWED_ORIGINS=http://localhost:5173,http://localhost:5174`（跨站写校验默认只放行 5173；该变量非空时完全覆盖默认列表，5173 也要带上）。
 
 > PowerShell 用户：五个 DB 变量与 `SERVER_PORT` 用 `$env:名字 = '值'` 设进当前进程（照第三节的手法，密钥从 Machine 级补读），再 `.\mvnw.cmd spring-boot:run`；前端与端到端同理（`$env:KB_PROXY_TARGET` 等）。
