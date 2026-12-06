@@ -35,7 +35,9 @@ describe('MessageList 渲染安全', () => {
     renderWithProviders(<MessageList messages={assistant('<img src=x onerror=alert(1)>：开场<div>块</div>')} onRetry={() => {}} />)
     const body = screen.getByTestId('assistant-content')
     const markdown = body.querySelector('.x-markdown')
-    expect(markdown).toBeTruthy()
+    if (!markdown) {
+      throw new Error('.x-markdown 容器未找到，无法断言渲染安全行为')
+    }
     expect(markdown.querySelector('img')).toBeNull()
     expect(markdown.querySelector('div')).toBeNull()
     expect(markdown.textContent).toContain('<img src=x onerror=alert(1)>')

@@ -117,7 +117,7 @@ export function UploadModal({ open, defaultCategoryId, onClose, onUploaded }: {
       footer={null}
       destroyOnHidden
     >
-      <Space direction='vertical' style={{ width: '100%' }} size='middle'>
+      <Space orientation='vertical' style={{ width: '100%' }} size='middle'>
         <CategorySelect value={categoryId} onChange={(next) => setCategoryId(next)} />
         <Upload.Dragger
           multiple

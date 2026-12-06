@@ -60,7 +60,7 @@ export default function ChatPage() {
             type='info'
             showIcon
             data-testid='chat-guide'
-            message={selectedCategoryId === null ? MESSAGES.chat.selectGuide : MESSAGES.chat.noDocsHint}
+            title={selectedCategoryId === null ? MESSAGES.chat.selectGuide : MESSAGES.chat.noDocsHint}
           />
         )}
         <MessageList messages={chat.messages} onRetry={send} />

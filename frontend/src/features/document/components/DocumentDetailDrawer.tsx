@@ -64,7 +64,7 @@ export function DocumentDetailDrawer({
       open={documentId !== null}
       onClose={onClose}
       title={MESSAGES.documents.drawerTitle}
-      width={720}
+      size='large'
       destroyOnHidden
     >
       {documentQuery.isError && <Typography.Text type='danger'>{MESSAGES.documents.drawerLoadFailed}</Typography.Text>}

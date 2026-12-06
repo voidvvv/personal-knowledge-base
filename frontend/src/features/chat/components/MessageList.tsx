@@ -45,7 +45,7 @@ export function MessageList({
               <Alert
                 type='error'
                 showIcon
-                message={message.errorMessage ?? MESSAGES.chat.streamFailed}
+                title={message.errorMessage ?? MESSAGES.chat.streamFailed}
                 data-testid='error-alert'
               />
             )}

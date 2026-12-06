@@ -1,2 +1,4 @@
+overrides:
+  katex: 0.18.2
 minimumReleaseAgeExclude:
   - lucide-react@1.88.0

@@ -63,7 +63,7 @@ export function WebCollectModal({ open, defaultCategoryId, onClose, onSubmitted 
   const renderInlineError = () =>
     inlineError === null
       ? null
-      : <Alert type='error' showIcon message={inlineError} style={{ marginBottom: 12 }} />
+      : <Alert type='error' showIcon title={inlineError} style={{ marginBottom: 12 }} />
 
   return (
     <Modal
@@ -74,7 +74,7 @@ export function WebCollectModal({ open, defaultCategoryId, onClose, onSubmitted 
       destroyOnHidden
     >
       {renderInlineError()}
-      <Space direction='vertical' style={{ width: '100%' }} size='middle'>
+      <Space orientation='vertical' style={{ width: '100%' }} size='middle'>
         <Input
           value={url}
           placeholder={MESSAGES.webingest.urlPlaceholder}
