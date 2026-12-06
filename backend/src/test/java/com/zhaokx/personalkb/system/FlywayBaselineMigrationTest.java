@@ -1,0 +1,152 @@
+package com.zhaokx.personalkb.system;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.zhaokx.personalkb.PersonalKbApplication;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
+import org.springframework.context.ConfigurableApplicationContext;
+
+/**
+ * 托管数据库（Neon 等）场景的 Flyway 认领行为：
+ * 库里已按 V1~V3 手工建好表、但没有 flyway_schema_history 时的两种结局。
+ * 不走 @SpringBootTest：手工预建库后用 SpringApplicationBuilder 按环境变量驱动的
+ * 两个占位符逐个启动真实应用上下文，断言数据库侧的结果。
+ */
+class FlywayBaselineMigrationTest {
+
+    static final PostgreSQLContainer POSTGRES =
+            new PostgreSQLContainer(DockerImageName.parse("pgvector/pgvector:pg17"));
+
+    @BeforeAll
+    static void startContainer() {
+        POSTGRES.start();
+    }
+
+    @AfterAll
+    static void stopContainer() {
+        POSTGRES.stop();
+    }
+
+    /** 新建一个干净的空库（先强删旧的同名库），返回它的 JDBC URL。 */
+    private static String createEmptyDatabase(String dbName) throws SQLException {
+        String host = POSTGRES.getHost();
+        String port = POSTGRES.getMappedPort(5432).toString();
+        String adminUrl = "jdbc:postgresql://" + host + ":" + port + "/postgres";
+        String url = "jdbc:postgresql://" + host + ":" + port + "/" + dbName;
+        try (Connection conn = DriverManager.getConnection(adminUrl, POSTGRES.getUsername(), POSTGRES.getPassword());
+                Statement st = conn.createStatement()) {
+            st.execute("DROP DATABASE IF EXISTS " + dbName + " WITH (FORCE)");
+            st.execute("CREATE DATABASE " + dbName);
+        }
+        return url;
+    }
+
+    /** 模拟手工执行建表脚本：V1~V3 全部跑完但不产生 flyway_schema_history。 */
+    private static void applyMigrationsManually(String url) throws SQLException, IOException {
+        List<String> scripts = List.of(
+                "db/migration/V1__init.sql",
+                "db/migration/V2__seed_default_category.sql",
+                "db/migration/V3__web_page_content.sql");
+        try (Connection conn = DriverManager.getConnection(url, POSTGRES.getUsername(), POSTGRES.getPassword());
+                Statement st = conn.createStatement()) {
+            for (String script : scripts) {
+                st.execute(readClasspathText(script));
+            }
+        }
+    }
+
+    /** 读 classpath 下的文本资源。 */
+    private static String readClasspathText(String resource) throws IOException {
+        try (InputStream in = FlywayBaselineMigrationTest.class.getResourceAsStream("/" + resource)) {
+            if (in == null) {
+                throw new IOException("classpath missing resource: " + resource);
+            }
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    /** 用 mock profile 启动真实应用上下文（随机端口）；flywayArgs 用环境变量名作命令行参数传入。 */
+    private static ConfigurableApplicationContext startApp(String url, String... flywayArgs) {
+        List<String> args = new ArrayList<>(List.of(flywayArgs));
+        args.addAll(List.of(
+                "--server.port=0",
+                "--spring.profiles.active=mock",
+                "--spring.datasource.url=" + url,
+                "--spring.datasource.username=" + POSTGRES.getUsername(),
+                "--spring.datasource.password=" + POSTGRES.getPassword(),
+                "--app.storage.local-dir=target/test-uploads",
+                "--app.ingest.inspection-interval-ms=3600000"));
+        return new SpringApplicationBuilder(PersonalKbApplication.class).run(args.toArray(new String[0]));
+    }
+
+    /** 读 flyway_schema_history 的全部 (version, type) 行。 */
+    private static List<String[]> readHistory(String url) throws SQLException {
+        List<String[]> rows = new ArrayList<>();
+        String sql = "SELECT version, type FROM flyway_schema_history ORDER BY installed_rank";
+        try (Connection conn = DriverManager.getConnection(url, POSTGRES.getUsername(), POSTGRES.getPassword());
+                Statement st = conn.createStatement();
+                ResultSet rs = st.executeQuery(sql)) {
+            while (rs.next()) {
+                rows.add(new String[] {rs.getString(1), rs.getString(2)});
+            }
+        }
+        return rows;
+    }
+
+    /** 数一张表的行数。 */
+    private static int countRows(String url, String table) throws SQLException {
+        try (Connection conn = DriverManager.getConnection(url, POSTGRES.getUsername(), POSTGRES.getPassword());
+                Statement st = conn.createStatement();
+                ResultSet rs = st.executeQuery("SELECT count(*) FROM " + table)) {
+            rs.next();
+            return rs.getInt(1);
+        }
+    }
+
+    /** 库里已手工建好 V1~V3 的表、开了 baseline-on-migrate：启动成功，只记一条 v3 基线、不重放迁移。 */
+    @Test
+    void baselineOnMigrate_claimsPrebuiltSchemaWithoutRerunningMigrations() throws Exception {
+        String url = createEmptyDatabase("kb_baseline_ok");
+        applyMigrationsManually(url);
+        ConfigurableApplicationContext ctx =
+                startApp(url, "--FLYWAY_BASELINE_ON_MIGRATE=true", "--FLYWAY_BASELINE_VERSION=3");
+        try {
+            List<String[]> history = readHistory(url);
+            assertThat(history).hasSize(1);
+            assertThat(history.get(0)[0]).isEqualTo("3");
+            assertThat(history.get(0)[1]).isEqualTo("BASELINE");
+            assertThat(countRows(url, "kb_category")).isEqualTo(1);
+            assertThat(countRows(url, "kb_web_page_content")).isZero();
+        } finally {
+            ctx.close();
+        }
+    }
+
+    /** 同样的预建库、不开 baseline：启动失败，报的正是托管库场景下那条 no schema history table 错。 */
+    @Test
+    void withoutBaselineFlags_startupFailsWithSchemaHistoryError() throws Exception {
+        String url = createEmptyDatabase("kb_baseline_fail");
+        applyMigrationsManually(url);
+        assertThatThrownBy(() -> startApp(url))
+                .hasStackTraceContaining("Found non-empty schema")
+                .hasStackTraceContaining("no schema history table");
+    }
+}

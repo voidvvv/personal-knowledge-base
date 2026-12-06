@@ -13,6 +13,10 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+    # 托管库（如 Neon）里已手工建过表但没有 flyway_schema_history 时的认领开关：
+    # 开启后不重放迁移，只在历史表里记一条 baseline 记录；默认 false 保持原有行为。
+    baseline-on-migrate: ${FLYWAY_BASELINE_ON_MIGRATE:false}
+    baseline-version: ${FLYWAY_BASELINE_VERSION:1}
   servlet:
     multipart:
       max-file-size: ${INGEST_MAX_FILE_SIZE_MB:20}MB

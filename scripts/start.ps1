@@ -27,6 +27,22 @@ function Require-Tool {
   }
 }
 
+# 从 .env 读单个变量的值（找不到或为空都返回空串）
+function Get-DotEnvValue([string]$Name) {
+  foreach ($line in Get-Content .env) {
+    if ($line -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$' -and $Matches[1] -eq $Name) {
+      return $Matches[2].Trim()
+    }
+  }
+  return ''
+}
+
+# DB_HOST 是否本机地址：空值按本机算；只有 localhost / 127.0.0.1 / ::1 算本机
+function Test-LocalDbHost([string]$DbHost) {
+  if ([string]::IsNullOrWhiteSpace($DbHost)) { return $true }
+  return @('localhost', '127.0.0.1', '::1') -contains $DbHost.Trim()
+}
+
 # 1) 前置检查
 Require-Tool docker "请先安装 Docker Desktop 并启动。"
 Require-Tool java "请安装 JDK 25。"
@@ -51,8 +67,13 @@ foreach ($entry in @(@{ Port = 8080; What = '后端' }, @{ Port = 5173; What = '
 if (-not (Test-Path .env)) {
   Write-Error "仓库根目录缺 .env（Docker Compose 用）。请先复制 .env.example 为 .env 并填写数据库账号密码。"
 }
-docker compose --env-file .env -f deploy/docker-compose.yml up -d
-if ($LASTEXITCODE -ne 0) { Write-Error "Docker 数据库启动失败。" }
+$dbHost = Get-DotEnvValue 'DB_HOST'
+if (Test-LocalDbHost $dbHost) {
+  docker compose --env-file .env -f deploy/docker-compose.yml up -d
+  if ($LASTEXITCODE -ne 0) { Write-Error "Docker 数据库启动失败。" }
+} else {
+  Write-Host "使用外部数据库，跳过本地数据库容器（主机：$dbHost）"
+}
 
 # 3) 环境变量：数据库账号取自 .env；密钥取当前进程环境，没有再从系统级补读（Windows）
 Get-Content .env | ForEach-Object {

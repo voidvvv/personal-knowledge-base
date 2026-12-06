@@ -21,6 +21,25 @@ port_busy() {
   fi
 }
 
+# 从 .env 读单个变量的值（找不到或为空输出空串）
+dotenv_value() {
+  while IFS='=' read -r k v; do
+    case "$k" in ''|\#*) continue ;; esac
+    if [ "$k" = "$1" ]; then
+      printf '%s' "$v"
+      return 0
+    fi
+  done < .env
+}
+
+# DB_HOST 是否本机地址：空值按本机算；只有 localhost / 127.0.0.1 / ::1 算本机
+is_local_db_host() {
+  case "$1" in
+    ''|localhost|127.0.0.1|::1) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # 按进程树终止：先递归终止子进程，再终止自身；每一步失败都不报错
 kill_tree() {
   target=$1
@@ -103,8 +122,13 @@ if [ ! -f .env ] ; then
   exit 1
 fi
 
-echo "1/4 启动数据库…"
-docker compose --env-file .env -f deploy/docker-compose.yml up -d || exit 1
+db_host=$(dotenv_value DB_HOST)
+if is_local_db_host "$db_host"; then
+  echo "1/4 启动数据库…"
+  docker compose --env-file .env -f deploy/docker-compose.yml up -d || exit 1
+else
+  echo "1/4 使用外部数据库，跳过本地数据库容器（主机：$db_host）"
+fi
 
 echo "2/4 准备环境变量（.env → 进程环境；空值不覆盖已有真实值）…"
 while IFS='=' read -r k v; do

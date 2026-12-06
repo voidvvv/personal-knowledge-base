@@ -55,6 +55,19 @@ powershell -ExecutionPolicy Bypass -File scripts\start.ps1 -MockProfile
 sh scripts/start.sh --mock
 ```
 
+### 使用托管数据库（以 Neon 为例）
+
+`.env` 里的五个 DB 变量改成托管库的值即可（`DB_HOST` / `DB_PORT` / `DB_NAME` / `DB_USER` / `DB_PASSWORD`）；Neon 连接串里没写端口就是 5432。表结构不用手工建：后端启动时自动执行 Flyway 迁移创建。
+
+如果这个库已经手工执行过迁移脚本（启动报 `Found non-empty schema ... no schema history table` 就是这种情况），在 `.env` 里补两行让它认领已有结构、不重放迁移：
+
+```
+FLYWAY_BASELINE_ON_MIGRATE=true
+FLYWAY_BASELINE_VERSION=3 # 已手工执行到的最大迁移版本
+```
+
+启动脚本检测到 `DB_HOST` 不是本机地址（localhost / 127.0.0.1 / ::1，空按本机算）时，跳过本地数据库容器并只提示主机名，其余步骤不变；本地模式行为不变。
+
 ## 三、手动启动（三步）
 
 ```bash
