@@ -132,7 +132,8 @@ public class JdbcCategoryRepository implements CategoryRepository {
     public CategoryUsage usageOf(UUID id) {
         return jdbcClient.sql("""
                 SELECT (SELECT COUNT(*) FROM kb_document d WHERE d.category_id = :id) AS document_count,
-                       (SELECT COUNT(*) FROM chat_session s WHERE s.category_id = :id) AS session_count
+                       (SELECT COUNT(DISTINCT s.session_id) FROM chat_session_category s
+                            WHERE s.category_id = :id) AS session_count
                 """)
                 .param("id", id)
                 .query((rs, rowNum) -> new CategoryUsage(rs.getLong("document_count"), rs.getLong("session_count")))

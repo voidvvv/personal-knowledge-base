@@ -306,16 +306,19 @@ class CategoryApiIntegrationTest extends AbstractIntegrationTest {
         perform(get(BASE + "/" + id), 200);
     }
 
+    /** v2（FR-A4/16.11）：force 删除后绑定行级联删除，会话本体保留。 */
     @Test
     void delete_nonEmptyWithForce_cascadesAllContent() throws Exception {
         var created = createCategory(uniqueName("fc-"), null);
         var id = UUID.fromString(created.get("data").get("id").asText());
+        UUID sessionId = UUID.randomUUID();
         insertDocument(id, UUID.randomUUID(), "文档甲");
-        insertSession(id, UUID.randomUUID());
+        insertSession(id, sessionId);
         perform(delete(BASE + "/" + id + "?force=true"), 200);
         perform(get(BASE + "/" + id), 404);
         assertThat(countRows("kb_document", id)).isEqualTo(0);
-        assertThat(countRows("chat_session", id)).isEqualTo(0);
+        assertThat(countBindings(id)).isZero();
+        assertThat(sessionExists(sessionId)).isTrue();
     }
 
     private long countRows(String table, UUID categoryId) {
@@ -339,10 +342,31 @@ class CategoryApiIntegrationTest extends AbstractIntegrationTest {
     }
 
     private void insertSession(UUID categoryId, UUID sessionId) {
-        jdbcClient.sql("INSERT INTO chat_session (id, category_id, title) VALUES (:id, :categoryId, 't')")
+        jdbcClient.sql("INSERT INTO chat_session (id, title) VALUES (:id, 't')")
                 .param("id", sessionId)
+                .update();
+        jdbcClient.sql("""
+                INSERT INTO chat_session_category (session_id, category_id) VALUES (:sessionId, :categoryId)
+                """)
+                .param("sessionId", sessionId)
                 .param("categoryId", categoryId)
                 .update();
+    }
+
+    private long countBindings(UUID categoryId) {
+        Long count = jdbcClient.sql("SELECT COUNT(*) FROM chat_session_category WHERE category_id = :id")
+                .param("id", categoryId)
+                .query(Long.class)
+                .single();
+        return count == null ? 0 : count;
+    }
+
+    private boolean sessionExists(UUID sessionId) {
+        Integer found = jdbcClient.sql("SELECT COUNT(*) FROM chat_session WHERE id = :id")
+                .param("id", sessionId)
+                .query(Integer.class)
+                .single();
+        return found != null && found > 0;
     }
 
     private static List<String> fieldMessages(JsonNode body, String field) {

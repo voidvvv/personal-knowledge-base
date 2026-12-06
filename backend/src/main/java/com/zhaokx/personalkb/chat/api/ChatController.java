@@ -60,11 +60,11 @@ public class ChatController {
         this.pingScheduler = chatPingScheduler;
     }
 
-    /** 7.7 创建会话：categoryId 必填、title 可选（≤100 字符）。 */
+    /** 7.7/16.11 创建会话：categoryIds 必填（1-10 个）、title 可选（≤100 字符）。 */
     @PostMapping
     public ResponseEntity<ApiResponse<ChatSessionResponse>> create(
             @RequestBody ChatSessionCreateRequest createRequest, HttpServletRequest request) {
-        ChatSession created = sessionService.create(createRequest.categoryId(), createRequest.title());
+        ChatSession created = sessionService.create(createRequest.categoryIds(), createRequest.title());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.ok(ChatSessionResponse.from(created), requestId(request)));
     }

@@ -14,7 +14,8 @@ import org.springframework.stereotype.Repository;
 public class JdbcChatCitationRepository implements ChatCitationRepository {
 
     private static final String SELECT_BASE = """
-            SELECT message_id, rank, chunk_id, document_id, document_title, chunk_index, content, similarity
+            SELECT message_id, rank, chunk_id, document_id, document_title, category_name,
+                chunk_index, content, similarity
             FROM chat_citation
             """;
 
@@ -29,15 +30,16 @@ public class JdbcChatCitationRepository implements ChatCitationRepository {
         for (ChatCitation citation : citations) {
             jdbcClient.sql("""
                     INSERT INTO chat_citation (message_id, rank, chunk_id, document_id, document_title,
-                        chunk_index, content, similarity)
+                        category_name, chunk_index, content, similarity)
                     VALUES (:messageId, :rank, :chunkId, :documentId, :documentTitle,
-                        :chunkIndex, :content, :similarity)
+                        :categoryName, :chunkIndex, :content, :similarity)
                     """)
                     .param("messageId", citation.messageId())
                     .param("rank", citation.rank())
                     .param("chunkId", citation.chunkId())
                     .param("documentId", citation.documentId())
                     .param("documentTitle", citation.documentTitle())
+                    .param("categoryName", citation.categoryName())
                     .param("chunkIndex", citation.chunkIndex())
                     .param("content", citation.content())
                     .param("similarity", citation.similarity())
@@ -71,6 +73,7 @@ public class JdbcChatCitationRepository implements ChatCitationRepository {
                 (UUID) rs.getObject("chunk_id"),
                 (UUID) rs.getObject("document_id"),
                 rs.getString("document_title"),
+                rs.getString("category_name"),
                 rs.getInt("chunk_index"),
                 rs.getString("content"),
                 rs.getFloat("similarity"));

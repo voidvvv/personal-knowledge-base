@@ -59,11 +59,19 @@ public abstract class ChatIntegrationBase extends AbstractIntegrationTest {
         }
     }
 
-    protected String createSession(String catId) {
+    protected String createSession(String... catIds) {
+        StringBuilder ids = new StringBuilder("[");
+        for (int i = 0; i < catIds.length; i++) {
+            if (i > 0) {
+                ids.append(',');
+            }
+            ids.append('"').append(catIds[i]).append('"');
+        }
+        String payload = "{\"categoryIds\":" + ids.append("]}").toString();
         try {
             MvcResult result = mockMvc.perform(post("/api/v1/chat/sessions").with(nextIp())
                             .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
-                            .content("{\"categoryId\":\"" + catId + "\"}"))
+                            .content(payload))
                     .andExpect(status().isCreated())
                     .andReturn();
             return readJson(result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8), "$.data.id");

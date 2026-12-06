@@ -58,13 +58,17 @@ public final class SseChatSink implements ChatSink {
         send(EVENT_SOURCES, payload);
     }
 
-    /** 7.7 sources 事件项形状：rank/chunkId/documentId/documentTitle/chunkIndex/content/similarity（F10：不带 headingPath）。 */
+    /**
+     * 7.7 sources 事件项形状：rank/chunkId/documentId/documentTitle/chunkIndex/content/similarity
+     * （F10：不带 headingPath）。16.11：带 categoryName 供前端库名徽标。
+     */
     private static Map<String, Object> sourcePayload(RetrievedChunk chunk) {
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("rank", chunk.rank());
         item.put("chunkId", chunk.chunkId());
         item.put("documentId", chunk.documentId());
         item.put("documentTitle", chunk.documentTitle());
+        item.put("categoryName", chunk.categoryName());
         item.put("chunkIndex", chunk.chunkIndex());
         item.put("content", chunk.content());
         item.put("similarity", chunk.similarity());

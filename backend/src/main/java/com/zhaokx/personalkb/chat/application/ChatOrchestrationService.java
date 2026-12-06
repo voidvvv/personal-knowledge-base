@@ -69,6 +69,7 @@ public class ChatOrchestrationService {
     public void sendMessage(UUID sessionId, String question, String requestId, ChatSink sink) {
         ChatSession session = requireSession(sessionId);
         validateQuestion(question);
+        sessionService.requireNonEmptyBindings(sessionId);
         UUID assistantId = UUID.randomUUID();
         StringBuilder partialContent = new StringBuilder();
         AtomicReference<ChatStreamHandle> upstreamHandle = new AtomicReference<>();
@@ -82,9 +83,9 @@ public class ChatOrchestrationService {
                 }
             });
             ChatRetrievalService.RetrievalResult retrieval =
-                    retrievalService.retrieve(session.categoryId(), question, history);
+                    retrievalService.retrieve(session.categoryIds(), question, history);
             sink.sendSources(retrieval.sources());
-            String systemPrompt = promptAssembler.systemPrompt(sessionService.categoryName(session.categoryId()));
+            String systemPrompt = promptAssembler.systemPrompt(sessionService.categoryNames(session.categoryIds()));
             String finalUserMessage = promptAssembler.finalUserMessage(question, retrieval.sources());
             ChatRequest chatRequest = new ChatRequest(systemPrompt,
                     promptAssembler.buildTurns(history, finalUserMessage));
@@ -107,10 +108,11 @@ public class ChatOrchestrationService {
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "会话不存在"));
     }
 
-    /** 流开始之前的校验（7.7：校验失败、会话不存在走普通 HTTP 错误响应）。 */
+    /** 流开始之前的校验（7.7：校验失败、会话不存在、绑定数为 0 走普通 HTTP 错误响应）。 */
     public void precheck(UUID sessionId, String question) {
         requireSession(sessionId);
         validateQuestion(question);
+        sessionService.requireNonEmptyBindings(sessionId);
     }
 
     /** 7.7：question 必填、1–CHAT_MAX_QUESTION_CHARS 字符。 */

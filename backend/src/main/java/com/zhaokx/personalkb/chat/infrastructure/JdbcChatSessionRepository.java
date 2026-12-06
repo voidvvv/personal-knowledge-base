@@ -2,13 +2,14 @@ package com.zhaokx.personalkb.chat.infrastructure;
 
 import com.zhaokx.personalkb.chat.domain.ChatSession;
 import com.zhaokx.personalkb.chat.domain.ChatSessionRepository;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 /**
- * 6.3 chat_session 的 JDBC 仓储实现。
+ * 6.3/16.11 chat_session 与关联表 chat_session_category 的 JDBC 仓储实现。
  */
 @Repository
 public class JdbcChatSessionRepository implements ChatSessionRepository {
@@ -22,26 +23,67 @@ public class JdbcChatSessionRepository implements ChatSessionRepository {
     @Override
     public void insert(ChatSession session) {
         jdbcClient.sql("""
-                INSERT INTO chat_session (id, category_id, title)
-                VALUES (:id, :categoryId, :title)
+                INSERT INTO chat_session (id, title)
+                VALUES (:id, :title)
                 """)
                 .param("id", session.id())
-                .param("categoryId", session.categoryId())
                 .param("title", session.title())
                 .update();
     }
 
     @Override
+    public void insertCategoryBindings(UUID sessionId, List<UUID> categoryIds) {
+        for (UUID categoryId : categoryIds) {
+            jdbcClient.sql("""
+                    INSERT INTO chat_session_category (session_id, category_id)
+                    VALUES (:sessionId, :categoryId)
+                    """)
+                    .param("sessionId", sessionId)
+                    .param("categoryId", categoryId)
+                    .update();
+        }
+    }
+
+    @Override
+    public int countCategoryBindings(UUID sessionId) {
+        Integer count = jdbcClient.sql("""
+                SELECT count(*) FROM chat_session_category WHERE session_id = :sessionId
+                """)
+                .param("sessionId", sessionId)
+                .query(Integer.class)
+                .single();
+        return count == null ? 0 : count;
+    }
+
+    @Override
+    public List<UUID> findCategoryIds(UUID sessionId) {
+        return jdbcClient.sql("""
+                SELECT category_id FROM chat_session_category WHERE session_id = :sessionId
+                """)
+                .param("sessionId", sessionId)
+                .query((rs, rowNum) -> (UUID) rs.getObject("category_id"))
+                .list();
+    }
+
+    @Override
     public Optional<ChatSession> findById(UUID id) {
-        return jdbcClient.sql("SELECT id, category_id, title, created_at, updated_at FROM chat_session WHERE id = :id")
+        Optional<ChatSession> session = jdbcClient.sql(
+                        "SELECT id, title, created_at, updated_at FROM chat_session WHERE id = :id")
                 .param("id", id)
                 .query((rs, rowNum) -> new ChatSession(
                         (UUID) rs.getObject("id"),
-                        (UUID) rs.getObject("category_id"),
+                        List.of(),
                         rs.getString("title"),
                         rs.getObject("created_at", java.time.OffsetDateTime.class).toInstant(),
                         rs.getObject("updated_at", java.time.OffsetDateTime.class).toInstant()))
                 .optional();
+        return session.map(value -> withBindings(value, id));
+    }
+
+    /** 不可变重组：带绑定 id 列表的新 ChatSession（不改动已构造对象）。 */
+    private ChatSession withBindings(ChatSession session, UUID id) {
+        return new ChatSession(session.id(), findCategoryIds(id), session.title(),
+                session.createdAt(), session.updatedAt());
     }
 
     @Override
@@ -58,7 +100,6 @@ public class JdbcChatSessionRepository implements ChatSessionRepository {
                 .update();
     }
 
-    /** 6.3：标题还是未设置状态（空串）时才回填。 */
     @Override
     public void backfillTitle(UUID id, String title) {
         jdbcClient.sql("UPDATE chat_session SET title = :title, updated_at = now() WHERE id = :id AND title = ''")
@@ -67,7 +108,6 @@ public class JdbcChatSessionRepository implements ChatSessionRepository {
                 .update();
     }
 
-    /** 8.6 清理：删除超过保留期的会话，一次最多 limit 个；消息与引用级联删除。 */
     @Override
     public int deleteExpired(int retentionDays, int limit) {
         Integer deleted = jdbcClient.sql("""

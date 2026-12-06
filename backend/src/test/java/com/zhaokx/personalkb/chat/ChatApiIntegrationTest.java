@@ -26,28 +26,55 @@ class ChatApiIntegrationTest extends ChatIntegrationBase {
     void create_returns201_withSessionFields() throws Exception {
         MvcResult result = mockMvc.perform(post("/api/v1/chat/sessions").with(nextIp())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"categoryId\":\"" + categoryId + "\",\"title\":\"我的会话\"}"))
+                        .content("{\"categoryIds\":[\"" + categoryId + "\"],\"title\":\"我的会话\"}"))
                 .andExpect(status().isCreated())
                 .andReturn();
         String body = utf8(result);
         assertThat(readJson(body, "$.success")).isEqualTo("true");
-        assertThat(readJson(body, "$.data.categoryId")).isEqualTo(categoryId);
+        assertThat(readJson(body, "$.data.categoryIds[0]")).isEqualTo(categoryId);
+        assertThat(readJson(body, "$.data.categoryIds.length()")).isEqualTo("1");
         assertThat(readJson(body, "$.data.title")).isEqualTo("我的会话");
     }
 
+    /** 16.11：categoryIds 数组校验（0 个、11 个、不存在的 id、重复 id 去重）。 */
     @Test
-    void create_validatesCategoryIdAndTitle() throws Exception {
+    void create_validatesCategoryIdsAndTitle() throws Exception {
         mockMvc.perform(post("/api/v1/chat/sessions").with(nextIp())
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest());
         mockMvc.perform(post("/api/v1/chat/sessions").with(nextIp())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"categoryIds\":[]}"))
+                .andExpect(status().isBadRequest());
+        StringBuilder eleven = new StringBuilder("{\"categoryIds\":[");
+        for (int i = 0; i < 11; i++) {
+            if (i > 0) {
+                eleven.append(',');
+            }
+            eleven.append('"').append(categoryId).append('"');
+        }
+        mockMvc.perform(post("/api/v1/chat/sessions").with(nextIp())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"categoryId\":\"" + categoryId + "\",\"title\":\"" + "长".repeat(101) + "\"}"))
+                        .content(eleven.append("]}").toString()))
                 .andExpect(status().isBadRequest());
         mockMvc.perform(post("/api/v1/chat/sessions").with(nextIp())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"categoryId\":\"" + UUID.randomUUID() + "\"}"))
+                        .content("{\"categoryIds\":[\"" + categoryId + "\"],\"title\":\"" + "长".repeat(101) + "\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/v1/chat/sessions").with(nextIp())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"categoryIds\":[\"" + UUID.randomUUID() + "\"]}"))
                 .andExpect(status().isNotFound());
+    }
+
+    /** 16.11：重复 id 去重（保持顺序），重复项不产生第二条绑定。 */
+    @Test
+    void create_deduplicatesRepeatedCategoryIds() throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/v1/chat/sessions").with(nextIp())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"categoryIds\":[\"" + categoryId + "\",\"" + categoryId + "\"]}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        assertThat(readJson(utf8(result), "$.data.categoryIds.length()")).isEqualTo("1");
     }
 
     @Test

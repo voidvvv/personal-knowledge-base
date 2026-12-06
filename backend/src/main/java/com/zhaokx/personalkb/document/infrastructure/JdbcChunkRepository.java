@@ -117,7 +117,7 @@ public class JdbcChunkRepository implements ChunkRepository {
 
     @Override
     public List<SimilarChunk> searchSimilar(UUID categoryId, double[] queryVector, UUID excludeChunkId, int limit) {
-        List<RelevantChunk> rows = search(categoryId, queryVector, excludeChunkId, limit, MIN_SIMILARITY, limit);
+        List<RelevantChunk> rows = search(List.of(categoryId), queryVector, excludeChunkId, limit, MIN_SIMILARITY, limit);
         List<SimilarChunk> result = new ArrayList<>();
         for (RelevantChunk row : rows) {
             result.add(new SimilarChunk(row.chunk(), row.similarity()));
@@ -126,17 +126,19 @@ public class JdbcChunkRepository implements ChunkRepository {
     }
 
     @Override
-    public List<RelevantChunk> searchRelevant(UUID categoryId, double[] queryVector,
+    public List<RelevantChunk> searchRelevant(List<UUID> categoryIds, double[] queryVector,
             int candidateLimit, double minSimilarity, int topK) {
-        return search(categoryId, queryVector, null, candidateLimit, minSimilarity, topK);
+        return search(categoryIds, queryVector, null, candidateLimit, minSimilarity, topK);
     }
 
     /**
-     * 6.5 检索 SQL（物化 CTE + 迭代扫描，SET LOCAL 在调用方事务内生效）。
+     * 6.5/16.11 检索 SQL（物化 CTE + 迭代扫描，SET LOCAL 在调用方事务内生效）。
      * /similar 与会话检索共用：/similar 无阈值（-1，兼容 mock 随机向量余弦为负），
-     * 会话检索带 RAG_MIN_SIMILARITY。SELECT 带 d.title 供引用快照使用。
+     * 会话检索带 RAG_MIN_SIMILARITY。SELECT 带 d.title 与 c.name 供引用快照使用。
+     * 16.11：过滤条件为 category_id = ANY(:categoryIds)（多库 ANY 过滤，单库同形状）；
+     * 16.9：相似度并列时按 chunk id 升序（外层 ORDER BY similarity DESC, id ASC）。
      */
-    private List<RelevantChunk> search(UUID categoryId, double[] queryVector, UUID excludeChunkId,
+    private List<RelevantChunk> search(List<UUID> categoryIds, double[] queryVector, UUID excludeChunkId,
             int candidateLimit, double minSimilarity, int topK) {
         jdbcClient.sql("SET LOCAL hnsw.ef_search = 100").update();
         jdbcClient.sql("SET LOCAL hnsw.iterative_scan = strict_order").update();
@@ -146,27 +148,28 @@ public class JdbcChunkRepository implements ChunkRepository {
                         WITH nearest AS MATERIALIZED (
                             SELECT k.id, k.document_id, k.category_id, k.chunk_index, k.heading_path,
                                    k.content, k.char_count, k.embedding_model, d.embedding_dimensions,
-                                   d.title AS document_title, k.created_at,
+                                   d.title AS document_title, c.name AS category_name, k.created_at,
                                    1 - (k.embedding <=> CAST(:queryVector AS vector)) AS similarity
                             FROM kb_chunk k
                             JOIN kb_document d ON d.id = k.document_id
-                            WHERE k.category_id = :categoryId%s
+                            JOIN kb_category c ON c.id = k.category_id
+                            WHERE k.category_id = ANY(CAST(:categoryIds AS uuid[]))%s
                             ORDER BY k.embedding <=> CAST(:queryVector AS vector)
                             LIMIT :candidateLimit
                         )
                         SELECT * FROM nearest
                         WHERE similarity >= :minSimilarity
-                        ORDER BY similarity DESC
+                        ORDER BY similarity DESC, id ASC
                         LIMIT :topK
                         """.formatted(excludeCondition))
                 .param("queryVector", query)
-                .param("categoryId", categoryId)
+                .param("categoryIds", uuidArrayLiteral(categoryIds))
                 .param("excludeChunkId", excludeChunkId)
                 .param("candidateLimit", candidateLimit)
                 .param("minSimilarity", minSimilarity)
                 .param("topK", topK)
                 .query((rs, rowNum) -> new RelevantChunk(rowMapper.mapRow(rs, rowNum),
-                        rs.getString("document_title"), rs.getDouble("similarity")))
+                        rs.getString("document_title"), rs.getString("category_name"), rs.getDouble("similarity")))
                 .list();
     }
 
@@ -177,6 +180,21 @@ public class JdbcChunkRepository implements ChunkRepository {
             floats[i] = (float) values[i];
         }
         return new PGvector(floats);
+    }
+
+    /**
+     * UUID 列表 → Postgres uuid[] 字面量（{a,b,c}），供 ANY(CAST(:categoryIds AS uuid[])) 用
+     * （16.11 多库过滤）。UUID 的类型化字符串输出无注入面。
+     */
+    private static String uuidArrayLiteral(List<UUID> categoryIds) {
+        StringBuilder literal = new StringBuilder("{");
+        for (int i = 0; i < categoryIds.size(); i++) {
+            if (i > 0) {
+                literal.append(',');
+            }
+            literal.append(categoryIds.get(i));
+        }
+        return literal.append('}').toString();
     }
 
     /** pgvector 文本 "[a,b,c]" → double[]。 */

@@ -130,11 +130,16 @@ class FlywayBaselineMigrationTest {
                 startApp(url, "--FLYWAY_BASELINE_ON_MIGRATE=true", "--FLYWAY_BASELINE_VERSION=3");
         try {
             List<String[]> history = readHistory(url);
-            assertThat(history).hasSize(1);
+            assertThat(history).isNotEmpty();
             assertThat(history.get(0)[0]).isEqualTo("3");
             assertThat(history.get(0)[1]).isEqualTo("BASELINE");
+            // 基线之后只追加比基线新的迁移（v2 起含 V5），绝不重放 V1-V3（kb_category 仍只有 V2 种子的 1 行）
+            for (int i = 1; i < history.size(); i++) {
+                assertThat(Integer.parseInt(history.get(i)[0])).isGreaterThan(3);
+            }
             assertThat(countRows(url, "kb_category")).isEqualTo(1);
             assertThat(countRows(url, "kb_web_page_content")).isZero();
+            assertThat(countRows(url, "chat_session_category")).isZero();
         } finally {
             ctx.close();
         }
@@ -166,11 +171,15 @@ class FlywayBaselineMigrationTest {
         ConfigurableApplicationContext ctx = startApp(url);
         try {
             List<String[]> history = readHistory(url);
-            assertThat(history).hasSize(4);
+            assertThat(history.size()).isGreaterThanOrEqualTo(5);
             assertThat(history.get(0)[1]).isEqualTo("SCHEMA");
             assertThat(history.get(1)[0]).isEqualTo("1");
             assertThat(history.get(2)[0]).isEqualTo("2");
             assertThat(history.get(3)[0]).isEqualTo("3");
+            // V3 之后按版本号追加更新的迁移（当前是 V5；M1 的 V4 合入后自然变多）
+            for (int i = 4; i < history.size(); i++) {
+                assertThat(Integer.parseInt(history.get(i)[0])).isGreaterThan(3);
+            }
             assertThat(countRows(url, "public.kb_category")).isEqualTo(1);
             String extSchema = queryScalar(url,
                     "SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON e.extnamespace = n.oid"

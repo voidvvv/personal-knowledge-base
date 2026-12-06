@@ -27,14 +27,16 @@ public interface ChunkRepository {
     List<SimilarChunk> searchSimilar(UUID categoryId, double[] queryVector, UUID excludeChunkId, int limit);
 
     /**
-     * M4 会话检索（8.3）：候选 candidateLimit 条，相似度不低于 minSimilarity，
-     * 最多取 topK 条，按相似度从高到低。结果带文档标题（引用快照与 prompt 需要）。
+     * M4/16.11 会话检索（8.3）：在给定的知识库集合内检索——候选 candidateLimit 条
+     * （多库时由调用方按 min(RAG_CANDIDATE_LIMIT × 库数, 50) 放大），相似度不低于
+     * minSimilarity，最多取 topK 条，跨库统一按相似度从高到低（并列按 chunk id 升序，
+     * 16.9）。结果带文档标题与知识库名称（引用快照与 prompt 需要）。
      */
-    List<RelevantChunk> searchRelevant(UUID categoryId, double[] queryVector,
+    List<RelevantChunk> searchRelevant(List<UUID> categoryIds, double[] queryVector,
             int candidateLimit, double minSimilarity, int topK);
 
-    /** 结果行：切片 + 文档标题 + 余弦相似度。 */
-    record RelevantChunk(Chunk chunk, String documentTitle, double similarity) {
+    /** 结果行：切片 + 文档标题 + 知识库名称 + 余弦相似度。 */
+    record RelevantChunk(Chunk chunk, String documentTitle, String categoryName, double similarity) {
     }
 
     /** 结果行：切片 + 余弦相似度。 */
