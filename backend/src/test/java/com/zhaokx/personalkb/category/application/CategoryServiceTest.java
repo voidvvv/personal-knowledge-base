@@ -103,17 +103,32 @@ class CategoryServiceTest {
         verify(embeddingRepository, never()).upsert(any(), any(), anyString());
     }
 
-    /** 16.10: blank no longer normalizes to null (validation rejects it); stored as passed. */
+    /** 16.10 + M1 评审 B：名称与描述都裁剪首尾空白；入库与向量化都用裁剪后的文本。 */
     @Test
-    void create_trimsName_storesDescriptionAsPassed() {
+    void create_trimsNameAndDescription_storesAndEmbedsTrimmed() {
         when(repository.existsByName("名称")).thenReturn(false);
         when(gateway.embed(List.of("描述"))).thenReturn(stubBatch());
         when(repository.findById(any(UUID.class))).thenReturn(Optional.of(storedCategory("名称", "描述")));
         var captor = ArgumentCaptor.forClass(Category.class);
-        service.create("  名称  ", "描述");
+        service.create("  名称  ", "  描述  ");
         verify(repository).insert(captor.capture());
         assertThat(captor.getValue().name()).isEqualTo("名称");
         assertThat(captor.getValue().description()).isEqualTo("描述");
+        verify(gateway).embed(List.of("描述"));
+    }
+
+    /** M1 评审 B：长度上限按裁剪后长度计——裁剪后 200 字的描述通过校验，入库与向量化用裁剪后文本。 */
+    @Test
+    void create_paddedDescription_200AfterTrim_passesAndStoresTrimmed() {
+        var trimmed = "描".repeat(200);
+        when(repository.existsByName("名称")).thenReturn(false);
+        when(gateway.embed(List.of(trimmed))).thenReturn(stubBatch());
+        when(repository.findById(any(UUID.class))).thenReturn(Optional.of(storedCategory("名称", trimmed)));
+        var captor = ArgumentCaptor.forClass(Category.class);
+        service.create("名称", "  " + trimmed + "  ");
+        verify(repository).insert(captor.capture());
+        assertThat(captor.getValue().description()).isEqualTo(trimmed);
+        verify(gateway).embed(List.of(trimmed));
     }
 
     /** 16.10: after create, description embedding row is written via the gateway output. */

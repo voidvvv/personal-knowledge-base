@@ -25,7 +25,6 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -110,17 +109,24 @@ class ProcessingRaceIntegrationTest extends AbstractIntegrationTest {
 
     // ---- helpers ----
 
-    private String createCategory() throws Exception {
-        String body = "{\"name\":\"竞态-" + UUID.randomUUID().toString().substring(0, 8) + "\", \"description\":\"竞态测试描述\"}";
-        var result = mockMvc.perform(post("/api/v1/categories")
-                        .contentType("application/json").content(body)
-                        .with(request -> {
-                            request.setRemoteAddr("10.21.1.9");
-                            return request;
-                        }))
-                .andExpect(status().isCreated())
-                .andReturn();
-        return json(result).path("data").path("id").asString();
+    /**
+     * M1 评审（必须改 1）：夹具建库绕开应用层，jdbcClient 直插 kb_category。
+     * 走 API 会触发 16.10 的"事务提交后向量化描述"，而该调用会被本类的 @Primary 阻塞网关挡住：
+     * 测试线程在网关里空等 60 秒，还提前消耗掉 EMBED_ENTERED 闩锁，使主流程的同步点失效
+     * （resetStaleProcessing 与 worker 认领文档之间只剩毫秒级竞速）。直插后，阻塞网关只服务
+     * 文档向量化，EMBED_ENTERED 仅由 worker 线程触发，恢复本用例原本的同步协议。
+     */
+    private String createCategory() {
+        var id = UUID.randomUUID();
+        jdbcClient.sql("""
+                INSERT INTO kb_category (id, name, description)
+                VALUES (:id, :name, :description)
+                """)
+                .param("id", id)
+                .param("name", "竞态-" + id.toString().substring(0, 8))
+                .param("description", "竞态测试描述")
+                .update();
+        return id.toString();
     }
 
     private String upload(String categoryId) throws Exception {

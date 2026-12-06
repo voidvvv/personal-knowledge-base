@@ -10,7 +10,10 @@ import { cleanupByPrefix, cleanupCategory, createCategory } from './helpers'
  */
 const PREFIX = 'E2E-M1-描述引导'
 const CONTAINER = process.env.KB_E2E_DB_CONTAINER ?? 'kb-dev-v2'
-const PSQL = ['-U', 'kb_dev', '-d', 'knowledge_base_dev', '-t', '-A']
+// M1 评审（必须改 2）：库名同样环境变量化（默认 knowledge_base_dev），与容器名一样可覆盖；
+// 探针与"数据手术"共用同一组连接参数（容器名、库名、账号），保证手术目标与后端实际连接的库一致。
+const DB_NAME = process.env.KB_E2E_DB_NAME ?? 'knowledge_base_dev'
+const PSQL = ['-U', 'kb_dev', '-d', DB_NAME, '-t', '-A']
 
 /** 把自建库的描述清空（模拟存量无描述库）；容器不可用时抛错，用例跳过。 */
 function clearDescription(categoryId: string): void {
@@ -30,7 +33,7 @@ function dbProbe(): boolean {
   }
 }
 
-test.skip(!dbProbe(), 'dev-only: 依赖本地测试库容器 kb-dev-v2')
+test.skip(!dbProbe(), 'dev-only: 依赖本地测试库容器（KB_E2E_DB_CONTAINER/KB_E2E_DB_NAME 可覆盖，默认 kb-dev-v2/knowledge_base_dev）')
 
 test('missing-description badge shows, filling description removes it', async ({ page }) => {
   const apiContext = page.request

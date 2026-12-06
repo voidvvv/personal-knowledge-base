@@ -1,11 +1,9 @@
 package com.zhaokx.personalkb.category.infrastructure;
 
 import com.pgvector.PGvector;
-import com.zhaokx.personalkb.category.domain.CategoryEmbedding;
 import com.zhaokx.personalkb.category.domain.CategoryEmbeddingBackfillTarget;
 import com.zhaokx.personalkb.category.domain.CategoryEmbeddingRepository;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -62,20 +60,6 @@ public class JdbcCategoryEmbeddingRepository implements CategoryEmbeddingReposit
                 .list();
     }
 
-    @Override
-    public Optional<CategoryEmbedding> findByCategoryId(UUID categoryId) {
-        return jdbcClient.sql("""
-                SELECT embedding, embedding_model, updated_at
-                FROM kb_category_embedding WHERE category_id = :id
-                """)
-                .query((rs, rowNum) -> new CategoryEmbedding(
-                        categoryId,
-                        parseVector(rs.getString("embedding")),
-                        rs.getString("embedding_model"),
-                        rs.getTimestamp("updated_at").toInstant()))
-                .optional();
-    }
-
     /** double[] -> PGvector (pgvector stores float4). */
     private static PGvector toFloatVector(double[] values) {
         float[] floats = new float[values.length];
@@ -83,25 +67,5 @@ public class JdbcCategoryEmbeddingRepository implements CategoryEmbeddingReposit
             floats[i] = (float) values[i];
         }
         return new PGvector(floats);
-    }
-
-    /** pgvector text "[a,b,c]" -> double[]. */
-    private static double[] parseVector(String text) {
-        String inner = text.strip();
-        if (inner.startsWith("[")) {
-            inner = inner.substring(1);
-        }
-        if (inner.endsWith("]")) {
-            inner = inner.substring(0, inner.length() - 1);
-        }
-        if (inner.isEmpty()) {
-            return new double[0];
-        }
-        String[] parts = inner.split(",");
-        double[] values = new double[parts.length];
-        for (int i = 0; i < parts.length; i++) {
-            values[i] = Double.parseDouble(parts[i]);
-        }
-        return values;
     }
 }

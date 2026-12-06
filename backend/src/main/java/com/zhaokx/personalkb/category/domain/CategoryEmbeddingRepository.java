@@ -1,7 +1,6 @@
 package com.zhaokx.personalkb.category.domain;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -18,7 +17,4 @@ public interface CategoryEmbeddingRepository {
 
     /** 16.10 回填查询：描述非空且（无行 或 行的 updated_at 早于 kb_category.updated_at）。 */
     List<CategoryEmbeddingBackfillTarget> findBackfillTargets();
-
-    /** 读该库的向量行（回填条件自查与测试用）。 */
-    Optional<CategoryEmbedding> findByCategoryId(UUID categoryId);
 }

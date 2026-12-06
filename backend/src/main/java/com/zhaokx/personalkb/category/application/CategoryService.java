@@ -57,7 +57,7 @@ public class CategoryService {
     public Category create(String rawName, String rawDescription) {
         validateFields(rawName, rawDescription);
         var name = rawName.trim();
-        var description = rawDescription;
+        var description = rawDescription.trim();
         if (repository.existsByName(name)) {
             throw new ApiException(ErrorCode.CATEGORY_NAME_DUPLICATE, DUPLICATE_PREFIX + name + "”已存在");
         }
@@ -95,7 +95,7 @@ public class CategoryService {
             throw new ApiException(ErrorCode.CATEGORY_VERSION_CONFLICT, VERSION_CONFLICT_MESSAGE);
         }
         var name = rawName.trim();
-        var description = rawDescription;
+        var description = rawDescription.trim();
         if (!name.equals(current.name()) && repository.existsByName(name)) {
             throw new ApiException(ErrorCode.CATEGORY_NAME_DUPLICATE, DUPLICATE_PREFIX + name + "”已存在");
         }
@@ -146,7 +146,9 @@ public class CategoryService {
     }
 
     /**
-     * 16.10：描述必填——空白即校验失败（不再归一化为 null），上限 200 不变，错误进 details。
+     * 16.10：描述必填——空白即校验失败（不再归一化为 null），错误进 details。
+     * 首尾空白裁剪（M1 评审 B，与名称一致）：长度上限 200 按裁剪后长度计，入库与向量化
+     * 都用裁剪后的文本（create/update 里的 description 即裁剪后的值）。
      * 名称与描述两条规则独立检查，问题一次性全量上报。
      */
     private static void validateFields(String name, String description) {
@@ -159,7 +161,7 @@ public class CategoryService {
         }
         if (description == null || description.isBlank()) {
             problems.add(new FieldError("description", "描述不能为空"));
-        } else if (description.length() > DESCRIPTION_MAX_LENGTH) {
+        } else if (description.trim().length() > DESCRIPTION_MAX_LENGTH) {
             problems.add(new FieldError("description", "描述长度不能超过 200"));
         }
         if (!problems.isEmpty()) {
