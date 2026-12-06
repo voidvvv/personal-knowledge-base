@@ -19,6 +19,7 @@ const categorySample = {
   name: '技术文档',
   description: null,
   documentCount: 12,
+  descriptionPresent: true,
   readyDocumentCount: 10,
   chunkCount: 1532,
   version: 0,

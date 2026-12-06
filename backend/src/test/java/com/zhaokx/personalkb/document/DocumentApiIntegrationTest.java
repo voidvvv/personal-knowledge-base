@@ -69,7 +69,7 @@ class DocumentApiIntegrationTest extends AbstractIntegrationTest {
     }
 
     private String createCategory(String name) throws Exception {
-        String body = "{\"name\":\"" + name + "\"}";
+        String body = "{\"name\":\"" + name + "\", \"description\":\"文档测试描述\"}";
         JsonNode response = perform(post("/api/v1/categories")
                 .contentType("application/json").content(body), 201);
         return response.path("data").path("id").asString();

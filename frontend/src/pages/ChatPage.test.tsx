@@ -32,6 +32,7 @@ const fetchCategoriesMock = vi.fn(async () => ({
     name: "M4测试库",
     description: null,
     documentCount: 1,
+    descriptionPresent: true,
     readyDocumentCount: 1,
     chunkCount: 2,
     version: 0,

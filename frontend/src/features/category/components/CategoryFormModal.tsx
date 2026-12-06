@@ -1,4 +1,4 @@
-import { App, Form, Input, Modal } from 'antd'
+import { App, Form, Input, Modal, Typography } from 'antd'
 import { useEffect } from 'react'
 import { ApiError } from '@/shared/api/client'
 import { MESSAGES } from '@/i18n/zh-CN'
@@ -93,10 +93,16 @@ export function CategoryFormModal(props: {
         >
           <Input />
         </Form.Item>
+        <Typography.Text type='secondary' style={{ display: 'block', margin: '4px 0 0' }}>
+          {MESSAGES.kb.descriptionGuide}
+        </Typography.Text>
         <Form.Item
           name='description'
           label={MESSAGES.kb.fieldDescription}
-          rules={[{ max: 200, message: MESSAGES.kb.descriptionMax }]}
+          rules={[
+            { required: true, whitespace: true, message: MESSAGES.kb.descriptionRequired },
+            { max: 200, message: MESSAGES.kb.descriptionMax },
+          ]}
         >
           <Input.TextArea rows={3} />
         </Form.Item>

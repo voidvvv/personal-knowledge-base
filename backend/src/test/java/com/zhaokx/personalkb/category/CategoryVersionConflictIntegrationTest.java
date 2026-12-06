@@ -29,7 +29,7 @@ class CategoryVersionConflictIntegrationTest extends AbstractIntegrationTest {
     private int updateInThread(CountDownLatch start, UUID id, String name, int baseVersion) throws Exception {
         start.await(10, TimeUnit.SECONDS);
         try {
-            categoryService.update(id, name, null, baseVersion);
+            categoryService.update(id, name, "并发更新描述", baseVersion);
             return 1;
         } catch (ApiException ex) {
             if (ex.getErrorCode() == ErrorCode.CATEGORY_VERSION_CONFLICT) {
@@ -41,7 +41,7 @@ class CategoryVersionConflictIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void concurrentUpdates_sameBaseVersion_oneWinsOtherConflicts() throws Exception {
-        Category created = categoryService.create("并发更新-" + UUID.randomUUID().toString().substring(0, 8), null);
+        Category created = categoryService.create("并发更新-" + UUID.randomUUID().toString().substring(0, 8), "并发测试描述");
         UUID id = created.id();
         int baseVersion = created.version();
 

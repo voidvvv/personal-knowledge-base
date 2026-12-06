@@ -20,6 +20,7 @@ const sample: Category = {
   name: '技术文档',
   description: '技术资料',
   documentCount: 3,
+  descriptionPresent: true,
   readyDocumentCount: 2,
   chunkCount: 100,
   version: 1,
@@ -106,4 +107,16 @@ describe('KbPage', () => {
       expect(fetchCategories).toHaveBeenLastCalledWith(expect.objectContaining({ keyword: '技术' }))
     }, { timeout: 3000 })
   })
-})
+
+  it('missingDescription_rowShowsBadge_editOpensGuidedModal', async () => {
+    vi.mocked(fetchCategories).mockResolvedValue({
+      items: [{ ...sample, description: null, descriptionPresent: false }],
+      total: 1,
+      page: 1,
+      limit: 20,
+    })
+    renderPage()
+    expect(await screen.findByText('缺少描述')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /编\s*辑/ }))
+    expect(await screen.findByText('描述用于 AI 自动匹配知识库，请用一句话说明这个知识库的内容范围')).toBeInTheDocument()
+  })})

@@ -31,6 +31,7 @@ const kb: Category = {
   name: '技术文档',
   description: null,
   documentCount: 5,
+  descriptionPresent: true,
   readyDocumentCount: 4,
   chunkCount: 42,
   version: 1,

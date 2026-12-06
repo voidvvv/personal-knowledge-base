@@ -1,4 +1,4 @@
-import { Button, Table } from 'antd'
+import { Button, Table, Tag } from 'antd'
 import type { TableColumnsType } from 'antd'
 import dayjs from 'dayjs'
 import { MESSAGES } from '@/i18n/zh-CN'
@@ -20,7 +20,20 @@ const TIME_FORMAT = 'YYYY-MM-DD HH:mm'
 export function CategoryTable(props: CategoryTableProps) {
   const columns: TableColumnsType<Category> = [
     { title: MESSAGES.kb.columns.name, dataIndex: 'name' },
-    { title: MESSAGES.kb.columns.description, dataIndex: 'description' },
+    {
+      title: MESSAGES.kb.columns.description,
+      dataIndex: 'description',
+      render: (_, category) => (
+        <>
+          {category.description ?? ''}
+          {!category.descriptionPresent && (
+            <Tag color='warning' style={{ marginLeft: 8 }}>
+              {MESSAGES.kb.missingDescriptionBadge}
+            </Tag>
+          )}
+        </>
+      ),
+    },
     { title: MESSAGES.kb.columns.documentCount, dataIndex: 'documentCount', width: 90 },
     {
       title: MESSAGES.kb.columns.createdAt,

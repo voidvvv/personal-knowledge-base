@@ -40,6 +40,7 @@ export const categorySchema = z.object({
   id: z.uuid(),
   name: z.string(),
   description: z.string().nullable(),
+  descriptionPresent: z.boolean(),
   documentCount: z.number(),
   readyDocumentCount: z.number(),
   chunkCount: z.number(),

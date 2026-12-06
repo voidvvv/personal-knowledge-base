@@ -8,6 +8,7 @@ const sample = {
   name: '技术文档',
   description: null,
   documentCount: 0,
+  descriptionPresent: false,
   readyDocumentCount: 0,
   chunkCount: 0,
   version: 0,

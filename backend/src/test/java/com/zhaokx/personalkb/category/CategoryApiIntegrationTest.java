@@ -112,19 +112,41 @@ class CategoryApiIntegrationTest extends AbstractIntegrationTest {
         assertThat(data.get("updatedAt").asText()).matches("\\d{4}-\\d{2}-\\d{2}T.*");
     }
 
+    /** 16.10：名称去首尾空白；描述按传入原样存储（不再归一化为 null）。 */
     @Test
-    void create_success_trimsNameAndNullDescription() throws Exception {
+    void create_success_trimsName_storesDescriptionAsPassed() throws Exception {
         var name = uniqueName("cat-");
-        var body = createCategory("  " + name + "  ", null);
+        var body = createCategory("  " + name + "  ", "空白名验证");
         assertThat(body.get("data").get("name").asText()).isEqualTo(name);
-        assertThat(body.get("data").get("description").isNull()).isTrue();
+        assertThat(body.get("data").get("description").asText()).isEqualTo("空白名验证");
+        assertThat(body.get("data").get("descriptionPresent").asBoolean()).isTrue();
+    }
+
+    /** 16.10：创建时描述空白（null 或纯空白）校验失败，错误进 details（field=description）。 */
+    @Test
+    void create_blankDescription_returns400WithDescriptionField() throws Exception {
+        var body = perform(jsonBody(post(BASE), createBody(uniqueName("bd-"), "   ")), 400);
+        assertThat(body.get("code").asText()).isEqualTo("VALIDATION_FAILED");
+        assertThat(fieldMessages(body, "description")).isNotEmpty();
+        var nullBody = perform(jsonBody(post(BASE), createBody(uniqueName("bd2-"), null)), 400);
+        assertThat(fieldMessages(nullBody, "description")).isNotEmpty();
+    }
+
+    /** 16.10：更新时描述同样必填。 */
+    @Test
+    void update_blankDescription_returns400WithDescriptionField() throws Exception {
+        var created = createCategory(uniqueName("ubd-"), "原描述");
+        var id = created.get("data").get("id").asText();
+        var body = perform(jsonBody(put(BASE + "/" + id), createBody(created.get("data").get("name").asText(), "  ", 0)), 400);
+        assertThat(body.get("code").asText()).isEqualTo("VALIDATION_FAILED");
+        assertThat(fieldMessages(body, "description")).isNotEmpty();
     }
 
     @Test
     void create_duplicateName_returns409CategoryNameDuplicate() throws Exception {
         var name = uniqueName("dup-");
-        createCategory(name, null);
-        var body = perform(jsonBody(post(BASE), createBody(name, null)), 409);
+        createCategory(name, "重名铺垫");
+        var body = perform(jsonBody(post(BASE), createBody(name, "重名验证")), 409);
         assertThat(body.get("code").asText()).isEqualTo("CATEGORY_NAME_DUPLICATE");
         assertThat(body.get("success").asBoolean()).isFalse();
     }
@@ -138,7 +160,7 @@ class CategoryApiIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void create_nameTooLong_returns400WithDetails() throws Exception {
-        var body = perform(jsonBody(post(BASE), createBody("名".repeat(51), null)), 400);
+        var body = perform(jsonBody(post(BASE), createBody("名".repeat(51), "长名验证")), 400);
         assertThat(body.get("code").asText()).isEqualTo("VALIDATION_FAILED");
         assertThat(body.get("details").size()).isGreaterThanOrEqualTo(1);
     }
@@ -163,8 +185,8 @@ class CategoryApiIntegrationTest extends AbstractIntegrationTest {
     void list_returnsPageShapeAndItems() throws Exception {
         var name1 = uniqueName("lst-");
         var name2 = uniqueName("lst-");
-        createCategory(name1, null);
-        createCategory(name2, null);
+        createCategory(name1, "列表验证一");
+        createCategory(name2, "列表验证二");
         var body = perform(get(BASE).param("page", "1").param("limit", "10"), 200);
         var data = body.get("data");
         assertThat(data.get("page").asInt()).isEqualTo(1);
@@ -176,7 +198,7 @@ class CategoryApiIntegrationTest extends AbstractIntegrationTest {
     @Test
     void list_keyword_escapesLikeWildcards() throws Exception {
         var wildcardName = "a%b_c" + uniqueName("");
-        createCategory(wildcardName, null);
+        createCategory(wildcardName, "通配符转义验证");
         var body = perform(get(BASE).param("keyword", "a%"), 200);
         var data = body.get("data");
         assertThat(data.get("total").asLong()).isEqualTo(1);
@@ -229,29 +251,29 @@ class CategoryApiIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void update_withoutVersion_lastWriteWins() throws Exception {
-        var created = createCategory(uniqueName("upd-"), null);
+        var created = createCategory(uniqueName("upd-"), "无版本更新验证");
         var id = created.get("data").get("id").asText();
-        var body = perform(jsonBody(put(BASE + "/" + id), createBody(uniqueName("upd3-"), null)), 200);
+        var body = perform(jsonBody(put(BASE + "/" + id), createBody(uniqueName("upd3-"), "无版本更新新描述")), 200);
         assertThat(body.get("data").get("version").asInt()).isEqualTo(1);
     }
 
     @Test
     void update_versionConflict_returns409() throws Exception {
-        var created = createCategory(uniqueName("vc-"), null);
+        var created = createCategory(uniqueName("vc-"), "版本冲突验证");
         var id = created.get("data").get("id").asText();
-        var body = perform(jsonBody(put(BASE + "/" + id), createBody("改名", null, 5)), 409);
+        var body = perform(jsonBody(put(BASE + "/" + id), createBody("改名", "版本冲突验证描述", 5)), 409);
         assertThat(body.get("code").asText()).isEqualTo("CATEGORY_VERSION_CONFLICT");
         assertThat(body.get("message").asText()).contains("请刷新后重试");
     }
 
     @Test
     void update_duplicateName_returns409() throws Exception {
-        var first = createCategory(uniqueName("first-"), null);
-        var second = createCategory(uniqueName("second-"), null);
+        var first = createCategory(uniqueName("first-"), "改名冲突一");
+        var second = createCategory(uniqueName("second-"), "改名冲突二");
         var firstId = first.get("data").get("id").asText();
         var firstName = first.get("data").get("name").asText();
         var secondId = second.get("data").get("id").asText();
-        var body = perform(jsonBody(put(BASE + "/" + secondId), createBody(firstName, null)), 409);
+        var body = perform(jsonBody(put(BASE + "/" + secondId), createBody(firstName, "改成已占用名")), 409);
         assertThat(body.get("code").asText()).isEqualTo("CATEGORY_NAME_DUPLICATE");
     }
 
@@ -267,21 +289,21 @@ class CategoryApiIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void update_notFound_returns404() throws Exception {
-        var body = perform(jsonBody(put(BASE + "/" + UUID.randomUUID()), createBody("新名", null)), 404);
+        var body = perform(jsonBody(put(BASE + "/" + UUID.randomUUID()), createBody("新名", "更新不存在的库")), 404);
         assertThat(body.get("code").asText()).isEqualTo("NOT_FOUND");
     }
 
     @Test
     void update_blankName_returns400WithDetails() throws Exception {
-        var created = createCategory(uniqueName("uv-"), null);
+        var created = createCategory(uniqueName("uv-"), "空名更新验证");
         var id = created.get("data").get("id").asText();
-        var body = perform(jsonBody(put(BASE + "/" + id), createBody("  ", null)), 400);
+        var body = perform(jsonBody(put(BASE + "/" + id), createBody("  ", "空名更新验证")), 400);
         assertThat(body.get("code").asText()).isEqualTo("VALIDATION_FAILED");
     }
 
     @Test
     void delete_empty_directSuccess() throws Exception {
-        var created = createCategory(uniqueName("del-"), null);
+        var created = createCategory(uniqueName("del-"), "删除验证");
         var id = created.get("data").get("id").asText();
         perform(delete(BASE + "/" + id), 200);
         perform(get(BASE + "/" + id), 404);
@@ -295,7 +317,7 @@ class CategoryApiIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void delete_nonEmptyWithoutForce_returns409WithCounts() throws Exception {
-        var created = createCategory(uniqueName("ne-"), null);
+        var created = createCategory(uniqueName("ne-"), "非空库验证");
         var id = UUID.fromString(created.get("data").get("id").asText());
         insertDocument(id, UUID.randomUUID(), "文档一");
         insertDocument(id, UUID.randomUUID(), "文档二");
@@ -309,7 +331,7 @@ class CategoryApiIntegrationTest extends AbstractIntegrationTest {
     /** v2（FR-A4/16.11）：force 删除后绑定行级联删除，会话本体保留。 */
     @Test
     void delete_nonEmptyWithForce_cascadesAllContent() throws Exception {
-        var created = createCategory(uniqueName("fc-"), null);
+        var created = createCategory(uniqueName("fc-"), "强删级联验证");
         var id = UUID.fromString(created.get("data").get("id").asText());
         UUID sessionId = UUID.randomUUID();
         insertDocument(id, UUID.randomUUID(), "文档甲");

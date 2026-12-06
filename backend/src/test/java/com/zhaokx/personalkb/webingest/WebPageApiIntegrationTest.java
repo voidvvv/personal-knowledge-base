@@ -61,11 +61,12 @@ class WebPageApiIntegrationTest extends AbstractIntegrationTest {
     }
 
     private String createCategory() throws Exception {
+        var suffix = UUID.randomUUID().toString().substring(0, 8);
         var result = mockMvc.perform(
                         org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/categories")
                                 .with(nextIp())
                                 .contentType("application/json")
-                                .content("{\"name\":\"M3契约-" + UUID.randomUUID().toString().substring(0, 8) + "\"}"))
+                                .content("{\"name\":\"M3契约-" + suffix + "\", \"description\":\"M3 契约测试描述\"}"))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().is(201))
                 .andReturn();
         return JSON.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8))

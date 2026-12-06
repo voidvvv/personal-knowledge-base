@@ -20,6 +20,7 @@ const category: Category = {
   name: '旧名',
   description: '旧描述',
   documentCount: 0,
+  descriptionPresent: true,
   readyDocumentCount: 0,
   chunkCount: 0,
   version: 4,
@@ -36,9 +37,10 @@ describe('CategoryFormModal', () => {
     vi.mocked(createCategory).mockResolvedValue(category)
     openModal(null)
     await userEvent.type(screen.getByLabelText('名称'), '新知识库')
+    await userEvent.type(screen.getByLabelText('描述'), '新建描述')
     await userEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
     await waitFor(() => {
-      expect(createCategory).toHaveBeenCalledWith({ name: '新知识库', description: null })
+      expect(createCategory).toHaveBeenCalledWith({ name: '新知识库', description: '新建描述' })
     })
   })
 
@@ -65,7 +67,21 @@ describe('CategoryFormModal', () => {
     )
     openModal(null)
     await userEvent.type(screen.getByLabelText('名称'), '重名库')
+    await userEvent.type(screen.getByLabelText('描述'), '重名库的描述')
     await userEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
     expect(await screen.findByText('知识库名称"重名库"已存在')).toBeInTheDocument()
   })
-})
+
+  it('createSubmit_blankDescription_blockedWithInlineError', async () => {
+    vi.mocked(createCategory).mockResolvedValue(category)
+    openModal(null)
+    await userEvent.type(screen.getByLabelText('名称'), '缺描述库')
+    await userEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
+    expect(await screen.findByText('请输入描述')).toBeInTheDocument()
+    expect(createCategory).not.toHaveBeenCalled()
+  })
+
+  it('modal_showsDescriptionGuidanceAboveTextarea', () => {
+    openModal(null)
+    expect(screen.getByText('描述用于 AI 自动匹配知识库，请用一句话说明这个知识库的内容范围')).toBeInTheDocument()
+  })})

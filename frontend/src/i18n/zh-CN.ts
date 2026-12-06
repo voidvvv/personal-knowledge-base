@@ -97,6 +97,9 @@ export const MESSAGES = {
     deleteFailed: '删除失败',
     selectorPlaceholder: '选择知识库',
     selectorEmpty: '暂无知识库，请先到知识库页创建',
+    descriptionRequired: '请输入描述',
+    descriptionGuide: '描述用于 AI 自动匹配知识库，请用一句话说明这个知识库的内容范围',
+    missingDescriptionBadge: '缺少描述',
   },
   webingest: {
     modalTitle: '网页采集',

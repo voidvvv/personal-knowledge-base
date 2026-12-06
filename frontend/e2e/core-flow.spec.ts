@@ -47,6 +47,8 @@ async function createKbViaUi(page: Page, name: string) {
   await page.getByRole('button', { name: '新建知识库' }).click()
   const modal = page.locator('.ant-modal:visible')
   await modal.getByLabel('名称').fill(name)
+  // v2 FR-A1：描述必填，界面建库同步补填（夹具最小适配）
+  await modal.getByLabel('描述').fill('M5 核心链路测试描述')
   await modal.getByRole('button', { name: '保 存' }).click()
   await expect(modal).toBeHidden({ timeout: 15000 })
 }

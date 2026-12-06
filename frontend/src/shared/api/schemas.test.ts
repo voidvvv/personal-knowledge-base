@@ -7,6 +7,7 @@ const categorySample = {
   name: '技术文档',
   description: '项目相关的技术资料',
   documentCount: 12,
+  descriptionPresent: true,
   readyDocumentCount: 10,
   chunkCount: 1532,
   version: 2,
@@ -77,5 +78,13 @@ describe('category schemas', () => {
       limit: 20,
     })
     expect(result.success).toBe(false)
+  })
+})
+
+describe('category schemas v2', () => {
+  it('category_requiresDescriptionPresent', () => {
+    const missing = { ...categorySample } as Record<string, unknown>
+    delete missing.descriptionPresent
+    expect(categorySchema.safeParse(missing).success).toBe(false)
   })
 })

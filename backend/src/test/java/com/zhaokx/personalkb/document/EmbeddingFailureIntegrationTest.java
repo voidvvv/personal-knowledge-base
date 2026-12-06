@@ -111,7 +111,7 @@ class EmbeddingFailureIntegrationTest extends AbstractIntegrationTest {
     }
 
     private String createCategory() throws Exception {
-        String body = "{\"name\":\"瞬时失败知识库-" + UUID.randomUUID().toString().substring(0, 8) + "\"}";
+        String body = "{\"name\":\"瞬时失败知识库-" + UUID.randomUUID().toString().substring(0, 8) + "\", \"description\":\"瞬时失败测试描述\"}";
         var result = mockMvc.perform(post("/api/v1/categories")
                         .contentType("application/json").content(body)
                         .with(request -> {

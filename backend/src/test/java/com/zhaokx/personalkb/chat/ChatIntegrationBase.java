@@ -50,7 +50,7 @@ public abstract class ChatIntegrationBase extends AbstractIntegrationTest {
         try {
             MvcResult result = mockMvc.perform(post("/api/v1/categories").with(nextIp())
                             .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
-                            .content("{\"name\":\"" + name + "\"}"))
+                            .content("{\"name\":\"" + name + "\", \"description\":\"对话测试描述\"}"))
                     .andExpect(status().isCreated())
                     .andReturn();
             return readJson(result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8), "$.data.id");
