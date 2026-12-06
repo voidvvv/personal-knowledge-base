@@ -2,7 +2,7 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | v0.6（2026-12-06，按 v2 对齐评审修订 13.3 / 13.4 / 13.6 / 附录 F；基线 v0.5 对齐《02-技术方案》v2.0.0 第 16 章） |
+| 版本 | v0.7（2026-12-06，按 v0 技术验证结果修订第 13 章：13.5 线上验收改由老板亲自执行并写明批准环节与 claude mcp get 令牌提醒；上一版 v0.6 为同日对齐评审修订。基线 v0.5 对齐《02-技术方案》v2.0.0 第 16 章，v0.7 对齐其 v2.0.3） |
 | 文档负责人 | 个人知识库项目运维 |
 | 状态 | 待评审；部署优先级低，不阻塞开发 |
 | 关联仓库 | personal-knowledge-base |
@@ -234,10 +234,11 @@ dev 数据库由仓库内部署配置启动：`deploy/docker-compose.yml` 加仓
 
 ## 13. MCP 服务（Cloudflare Workers）：部署与卸载
 
-> 本章是 v2 追加（2026-12-06）。设计依据：《02-技术方案》v2.0.0 第 16 章（16.2 工程形态、
+> 本章是 v2 追加（2026-12-06）。设计依据：《02-技术方案》v2.0.3 第 16 章（16.2 工程形态、
 > 16.3 协议、16.5 访问令牌、16.6 连 Neon、16.8 运行日志）。外部事实出处与查阅日期见
 > docs/02 的 16.17。文中 `<域名>` 表示老板已托管在 Cloudflare 的自有域名。
-> 先过一遍 02 的 16.14 技术验证（V-1 至 V-3）再执行本章。
+> 02 的 16.14 技术验证（V-1 至 V-3）已于 2026-12-06 完成（结论与遗留见 02·16.14 v0 验证结果块；
+> V-1 数据回环待 Neon 有向量数据后补验），执行本章前先看该结果块。
 
 ### 13.1 组成与前提
 
@@ -249,7 +250,7 @@ dev 数据库由仓库内部署配置启动：`deploy/docker-compose.yml` 加仓
 | 连接方式 | Neon serverless driver（HTTP 模式），**不建 Hyperdrive**（02 的 16.6） |
 | 域名 | 绑定自定义域名 `mcp.<域名>`（Workers Custom Domain） |
 | 本地工具 | Node 24 LTS + pnpm；wrangler 经 npx 临时执行，不做全局安装 |
-| 前置条件 | 02 第 16.10/16.11 的 V4/V5 迁移已交付（描述向量表）、V6 迁移已交付（MCP 两张表）、V0 技术验证（V-1~V-3）已通过 |
+| 前置条件 | 02 第 16.10/16.11 的 V4/V5 迁移已交付（描述向量表）、V6 迁移已交付（MCP 两张表）、V0 技术验证（V-1~V-3）已完成（2026-12-06，v0 报告：V-1 数据回环待数据就绪补验；Claude Code 接入验收由老板亲自执行，见 13.5） |
 
 ### 13.2 准备工作（一次性）
 
@@ -304,18 +305,31 @@ SELECT label, created_at, revoked_at FROM kb_mcp_token;
 
 注：第 5 步的配置项说明见 02 的 16.4 参数表与 16.3（限流变量）；wrangler.jsonc 的 routes 自定义域名写法见 Cloudflare 官方 Custom Domains 文档（02 的 [CF4]）。
 
-### 13.5 线上验收（Claude Code 命令行）
+### 13.5 线上验收（老板亲自执行）
 
-按老板确认的验收方式：
+> **v0 验证后的调整（2026-12-06）**：本节原写“命令行自动添加 + 自动化验收”。v0 技术验证实测，
+> 非交互（自动化）跑 Claude Code 接入被三件事挡住：① 项目级作用域（-s project）添加的服务器
+> 要交互式批准一次（`claude mcp list` 显示 "⏸ Pending approval"）；② 老板本机 oh-my-claudecode
+> 插件的 PreToolUse hook 在非交互模式下崩溃，拦掉所有工具调用；③ 用 `--bare` 跳过插件后
+> MCP 工具不注册。因此接入验收由老板亲自在自己的终端里做；自动化只用会话级加载
+> （`claude --mcp-config <.mcp.json> --strict-mcp-config`，不依赖项目级审批；02·16.5）。
+> 本节命令都由老板本人执行。
 
-1. `claude mcp add --transport http kb https://mcp.<域名>/mcp --header "Authorization: Bearer <访问令牌>"`
+1. 添加：`claude mcp add --transport http kb https://mcp.<域名>/mcp --header "Authorization: Bearer <访问令牌>"`。
+   不带 `-s` 时默认 local 作用域（写老板个人配置），无批准环节；若改用 `-s project`（写共享的
+   .mcp.json），首次使用前需交互式运行 `claude` 按提示批准一次（`claude mcp list` 显示
+   "⏸ Pending approval (run `claude` to approve)"，批准状态写 ~/.claude.json；02·16.5）。
 2. `claude mcp list` 显示 kb 已连接。
-3. 让 Claude 分别调用三个工具各一次：
+3. 让 Claude 分别调用三个工具各一次（老板亲自发起，逐项记录返回）：
    - list_knowledge_bases：返回库清单（id、名称、描述、文档数）；
    - search_knowledge_base：给一个明确属于某库的问题，返回片段；给一个与所有库都不相关的问题，返回"未匹配到知识库"提示；
    - search_knowledge_base_in：传一个有效 id 检索成功；传一个不存在的 id，返回可读的"知识库不存在"报错。
 4. 令牌校验：用错误令牌（或已作废令牌）添加，应连接失败（401）。
 5. 管理页：本地起前端（5173），MCP 管理页输入 `https://mcp.<域名>/mcp`（或输入 `mcp.<域名>` 由地址解析补全）+ 访问令牌，能连接、看工具清单、试调、看日志。
+
+> **令牌安全提醒（v0 实测）**：`claude mcp get kb` 会明文打印 Authorization 头里的完整令牌。
+> 不要在别人看得到的地方（共享屏幕、演示、录屏）运行；排障输出贴到报告或聊天前，
+> 把令牌替换成"已隐去"。依据与细节见 02·16.5 的令牌明文提醒。
 
 ### 13.6 线上卸载（可拆干净）
 
@@ -338,7 +352,8 @@ SELECT label, created_at, revoked_at FROM kb_mcp_token;
 1. `cd mcp && pnpm install`，写好 `.dev.vars`（同 13.4 第 2 步）。
 2. `npx wrangler dev`（终端显示 Ready on http://localhost:8788）。
 3. Claude Code 添加：`claude mcp add --transport http kb-local http://localhost:8788/mcp --header "Authorization: Bearer <访问令牌>"`。
-4. 列出工具并试调一次 list_knowledge_bases 即视为本地闭环可用。
+4. 列出工具并试调一次 list_knowledge_bases 即视为本地闭环可用（接入验证由老板亲自在
+   交互终端执行，同 13.5 的调整口径；自动化只用会话级加载做协议级检查，02·16.5）。
 
 **卸载**：
 
