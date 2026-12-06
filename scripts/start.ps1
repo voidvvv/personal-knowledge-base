@@ -78,7 +78,10 @@ if (-not $MockProfile) {
 }
 
 # 4) 后端：新窗口运行，等待健康检查
-$backendArgs = @('-NoExit', '-Command',
+# 注意：数组字面量里跨行的字符串拼接会被拆成多个独立元素（行尾的 + 不延续拼接），
+# 必须先把整条启动命令拼成一个完整字符串（加括号，不依赖运算符优先级），再放进数组；
+# 顺序必须是先赋环境变量、最后启动后端。
+$backendCmd = (
   "Set-Location '$repoRoot\backend';" +
   " `$env:DEEPSEEK_API_KEY=[Environment]::GetEnvironmentVariable('DEEPSEEK_API_KEY','Process');" +
   " `$env:ZAI_API_KEY=[Environment]::GetEnvironmentVariable('ZAI_API_KEY','Process');" +
@@ -86,21 +89,25 @@ $backendArgs = @('-NoExit', '-Command',
   " `$env:DB_USER=[Environment]::GetEnvironmentVariable('DB_USER','Process');" +
   " `$env:DB_PASSWORD=[Environment]::GetEnvironmentVariable('DB_PASSWORD','Process');" +
   " `$env:DB_HOST=[Environment]::GetEnvironmentVariable('DB_HOST','Process');" +
-  " `$env:DB_PORT=[Environment]::GetEnvironmentVariable('DB_PORT','Process');")
+  " `$env:DB_PORT=[Environment]::GetEnvironmentVariable('DB_PORT','Process');"
+)
 if ($MockProfile) {
-  $backendArgs[2] += " mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=mock"
+  $backendCmd += " .\mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=mock"
 } else {
-  $backendArgs[2] += " mvnw.cmd spring-boot:run"
+  $backendCmd += " .\mvnw.cmd spring-boot:run"
 }
+$backendArgs = @('-NoExit', '-Command', $backendCmd)
 Start-Process powershell -ArgumentList $backendArgs
 Write-Host "后端窗口已打开，等待健康检查…"
 Wait-HttpOk 'http://localhost:8080/actuator/health' 300 '后端'
 
-# 5) 前端：新窗口运行 vite dev
-$frontendArgs = @('-NoExit', '-Command',
+# 5) 前端：新窗口运行 vite dev（同后端：先拼成完整字符串再放进数组，不依赖运算符优先级）
+$frontendCmd = (
   "Set-Location '$repoRoot\frontend';" +
   " if (-not (Test-Path node_modules)) { corepack pnpm install };" +
-  " corepack pnpm dev")
+  " corepack pnpm dev"
+)
+$frontendArgs = @('-NoExit', '-Command', $frontendCmd)
 Start-Process powershell -ArgumentList $frontendArgs
 Write-Host "前端窗口已打开，等待 dev server…"
 Wait-HttpOk 'http://localhost:5173' 120 '前端'

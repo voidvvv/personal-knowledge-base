@@ -67,7 +67,7 @@ docker compose --env-file .env -f deploy/docker-compose.yml up -d
 #      $env:ZAI_API_KEY      = [Environment]::GetEnvironmentVariable('ZAI_API_KEY','Machine')
 #    数据库三个变量（DB_NAME / DB_USER / DB_PASSWORD）也要在当前进程环境里，
 #    值与 .env 保持一致。
-./mvnw spring-boot:run                 # Windows: mvnw.cmd spring-boot:run
+./mvnw spring-boot:run                 # Windows PowerShell: .\mvnw.cmd spring-boot:run；CMD: mvnw.cmd spring-boot:run
 
 #    没有密钥时用 mock profile：
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=mock

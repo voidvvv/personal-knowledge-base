@@ -1,5 +1,5 @@
 # mock profile：无需任何密钥，模型由 llm.mock 的两个确定性假实现提供（10.5）。
-# 本地启动：mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=mock
+# 本地启动：PowerShell 用 .\mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=mock（CMD 免 .\）
 # 部署脚本不允许激活这个 profile。
 logging:
   level:
