@@ -7,6 +7,7 @@ const OverviewPage = lazy(() => import('./pages/OverviewPage'))
 const KbPage = lazy(() => import('./pages/KbPage'))
 const DocumentsPage = lazy(() => import('./pages/DocumentsPage'))
 const ChatPage = lazy(() => import('./pages/ChatPage'))
+const McpPage = lazy(() => import('./pages/McpPage'))
 const StylesPage = lazy(() => import('./pages/dev/StylesPage'))
 
 function LazyPage({ children }: { children: React.ReactNode }) {
@@ -14,7 +15,7 @@ function LazyPage({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * 路由骨架（9.2 v1.1）：四个一级页面 + 404；样式对照页仅开发环境注册。
+ * 路由骨架（9.2 v1.1 + 16.12）：五个一级页面 + 404；样式对照页仅开发环境注册。
  */
 export const router = createBrowserRouter([
   {
@@ -25,6 +26,7 @@ export const router = createBrowserRouter([
       { path: 'kb', element: <LazyPage><KbPage /></LazyPage> },
       { path: 'documents', element: <LazyPage><DocumentsPage /></LazyPage> },
       { path: 'chat', element: <LazyPage><ChatPage /></LazyPage> },
+      { path: 'mcp', element: <LazyPage><McpPage /></LazyPage> },
       ...(import.meta.env.DEV ? [{ path: 'dev/styles', element: <LazyPage><StylesPage /></LazyPage> }] : []),
       { path: '*', element: <NotFoundPage /> },
     ],

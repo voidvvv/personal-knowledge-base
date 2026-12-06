@@ -23,6 +23,7 @@ export function AppLayout() {
     { key: '/kb', label: MESSAGES.nav.kb },
     { key: '/documents', label: MESSAGES.nav.documents },
     { key: '/chat', label: MESSAGES.nav.chat },
+    { key: '/mcp', label: MESSAGES.nav.mcp },
   ]
 
   const selectedKey = items.find((item) => pathname.startsWith(item.key) && item.key !== '/')
