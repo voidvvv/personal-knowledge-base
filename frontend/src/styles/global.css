@@ -16,10 +16,11 @@ body {
 .kb-theme-switch.ant-segmented {
   border-radius: var(--kb-radius-pill);
   background: var(--kb-color-surface);
+  border: 1px solid var(--kb-color-border);
   box-shadow: var(--kb-shadow-card);
 }
 
-.kb-theme-switch .ant-segmented-thumb {
+.kb-theme-switch .ant-segmented-item-selected {
   border-radius: var(--kb-radius-pill);
   background: linear-gradient(135deg, var(--kb-color-primary) 0%, var(--kb-color-primary-2) 100%);
   box-shadow: var(--kb-shadow-glow);
