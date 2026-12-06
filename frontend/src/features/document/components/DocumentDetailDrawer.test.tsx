@@ -89,7 +89,9 @@ describe('DocumentDetailDrawer', () => {
     await waitFor(() => {
       expect(writeText).toHaveBeenCalledWith('[0.1,0.2,0.3,0.4]')
     })
-    expect(screen.getByText(MESSAGES.documents.vectorCopied)).toBeInTheDocument()
+    // message.success 在 writeText 的 promise resolve 之后才渲染，同步断言会偶发抢跑：
+    // 用 findByText 等待提示出现，不依赖微任务时序
+    expect(await screen.findByText(MESSAGES.documents.vectorCopied)).toBeInTheDocument()
   })
 
   it('loadErrorShowsMessage', async () => {
