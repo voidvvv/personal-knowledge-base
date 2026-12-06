@@ -46,7 +46,7 @@ else
     exit 1
   fi
 fi
-docker exec "$CONTAINER" psql -U kb_dev -d "$DB" -v ON_ERROR_STOP=1 <<SQL
+docker exec -i "$CONTAINER" psql -U kb_dev -d "$DB" -v ON_ERROR_STOP=1 <<SQL
 GRANT CONNECT ON DATABASE $DB TO $ROLE;
 GRANT USAGE ON SCHEMA public TO $ROLE;
 GRANT SELECT ON kb_category, kb_document, kb_chunk, kb_category_embedding, kb_mcp_token TO $ROLE;
