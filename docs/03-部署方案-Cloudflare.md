@@ -2,7 +2,7 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | v0.5（2026-12-06，对齐《02-技术方案》v2.0.0 第 16 章；v0.4 见文末维护记录） |
+| 版本 | v0.6（2026-12-06，按 v2 对齐评审修订 13.3 / 13.4 / 13.6 / 附录 F；基线 v0.5 对齐《02-技术方案》v2.0.0 第 16 章） |
 | 文档负责人 | 个人知识库项目运维 |
 | 状态 | 待评审；部署优先级低，不阻塞开发 |
 | 关联仓库 | personal-knowledge-base |
@@ -268,13 +268,19 @@ dev 数据库由仓库内部署配置启动：`deploy/docker-compose.yml` 加仓
 -- 令牌生成（Git Bash）：
 --   TOKEN="kbmcp_$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')"
 --   HASH=$(printf '%s' "$TOKEN" | sha256sum | cut -d' ' -f1)
--- 令牌生成（PowerShell）：
---   $t = 'kbmcp_' + [Convert]::ToBase64String((1..32 | ForEach-Object { Get-Random -Maximum 256 }) -as [byte[]])
+-- 令牌生成（PowerShell；必须用 .NET 加密安全随机源——Get-Random 是伪随机、非加密安全，
+--   Microsoft 官方文档明示 "generates pseudorandom numbers, which isn't cryptographically secure"：
+--   https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/get-random ，2026-12-06 查阅；
+--   下述命令已在 Windows PowerShell 5.1 实测可用，产出 43 字符 Base64URL（无填充），与 02·16.5 声明的令牌格式一致）：
+--   $b=[byte[]]::new(32);[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+--   $t='kbmcp_'+[Convert]::ToBase64String($b).TrimEnd('=').Replace('+','-').Replace('/','_')
 --   $h = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($t))).Replace('-','').ToLower()
 INSERT INTO kb_mcp_token (id, token_hash, label)
 VALUES (gen_random_uuid(), '<上面算出的 64 位十六进制哈希>', '<使用者标签，如 owner>');
 -- 签发后把 TOKEN 明文交付本人（一次性），不留存
 ```
+
+签发时告知使用者：任何有效令牌都能拉取全部调用方的运行日志（含问题摘要 200 字；互见口径见 02·16.8）。
 
 ```sql
 -- 作废其中一个人（立即生效，不影响其他人）
@@ -291,12 +297,12 @@ SELECT label, created_at, revoked_at FROM kb_mcp_token;
 | 2 | 写 `mcp/.dev.vars`（本地测试用，gitignore） | NEON_CONNECTION_STRING、ZAI_API_KEY、MCP_ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173 |
 | 3 | `npx wrangler secret put ZAI_API_KEY` | 线上密钥，交互输入 |
 | 4 | `npx wrangler secret put NEON_CONNECTION_STRING` | 线上数据库连接串（mcp_ro 角色） |
-| 5 | 写 `mcp/wrangler.jsonc` 的 `vars` | MCP_ALLOWED_ORIGINS、KB_MATCH_TOP_N=3、KB_MATCH_MIN_SIMILARITY、RAG_TOP_K=5、RAG_MIN_SIMILARITY；线上允许列表同样配本地前端两个来源（管理页只跑在本地） |
+| 5 | 写 `mcp/wrangler.jsonc` 的 `vars` | MCP_ALLOWED_ORIGINS、KB_MATCH_TOP_N=3、KB_MATCH_MIN_SIMILARITY=0.50、RAG_TOP_K=5、RAG_MIN_SIMILARITY=0.5（02·16.4 参数表默认值；相似度门槛经 16.14 V-8 校准后可调）、MCP_RATE_LIMIT_PER_MIN=60（限流，02·16.3）；线上允许列表同样配本地前端两个来源（管理页只跑在本地） |
 | 6 | `npx wrangler deploy` | 部署到 `*.workers.dev/mcp` |
 | 7 | 绑定自定义域名 `mcp.<域名>` | 控制台：Workers & Pages → kb-mcp → Settings → Domains & Routes → Add Custom Domain；或 wrangler.jsonc 的 routes 配 `custom_domain: true` 后重新 deploy |
 | 8 | 线上 URL | `https://mcp.<域名>/mcp` |
 
-注：第 5 步的配置项说明见 02 的 16.4 参数表；wrangler.jsonc 的 routes 自定义域名写法见 Cloudflare 官方 Custom Domains 文档（02 的 [CF4]）。
+注：第 5 步的配置项说明见 02 的 16.4 参数表与 16.3（限流变量）；wrangler.jsonc 的 routes 自定义域名写法见 Cloudflare 官方 Custom Domains 文档（02 的 [CF4]）。
 
 ### 13.5 线上验收（Claude Code 命令行）
 
@@ -318,8 +324,10 @@ SELECT label, created_at, revoked_at FROM kb_mcp_token;
 | 1 | `npx wrangler delete` | 删 Worker，其 secrets、vars、routes/自定义域一并删除 |
 | 2 | dashboard 复核 | Workers & Pages 列表无 kb-mcp；无残留 Domains & Routes 与 secrets |
 | 3 | `claude mcp remove kb` | 清理各调用方的客户端配置 |
-| 4 | 执行附录 F 卸载 SQL | 删 v2 新增的数据库表（见附录 F） |
+| 4 | 执行附录 F **A 段**卸载 SQL | 删 MCP 两张表 + 撤销并删除 mcp_ro 角色（见附录 F）；**默认只执行 A 段**，主应用不受影响 |
 | 5 | 删除本地 `mcp/.dev.vars` | 本地密钥文件 |
+
+> **只卸 MCP ≠ v2 全量回退**：验收 H7 的"照着做能拆干净"按"只卸 MCP、主应用不受影响"理解，A 段执行完毕即拆干净 MCP 相关部分。附录 F 的 B 段（v2 全量回退）**默认不执行**：仅当主应用也回退 v2 版本时才执行；主应用 v2 仍在运行时执行 B 段会损坏描述向量化与多选会话功能（02·16.10/16.11）。
 
 **Hyperdrive 备注**：本方案不建 Hyperdrive，无需清理；若技术验证走了 Hyperdrive 路线（02 的 16.6 备选），加一条 `npx wrangler hyperdrive delete`。
 
@@ -456,16 +464,33 @@ ENTRYPOINT ["java", "-jar", "app.jar"]
 
 ---
 
-维护者：运维；变更记录 v0.1 2026-12-05；v0.2 2026-12-05 对齐《02-技术方案》v1.0；v0.3 2026-12-05 对齐《02-技术方案》v1.1：删去 ZHIPU_API_KEY 过期备注，补会话清理定时任务说明（启动 1 分钟后一次、每天 03:30），上传限额对策对齐技术方案默认值，补 CORS 配套与 mock profile 生产禁用；v0.4 2026-12-06 对齐《02-技术方案》v1.1.2：附录 B 补 SPRING_PROFILES_ACTIVE=prod（生产关闭 springdoc）。；v0.5 2026-12-06 新增第 13 章（MCP 服务部署与卸载）与附录 F（v2 数据库卸载 SQL），对齐《02-技术方案》v2.0.0 第 16 章。
+维护者：运维；变更记录 v0.1 2026-12-05；v0.2 2026-12-05 对齐《02-技术方案》v1.0；v0.3 2026-12-05 对齐《02-技术方案》v1.1：删去 ZHIPU_API_KEY 过期备注，补会话清理定时任务说明（启动 1 分钟后一次、每天 03:30），上传限额对策对齐技术方案默认值，补 CORS 配套与 mock profile 生产禁用；v0.4 2026-12-06 对齐《02-技术方案》v1.1.2：附录 B 补 SPRING_PROFILES_ACTIVE=prod（生产关闭 springdoc）。；v0.5 2026-12-06 新增第 13 章（MCP 服务部署与卸载）与附录 F（v2 数据库卸载 SQL），对齐《02-技术方案》v2.0.0 第 16 章；v0.6 2026-12-06 按 v2 对齐评审修订：13.3 令牌生成改用 .NET CSPRNG（RandomNumberGenerator）并产出 43 字符 Base64URL（Get-Random 非加密安全，弃用；Microsoft 官方文档 2026-12-06 查阅），13.6 与附录 F 拆 A/B 段（默认只卸 MCP、v2 全量回退须主应用同时回退才执行）并补 mcp_ro 角色清理（REVOKE 后 DROP ROLE，PostgreSQL 官方文档 2026-12-06 查阅），13.4 步骤 5 补阈值默认值与限流变量，13.3 补签发告知（日志互见口径，对齐 02·16.8）。
 
 ## 附录 F：v2 数据库卸载 SQL
 
-> 由主应用侧执行（psql 连 Neon 或 Neon 控制台）。删 v2 新增的表，业务表（kb_category、kb_document、kb_chunk、chat_*）不动。执行前先备份。
+> 由主应用侧执行（psql 连 Neon 或 Neon 控制台）。分 A/B 两段：**A 段只卸 MCP（13.6 默认）**，业务表不动；**B 段是 v2 全量回退**，仅当主应用也回退 v2 版本时才执行。执行前先备份。
+
+> **警告（评审发现 2）**：主应用 v2 仍在运行时执行 B 段，会损坏仍在使用的功能——描述向量化（02·16.10：建库/改描述写向量失败、启动回填巡检报错）与多选会话（02·16.11：多选会话查表报错）。
+
+**A 段：只卸 MCP（默认；主应用不动）**
 
 ```sql
--- 1) MCP 两张表与描述向量表
+-- 1) MCP 两张表
 DROP TABLE IF EXISTS kb_mcp_call_log;
 DROP TABLE IF EXISTS kb_mcp_token;
+
+-- 2) 撤销并删除 13.2 创建的 mcp_ro 角色（评审发现 3：卸载后不留仍能直读全部知识数据的数据库凭据）
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM mcp_ro;
+REVOKE ALL ON SCHEMA public FROM mcp_ro;
+DROP ROLE IF EXISTS mcp_ro;
+```
+
+REVOKE / DROP ROLE 语义见 PostgreSQL 官方文档（https://www.postgresql.org/docs/current/sql-droprole.html ，2026-12-06 查阅）：角色仍有已授予的权限时 DROP ROLE 报错（"before dropping the role, you must ... revoke any privileges the role has been granted on other objects"），所以先 REVOKE 再 DROP ROLE；若仍报"role cannot be dropped"，说明还有残留授权，逐项撤销后重试。
+
+**B 段：v2 全量回退（默认不执行；仅当主应用也回退 v2 版本时才执行）**
+
+```sql
+-- 1) 删描述向量表
 DROP TABLE IF EXISTS kb_category_embedding;
 
 -- 2) 恢复 chat_session.category_id（从关联表回填，恢复 v1 单选结构）
@@ -481,4 +506,4 @@ CREATE INDEX idx_session_category_updated
 DROP TABLE IF EXISTS chat_session_category;
 ```
 
-执行后核对：chat_session 表结构与 V1__init.sql 的原始定义一致。
+执行后核对（仅 B 段涉及）：chat_session 表结构与 V1__init.sql 的原始定义一致。
