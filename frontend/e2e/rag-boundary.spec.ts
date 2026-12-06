@@ -58,10 +58,14 @@ test('FR-E3 自造词专项：正确库命中引用，空库明确说明未检�
   await expect(answerX.getByTestId('assistant-content')).toContainText('星槎纪年')
   await expect(answerX.getByTestId('citation-panel')).toBeVisible()
 
-  // 切换到空库 Y：antd 会弹确认框（将开启新会话，确定切换知识库？）
+  // 切换到空库 Y（16.11 多选语义）：先移除已选的 X 标签（确认一次），再单选 Y（再确认一次）。
+  // 每次变更所选集合都弹「将开启新会话」确认框。
+  await page.locator('aside .ant-select-selection-item-remove').click()
+  const removeConfirm = page.locator('.ant-modal-confirm:visible')
+  await removeConfirm.getByRole('button', { name: /确\s*定/ }).click()
+  await expect(page.locator('aside .ant-select-selection-item')).toHaveCount(0)
+  // 会话已随上一条确认清空，此时再单选 Y 不会弹确认框（沿用 v1 规则：仅清空过会话后直接生效）
   await pickCategory(page, page.locator('aside .ant-select'), KB_Y)
-  const switchConfirm = page.locator('.ant-modal-confirm:visible')
-  await switchConfirm.getByRole('button', { name: /确\s*定/ }).click()
   const answerY = await askAndWaitAnswer(page, '什么是星槎纪年？')
   await expect(answerY).toContainText(/未检索到|没有检索到|无法回答/)
   await expect(page.getByTestId('citation-panel')).toHaveCount(0)

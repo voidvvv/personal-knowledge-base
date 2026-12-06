@@ -151,7 +151,7 @@ test('M5 核心链路（真实密钥）：建库→上传→切片向量→采�
   // 9. 刷新测试页回引导态
   await page.goto('/chat')
   await expect(page.getByTestId('chat-guide')).toBeVisible()
-  await expect(page.getByText('选择一个知识库开始测试')).toBeVisible()
+  await expect(page.getByText('选择知识库开始测试')).toBeVisible()
 
   // 10. 删除文档（列表行内“删除”→ 确认框）。确认框用内容文本锁定（“确认删除该文档”），
   // 点击落在列表重渲染上时确认框可能不弹（13.2.1 #2）：重试“点击→确认框出现”直到成功。

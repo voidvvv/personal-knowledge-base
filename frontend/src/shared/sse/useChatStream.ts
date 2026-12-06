@@ -1,11 +1,13 @@
 import { fetchEventSource } from '@microsoft/fetch-event-source'
 
-/** 7.7 sources 事件里的引用来源对象。documentExists 仅消息引用携带（F2），实时流缺省视为存在。 */
+/** 7.7 sources 事件里的引用来源对象。documentExists 仅消息引用携带（F2），实时流缺省视为存在。
+ * 16.11：categoryName 为引用所属知识库名称（实时流必带；历史消息引用可能为 null）。 */
 export interface ChatCitation {
   rank: number
   chunkId: string
   documentId: string
   documentTitle: string
+  categoryName?: string | null
   chunkIndex: number
   content: string
   similarity: number
@@ -67,6 +69,7 @@ function toCitations(value: unknown): ChatCitation[] {
         chunkId: record.chunkId,
         documentId: record.documentId,
         documentTitle: record.documentTitle,
+        categoryName: typeof record.categoryName === 'string' ? record.categoryName : null,
         chunkIndex: record.chunkIndex,
         content: record.content,
         similarity: record.similarity,

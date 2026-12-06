@@ -3,12 +3,12 @@ import { request } from '@/shared/api/client'
 import { chatSessionSchema, chatMessagePageSchema, chatMessageSchema } from './schemas'
 
 /**
- * 7.7 会话 API。
+ * 7.7/16.11 会话 API：categoryIds 为 1-10 个知识库 id 的数组。
  */
-export async function createSession(categoryId: string, title?: string) {
+export async function createSession(categoryIds: string[], title?: string) {
   return request(chatSessionSchema, '/chat/sessions', {
     method: 'POST',
-    body: JSON.stringify({ categoryId, ...(title ? { title } : {}) }),
+    body: JSON.stringify({ categoryIds, ...(title ? { title } : {}) }),
   })
 }
 

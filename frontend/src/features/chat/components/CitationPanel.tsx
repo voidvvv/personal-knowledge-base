@@ -1,4 +1,4 @@
-import { Collapse, Typography } from 'antd'
+import { Collapse, Tag, Typography } from 'antd'
 import { useNavigate } from 'react-router'
 import { MESSAGES } from '@/i18n/zh-CN'
 import type { ChatCitation } from '@/shared/sse/useChatStream'
@@ -22,6 +22,11 @@ export function CitationPanel({ citations }: { citations: readonly ChatCitation[
         label: (
           <span>
             [{citation.rank}] {citation.documentTitle}
+            {citation.categoryName != null && citation.categoryName !== '' && (
+              <Tag style={{ marginLeft: 8 }} data-testid='citation-category-badge'>
+                {citation.categoryName}
+              </Tag>
+            )}
           </span>
         ),
         children: (

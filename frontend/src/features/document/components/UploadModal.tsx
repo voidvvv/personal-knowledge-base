@@ -1,7 +1,7 @@
 import { App, Button, Modal, Space, Tag, Typography, Upload } from 'antd'
 import { InboxOutlined } from '@ant-design/icons'
 import { useCallback, useRef, useState } from 'react'
-import { CategorySelect } from '@/features/category/components/CategorySelect'
+import { CategorySingleSelect } from '@/features/category/components/CategorySingleSelect'
 import { MESSAGES } from '@/i18n/zh-CN'
 import { uploadDocuments } from '../api'
 
@@ -118,7 +118,7 @@ export function UploadModal({ open, defaultCategoryId, onClose, onUploaded }: {
       destroyOnHidden
     >
       <Space orientation='vertical' style={{ width: '100%' }} size='middle'>
-        <CategorySelect value={categoryId} onChange={(next) => setCategoryId(next)} />
+        <CategorySingleSelect value={categoryId} onChange={(next) => setCategoryId(next)} />
         <Upload.Dragger
           multiple
           showUploadList={false}

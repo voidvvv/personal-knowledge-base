@@ -22,8 +22,8 @@ export default function OverviewPage() {
   const processingQuery = useDocuments({ status: 'PROCESSING', page: 1, limit: 1 })
   const failedQuery = useDocuments({ status: 'FAILED', page: 1, limit: 1 })
   const recentQuery = useDocuments({ sort: 'createdAt,desc', page: 1, limit: RECENT_LIMIT })
-  const setSelectedCategory = useUiStore((s) => s.setSelectedCategory)
-  const selectedCategoryId = useUiStore((s) => s.selectedCategoryId)
+  const setSelectedCategories = useUiStore((s) => s.setSelectedCategories)
+  const selectedCategoryIds = useUiStore((s) => s.selectedCategoryIds)
   const [uploadOpen, setUploadOpen] = useState(false)
   const [webOpen, setWebOpen] = useState(false)
 
@@ -38,9 +38,9 @@ export default function OverviewPage() {
   const showEmptyGuide = !isLoading && kbTotal === 0
 
   const handleStartChat = () => {
-    // 预选知识库：本会话已选过则保留；否则用最近上传文档所属的知识库
-    if (selectedCategoryId === null && recentDocs.length > 0) {
-      setSelectedCategory(recentDocs[0].categoryId)
+    // 预选知识库集合：本会话已选过则保留；否则用最近上传文档所属的知识库（16.11 多选语义）
+    if (selectedCategoryIds.length === 0 && recentDocs.length > 0) {
+      setSelectedCategories([recentDocs[0].categoryId])
     }
     navigate('/chat')
   }

@@ -5,7 +5,7 @@ import { useSearchParams } from 'react-router'
 import { MESSAGES } from '@/i18n/zh-CN'
 import { ApiError } from '@/shared/api/client'
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue'
-import { CategorySelect } from '@/features/category/components/CategorySelect'
+import { CategorySingleSelect } from '@/features/category/components/CategorySingleSelect'
 import {
   useDeleteDocument,
   useDocuments,
@@ -115,7 +115,7 @@ export default function DocumentsPage() {
     <div>
       <Typography.Title level={1}>{MESSAGES.pages.documents}</Typography.Title>
       <Space wrap style={{ marginBottom: 16 }}>
-        <CategorySelect
+        <CategorySingleSelect
           value={categoryId}
           allowClear
           onChange={(next) => { setCategoryId(next); setPage(1) }}

@@ -6,9 +6,10 @@ import { ApiError } from '@/shared/api/client'
 import { MESSAGES } from '@/i18n/zh-CN'
 
 /**
- * 9.3 会话流：首问创建会话 → 发送 → 流式接收 → 错误与重试 → 停止/清空。
+ * 9.3/16.11 会话流：首问以当前选中的知识库集合创建会话 → 发送 → 流式接收 →
+ * 错误与重试 → 停止/清空。
  */
-export function useChatSession(selectedCategoryId: string | null) {
+export function useChatSession(selectedCategoryIds: string[]) {
   const store = useChatStore()
   // F1（M4 评审）：controller 每次发送时新建——挂载时建一个、stop 后永不重建的写法
   // 会让后续发送一直带着已 abort 的 signal，全部立即失败
@@ -16,7 +17,7 @@ export function useChatSession(selectedCategoryId: string | null) {
   const sendingRef = useRef(false)
 
   const send = useCallback(async (question: string) => {
-    if (selectedCategoryId === null || store.isStreaming || sendingRef.current) {
+    if (selectedCategoryIds.length === 0 || store.isStreaming || sendingRef.current) {
       return
     }
     const controller = new AbortController()
@@ -28,7 +29,7 @@ export function useChatSession(selectedCategoryId: string | null) {
     store.beginAssistant(assistantId)
     try {
       const existingSid = store.sessionId
-      const sid = existingSid ?? (await createSession(selectedCategoryId)).id
+      const sid = existingSid ?? (await createSession(selectedCategoryIds)).id
       if (existingSid === null) {
         store.startSession(sid)
       }
@@ -56,7 +57,7 @@ export function useChatSession(selectedCategoryId: string | null) {
     } finally {
       sendingRef.current = false
     }
-  }, [selectedCategoryId, store])
+  }, [selectedCategoryIds, store])
 
   const stop = useCallback(() => {
     controllerRef.current?.abort()

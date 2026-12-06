@@ -6,7 +6,7 @@ import { pageSchema } from '@/shared/api/schemas'
  */
 export const chatSessionSchema = z.object({
   id: z.uuid(),
-  categoryId: z.uuid(),
+  categoryIds: z.array(z.uuid()).min(1).max(10),
   title: z.string(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -19,6 +19,7 @@ export const chatCitationSchema = z.object({
   chunkId: z.uuid(),
   documentId: z.uuid(),
   documentTitle: z.string(),
+  categoryName: z.string().nullable(),
   chunkIndex: z.number().int(),
   content: z.string(),
   similarity: z.number(),

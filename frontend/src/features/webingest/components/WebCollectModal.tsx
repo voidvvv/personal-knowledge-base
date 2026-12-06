@@ -1,6 +1,6 @@
 import { App, Alert, Button, Input, Modal, Space } from 'antd'
 import { useCallback, useState } from 'react'
-import { CategorySelect } from '@/features/category/components/CategorySelect'
+import { CategorySingleSelect } from '@/features/category/components/CategorySingleSelect'
 import { MESSAGES } from '@/i18n/zh-CN'
 import { ApiError } from '@/shared/api/client'
 import { submitWebPage } from '../api'
@@ -81,7 +81,7 @@ export function WebCollectModal({ open, defaultCategoryId, onClose, onSubmitted 
           onChange={(event) => setUrl(event.target.value)}
           onPressEnter={() => void submit()}
         />
-        <CategorySelect value={categoryId} onChange={(next) => setCategoryId(next)} />
+        <CategorySingleSelect value={categoryId} onChange={(next) => setCategoryId(next)} />
         <Button type='primary' loading={submitting} onClick={() => void submit()}>
           {MESSAGES.webingest.submit}
         </Button>

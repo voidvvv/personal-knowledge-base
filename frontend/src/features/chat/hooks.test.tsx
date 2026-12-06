@@ -10,7 +10,7 @@ const deleteMock = vi.fn(async () => undefined)
 vi.mock('./api', () => ({
   createSession: vi.fn(async () => ({
     id: '3f2504e0-4f89-11d3-9a0c-0305e82c7777',
-    categoryId: 'cat-1',
+    categoryIds: ['cat-1'],
     title: '',
     createdAt: '',
     updatedAt: '',
@@ -31,7 +31,7 @@ describe('useChatSession', () => {
   })
 
   it('send_guardsAgainstReentrancyAndEmptyCategory', async () => {
-    const { result } = renderHook(() => useChatSession(null))
+    const { result } = renderHook(() => useChatSession([]))
     await act(async () => {
       await result.current.send('问题')
     })
@@ -45,7 +45,7 @@ describe('useChatSession', () => {
         setTimeout(() => reject(new DOMException('aborted', 'AbortError')), 50)
       })
     })
-    const { result } = renderHook(() => useChatSession('cat-1'))
+    const { result } = renderHook(() => useChatSession(['cat-1']))
     act(() => {
       void result.current.send('问题')
     })
@@ -60,7 +60,7 @@ describe('useChatSession', () => {
 
   it('clearSession_deletesSessionAndResetsStore', async () => {
     useChatStore.setState({ sessionId: '3f2504e0-4f89-11d3-9a0c-0305e82c7777' })
-    const { result } = renderHook(() => useChatSession('cat-1'))
+    const { result } = renderHook(() => useChatSession(['cat-1']))
     await act(async () => {
       await result.current.clearSession()
     })
@@ -71,7 +71,7 @@ describe('useChatSession', () => {
 
   it('sendError_mapsApiError_toBubbleMessage', async () => {
     streamMock.mockRejectedValueOnce(new ApiError(502, 'LLM_UPSTREAM_ERROR', '对话模型服务暂时不可用', null, null))
-    const { result } = renderHook(() => useChatSession('cat-1'))
+    const { result } = renderHook(() => useChatSession(['cat-1']))
     await act(async () => {
       await result.current.send('问题')
     })
@@ -97,7 +97,7 @@ describe('useChatSession', () => {
         }, 20)
       })
     })
-    const { result } = renderHook(() => useChatSession('cat-1'))
+    const { result } = renderHook(() => useChatSession(['cat-1']))
     act(() => {
       void result.current.send('第一问')
     })
@@ -130,7 +130,7 @@ describe('useChatSession', () => {
         signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
       })
     })
-    const { result, unmount } = renderHook(() => useChatSession('cat-1'))
+    const { result, unmount } = renderHook(() => useChatSession(['cat-1']))
     act(() => {
       void result.current.send('问题')
     })

@@ -116,7 +116,7 @@ function renderOverview() {
 
 afterEach(() => {
   vi.clearAllMocks()
-  useUiStore.setState({ selectedCategoryId: null })
+  useUiStore.setState({ selectedCategoryIds: [] })
 })
 
 describe('OverviewPage', () => {
@@ -169,7 +169,7 @@ describe('OverviewPage', () => {
     await screen.findByText(MESSAGES.overview.quickChat)
     await userEvent.setup().click(screen.getByText(MESSAGES.overview.quickChat))
     expect(await screen.findByText('stub-chat')).toBeInTheDocument()
-    expect(useUiStore.getState().selectedCategoryId).toBe(otherKbId)
+    expect(useUiStore.getState().selectedCategoryIds).toEqual([otherKbId])
   })
 
   it('showsEmptyGuideWhenNoCategoriesExist', async () => {

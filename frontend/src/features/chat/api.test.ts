@@ -17,19 +17,19 @@ describe('chat api', () => {
   it('createSession_postsCategoryAndTitle', async () => {
     requestMock.mockResolvedValueOnce({ id: 's-1' })
     const { createSession } = await import('./api')
-    await createSession('cat-1', '标题')
+    await createSession(['cat-1'], '标题')
     expect(requestMock).toHaveBeenCalledWith(expect.anything(), '/chat/sessions', {
       method: 'POST',
-      body: JSON.stringify({ categoryId: 'cat-1', title: '标题' }),
+      body: JSON.stringify({ categoryIds: ['cat-1'], title: '标题' }),
     })
   })
 
   it('createSession_omitsTitle_whenAbsent', async () => {
     requestMock.mockResolvedValueOnce({ id: 's-1' })
     const { createSession } = await import('./api')
-    await createSession('cat-1')
+    await createSession(['cat-1'])
     const call = requestMock.mock.calls[0]?.[2] as { body: string }
-    expect(JSON.parse(call.body)).toEqual({ categoryId: 'cat-1' })
+    expect(JSON.parse(call.body)).toEqual({ categoryIds: ['cat-1'] })
   })
 
   it('deleteSession_sendsDelete', async () => {
