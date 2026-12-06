@@ -1,6 +1,9 @@
 // 本地端到端协议级检查（02·16.18；任务项 13）。在本地开发服务（wrangler dev, 8788）上跑。
 // 用法：node scripts/local-e2e.mjs --token <本地令牌> [--base http://localhost:8788] [--phase full|rate-limit]
+//       [--no-match-question <问题>]
 // 每项打印原始输出（状态码 + 响应体），供汇报引用。
+// 「未匹配」用例依赖数据环境：默认问题与库内容语义远距才必然未匹配（相似度阈值 16.4）。
+// 换了数据环境就用 --no-match-question 换问题；断言失败时脚本会打印实际匹配到的库与相似度供核对（F6）。
 const rawArgs = process.argv.slice(2);
 function argOf(name, fallback) {
   const index = rawArgs.indexOf(name);
@@ -9,6 +12,7 @@ function argOf(name, fallback) {
 const base = argOf('--base', 'http://localhost:8788');
 const token = argOf('--token');
 const phase = argOf('--phase', 'full');
+const noMatchQuestion = argOf('--no-match-question', '家常红烧肉的炖煮火候与糖色炒制步骤');
 if (!token) {
   console.error('用法：node scripts/local-e2e.mjs --token <本地令牌> [--phase full|rate-limit]');
   process.exit(2);
@@ -158,13 +162,20 @@ async function main() {
     'HTTP ' + searchInCall.status + ' isError=' + String(searchInBody.result?.isError) + '\n' + '（id 不存在时 isError=true，见检查 8）');
 
   step('8 未匹配 / id 不存在 / 参数非法');
-  const noMatchCall = await postMcp(jsonRpcRequest(8, 'tools/call', { name: 'search_knowledge_base', arguments: { question: '家常红烧肉的炖煮火候与糖色炒制步骤' } }), bearer(token));
+  const noMatchCall = await postMcp(jsonRpcRequest(8, 'tools/call', { name: 'search_knowledge_base', arguments: { question: noMatchQuestion } }), bearer(token));
   const noMatchBody = await parseBody(noMatchCall);
   const noMatchPayload = noMatchBody.result && !noMatchBody.result.isError ? firstText(noMatchBody.result) : null;
-  report('未匹配 → 正常结果 + 未匹配文案', noMatchCall.status === 200 && !noMatchBody.result?.isError
+  const noMatchOk = noMatchCall.status === 200 && !noMatchBody.result?.isError
     && Array.isArray(noMatchPayload?.chunks) && noMatchPayload?.chunks?.length === 0
-    && String(noMatchPayload?.message).includes('未匹配到知识库'),
-  'isError=' + String(noMatchBody.result?.isError) + ' message=' + String(noMatchPayload?.message).slice(0, 120));
+    && String(noMatchPayload?.message).includes('未匹配到知识库');
+  report('未匹配 → 正常结果 + 未匹配文案', noMatchOk,
+    'isError=' + String(noMatchBody.result?.isError)
+    + ' message=' + String(noMatchPayload?.message).slice(0, 120)
+    + (noMatchOk ? '' : '\n（未匹配断言失败——该用例依赖数据环境（见脚本头注释）。实际匹配结果：'
+      + JSON.stringify(noMatchPayload?.matchedKnowledgeBases?.map((kb) => ({
+        name: kb.name,
+        similarity: Number(kb.similarity).toFixed(4),
+      })) ?? null)));
 
   const missingId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
   const missingCall = await postMcp(jsonRpcRequest(9, 'tools/call', { name: 'search_knowledge_base_in', arguments: { question: '任意问题', knowledgeBaseIds: [missingId] } }), bearer(token));
