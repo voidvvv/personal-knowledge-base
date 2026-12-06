@@ -17,6 +17,8 @@ import com.zhaokx.personalkb.chat.ChatModuleConfiguration;
 /**
  * 8.6 会话保留期清理任务：应用启动 1 分钟后执行一次，之后每天 03:30（服务器
  * 本地时间）执行。单线程守护调度器；日志记录本轮删除的会话数。
+ * 16.8：每轮会话清理之后顺带清理 MCP 调用日志（同一调度器、同一轮次），
+ * 日志清理失败只记 warning，不影响会话清理结果。
  */
 @Component
 public class ChatSessionCleanupTask implements ApplicationListener<ApplicationReadyEvent>, DisposableBean {
@@ -28,14 +30,17 @@ public class ChatSessionCleanupTask implements ApplicationListener<ApplicationRe
 
     private final ChatSessionService sessionService;
     private final com.zhaokx.personalkb.common.config.ChatProperties chatProperties;
+    private final com.zhaokx.personalkb.mcp.application.McpLogRetentionCleanup mcpLogCleanup;
     private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(
             ChatModuleConfiguration.daemonThreads("chat-cleanup"));
     private volatile boolean started;
 
     public ChatSessionCleanupTask(ChatSessionService sessionService,
-            com.zhaokx.personalkb.common.config.ChatProperties chatProperties) {
+            com.zhaokx.personalkb.common.config.ChatProperties chatProperties,
+            com.zhaokx.personalkb.mcp.application.McpLogRetentionCleanup mcpLogCleanup) {
         this.sessionService = sessionService;
         this.chatProperties = chatProperties;
+        this.mcpLogCleanup = mcpLogCleanup;
     }
 
     @Override
@@ -57,7 +62,23 @@ public class ChatSessionCleanupTask implements ApplicationListener<ApplicationRe
         if (deleted > 0) {
             log.info("会话清理完成：删除 {} 个过期会话", deleted);
         }
+        cleanupMcpLogsIsolated();
         return deleted;
+    }
+
+    /**
+     * 16.8：会话清理之后顺带清理 MCP 调用日志；日志清理失败只记 warning，
+     * 不改变会话清理的结果与返回值。
+     */
+    private void cleanupMcpLogsIsolated() {
+        try {
+            int deletedLogs = mcpLogCleanup.cleanupExpiredLogs();
+            if (deletedLogs > 0) {
+                log.info("MCP 调用日志清理完成：删除 {} 条过期日志", deletedLogs);
+            }
+        } catch (RuntimeException ex) {
+            log.warn("MCP 调用日志清理失败（不影响会话清理）: {}", ex.getMessage());
+        }
     }
 
     /** 距下一个本地 03:30 的毫秒数。 */
