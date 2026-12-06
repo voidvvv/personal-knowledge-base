@@ -215,7 +215,7 @@ KB_PROXY_TARGET=http://localhost:8081 corepack pnpm dev --port 5174 --strictPort
 # 后端测试（backend/ 目录；Testcontainers 自管容器，不用测试库，也绝不碰 Neon）
 ./mvnw verify
 
-# 端到端（frontend/ 目录；需后端已启动。KB_E2E_* 换端口避免占 5173；后端直连走 KB_E2E_API_ORIGIN）
+# 端到端（frontend/ 目录；需后端已启动。前端由 playwright webServer 自起在 KB_E2E_FRONT_ORIGIN 的端口上，不再需要手动起 vite；KB_E2E_* 换端口避免占 5173；后端直连走 KB_E2E_API_ORIGIN）
 KB_PROXY_TARGET=http://localhost:8081 KB_E2E_API_ORIGIN=http://localhost:8081 KB_E2E_FRONT_ORIGIN=http://localhost:5174 corepack pnpm e2e
 ```
 
