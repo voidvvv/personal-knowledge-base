@@ -245,3 +245,27 @@ CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE="postgres://kb_dev:<密
 ```
 
 老板本地验收顺序（详见 docs/02·16.18）：起后端（8081）→ 界面建库传文档 → 对本地库签发本地测试令牌（docs/03 13.3）→ 起 wrangler dev → `claude mcp add --transport http kb-local http://localhost:8788/mcp --header "Authorization: Bearer <本地测试令牌>"` → 列出并调用三工具，读到的就是主应用刚写入测试库的真实数据。
+
+### MCP 本地测试（M3 交付，2026-12-07）
+
+安装、配置、启动、签发本地令牌、停止、清理的完整流程（设计依据 docs/02·16.18，本地一律连 kb-dev-v2，绝不连 Neon）：
+
+```bash
+# 1) 安装（Node 24 + pnpm；wrangler 是 mcp 工程的开发依赖，固定版本，不走 npx）
+cd mcp && corepack pnpm install        # ERR_PNPM_IGNORED_BUILDS 报错可接受（02·16.2，包链接照常完成）
+
+# 2) 配置
+#    数据库：kb-dev-v2 上建 MCP 专用角色 mcp_ro（最小权限，16.1）并对目标库授权：
+sh scripts/dev-db-mcp-role.sh up knowledge_base_m3 '<角色密码>'
+#    密钥：从系统级环境变量生成 mcp/.dev.vars（gitignored；只放 ZAI_API_KEY 与 MCP_ALLOWED_ORIGINS）
+powershell -ExecutionPolicy Bypass -File mcp/scripts/dev-vars.ps1
+#    数据库连接串不落文件：启动命令的环境变量注入（Hyperdrive 本地模拟）
+# 3) 启动（8788；被占用就换端口并自行记录）
+CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE="postgres://mcp_ro:<角色密码>@localhost:5433/<库名>" corepack pnpm exec wrangler dev --port 8788
+# 4) 签发本地令牌（只对本地测试库；明文只显示一次）
+node scripts/issue-local-token.mjs --label owner --db <库名>
+# 5) 测试：curl 协议级检查或跑本地端到端脚本
+node scripts/local-e2e.mjs --token <本地令牌>
+# 6) 停止与清理：终端 Ctrl+C（或停掉启动进程）；删 .dev.vars；删库时先撤角色：
+#    sh scripts/dev-db-mcp-role.sh down <库名>
+```
