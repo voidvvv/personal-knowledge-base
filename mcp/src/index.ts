@@ -38,10 +38,12 @@ export default {
     if (!isOriginAllowed(request.headers.get('Origin'), allowedOrigins)) {
       return jsonResponse({ error: 'origin not allowed' }, 403, cors);
     }
-    const config = parseConfig(env);
     const token = extractBearerToken(request.headers.get('Authorization'));
     const tokenKey = await hashToken(token ?? '');
     if (url.pathname === '/mcp') {
+      // 配置解析只挂在 MCP 协议端点（F4，2026-12-07）：任一配置变量非法时
+      // /admin/logs 不被连坐 500，日志接口保持可用（观测通道不因配置错误先挂）。
+      const config = parseConfig(env);
       return handleMcp(request, env, ctx, config, cors, token, tokenKey);
     }
     return handleAdminLogs(request, env, cors, token);
