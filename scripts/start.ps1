@@ -92,7 +92,9 @@ $backendCmd = (
   " `$env:DB_PORT=[Environment]::GetEnvironmentVariable('DB_PORT','Process');"
 )
 if ($MockProfile) {
-  $backendCmd += " .\mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=mock"
+  # PS 5.1 调 batch（mvnw.cmd）时会把 -Dspring-boot.run.profiles=mock 拆成两半，
+  # 必须给 -D 参数加单引号（单引号可完整穿过外层 powershell -Command 的命令行解析）。
+  $backendCmd += " .\mvnw.cmd spring-boot:run '-Dspring-boot.run.profiles=mock'"
 } else {
   $backendCmd += " .\mvnw.cmd spring-boot:run"
 }
