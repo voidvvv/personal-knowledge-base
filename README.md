@@ -43,6 +43,8 @@ sh scripts/start.sh
 - Windows：后端与前端各开一个新窗口，关闭对应窗口（或在窗口里 Ctrl+C）即停止该服务。
 - macOS/Linux：后端与前端在后台运行，日志写入 `backend/backend.log` 与 `frontend/frontend.log`；`sh scripts/start.sh stop` 停止两者。
 
+> 密钥提示：`start.sh` 不会从系统级环境变量补读密钥，要求密钥已经在当前终端的环境里；旧终端里读不到时，重开一个终端，或改用 `start.ps1`。
+
 没有密钥时的 mock 模式（向量与对话都是本地假实现，功能可以走通，回答是占位文本）：
 
 ```powershell
@@ -144,6 +146,8 @@ corepack pnpm e2e                                   # 全部端到端用例
 ```
 
 e2e 用例清单与 12.5.4 的对应关系见 `docs/04` 的 M5 章节。
+
+> 注意：`pnpm e2e` 会重新生成 `docs/screenshots` 下的截图和 `docs/m5-loop-timing.txt`，跑完工作树会出现未提交的改动，这是正常现象。
 
 ## 九、已知限制（交付说明）
 
