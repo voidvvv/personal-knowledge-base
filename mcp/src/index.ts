@@ -81,7 +81,7 @@ async function handleAdminLogs(request: Request, env: Parameters<typeof parseCon
     const logs = await listRecentLogs(client, limit);
     return jsonResponse({ logs, count: logs.length }, 200, cors);
   } finally {
-    ctx_end(client);
+    void client.end().catch(() => undefined);
   }
 }
 
@@ -103,6 +103,7 @@ async function dispatchProtocol(request: Request, env: Parameters<typeof parseCo
   const embed = createEmbedClient(env.ZAI_API_KEY);
   const handler = createMcpHandler(() => createKbMcpServer({
     client,
+    clientEnd: () => client.end(),
     embed,
     config,
     tokenLabel,
@@ -111,11 +112,7 @@ async function dispatchProtocol(request: Request, env: Parameters<typeof parseCo
       ctx.waitUntil(promise);
     },
   }));
-  try {
-    return await handler(request, env as never, ctx);
-  } finally {
-    ctx_end(client);
-  }
+  return await handler(request, env as never, ctx);
 }
 
 async function verifyWithDb(env: Parameters<typeof parseConfig>[0], token: string | null) {
@@ -123,7 +120,7 @@ async function verifyWithDb(env: Parameters<typeof parseConfig>[0], token: strin
   try {
     return await verifyToken(client, await hashToken(token ?? ''));
   } finally {
-    ctx_end(client);
+    void client.end().catch(() => undefined);
   }
 }
 
@@ -131,6 +128,3 @@ function connectionStringOf(env: Parameters<typeof parseConfig>[0]): string {
   return env.HYPERDRIVE.connectionString;
 }
 
-function ctx_end(client: { end(): Promise<void> }): void {
-  void client.end().catch(() => undefined);
-}

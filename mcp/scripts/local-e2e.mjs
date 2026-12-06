@@ -57,6 +57,32 @@ async function getAdminLogs(limit) {
   });
 }
 
+
+/** MCP 规范允许 JSON 或 SSE 两种响应；SSE 分支取 data 行的 JSON-RPC 响应（16.12 同款解析）。 */
+async function parseBody(response) {
+  const text = await response.text();
+  if (text.startsWith('event:') || text.includes('data:')) {
+    for (const line of text.split(/\r?\n/)) {
+      if (line.startsWith('data:')) {
+        const payload = line.slice(5).trim();
+        if (payload) {
+          try {
+            return JSON.parse(payload);
+          } catch {
+            // 多行 data 或 ping 注释，继续找
+          }
+        }
+      }
+    }
+    return { sseUnparsed: text.slice(0, 200) };
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { unparsed: text.slice(0, 200) };
+  }
+}
+
 function firstText(result) {
   const payload = typeof result.content[0].text === 'string' ? result.content[0].text : '';
   try {
@@ -106,7 +132,7 @@ async function main() {
 
   step('6 tools/list 列出三个工具');
   const toolsList = await postMcp(jsonRpcRequest(4, 'tools/list'), bearer(token));
-  const toolsListBody = await toolsList.json();
+  const toolsListBody = await parseBody(toolsList);
   const toolNames = (toolsListBody.result?.tools ?? []).map((tool) => tool.name).sort();
   report('tools/list 返回三工具', toolsList.status === 200
     && JSON.stringify(toolNames) === JSON.stringify(['list_knowledge_bases', 'search_knowledge_base', 'search_knowledge_base_in']),
@@ -114,26 +140,26 @@ async function main() {
 
   step('7 三个工具各调用一次成功');
   const listCall = await postMcp(jsonRpcRequest(5, 'tools/call', { name: 'list_knowledge_bases', arguments: {} }), bearer(token));
-  const listBody = await listCall.json();
+  const listBody = await parseBody(listCall);
   const listPayload = listBody.result && !listBody.result.isError ? firstText(listBody.result) : null;
   report('list_knowledge_bases 成功', listCall.status === 200 && !listBody.result?.isError && Array.isArray(listPayload?.knowledgeBases),
     'HTTP ' + listCall.status + ' isError=' + String(listBody.result?.isError) + ' count=' + String(listPayload?.count) + '\n' + JSON.stringify(listPayload).slice(0, 400));
 
   const searchCall = await postMcp(jsonRpcRequest(6, 'tools/call', { name: 'search_knowledge_base', arguments: { question: '契约测试：Java 并发线程池的问题' } }), bearer(token));
-  const searchBody = await searchCall.json();
+  const searchBody = await parseBody(searchCall);
   const searchPayload = searchBody.result && !searchBody.result.isError ? firstText(searchBody.result) : null;
   report('search_knowledge_base 成功', searchCall.status === 200 && !searchBody.result?.isError,
     'HTTP ' + searchCall.status + ' isError=' + String(searchBody.result?.isError) + '\n' + JSON.stringify(searchPayload).slice(0, 500));
 
   const firstKbId = listPayload?.knowledgeBases?.[0]?.id ?? '';
   const searchInCall = await postMcp(jsonRpcRequest(7, 'tools/call', { name: 'search_knowledge_base_in', arguments: { question: '契约测试：Java 并发线程池的问题', knowledgeBaseIds: firstKbId === '' ? ['11111111-1111-4111-8111-111111111111'] : [firstKbId] } }), bearer(token));
-  const searchInBody = await searchInCall.json();
+  const searchInBody = await parseBody(searchInCall);
   report('search_knowledge_base_in 成功', searchInCall.status === 200 && !searchInBody.result?.isError,
     'HTTP ' + searchInCall.status + ' isError=' + String(searchInBody.result?.isError) + '\n' + '（id 不存在时 isError=true，见检查 8）');
 
   step('8 未匹配 / id 不存在 / 参数非法');
-  const noMatchCall = await postMcp(jsonRpcRequest(8, 'tools/call', { name: 'search_knowledge_base', arguments: { question: '契约测试必不匹配：与所有知识库都无关的随机词 xyzzyq' } }), bearer(token));
-  const noMatchBody = await noMatchCall.json();
+  const noMatchCall = await postMcp(jsonRpcRequest(8, 'tools/call', { name: 'search_knowledge_base', arguments: { question: '家常红烧肉的炖煮火候与糖色炒制步骤' } }), bearer(token));
+  const noMatchBody = await parseBody(noMatchCall);
   const noMatchPayload = noMatchBody.result && !noMatchBody.result.isError ? firstText(noMatchBody.result) : null;
   report('未匹配 → 正常结果 + 未匹配文案', noMatchCall.status === 200 && !noMatchBody.result?.isError
     && Array.isArray(noMatchPayload?.chunks) && noMatchPayload?.chunks?.length === 0
@@ -142,14 +168,14 @@ async function main() {
 
   const missingId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
   const missingCall = await postMcp(jsonRpcRequest(9, 'tools/call', { name: 'search_knowledge_base_in', arguments: { question: '任意问题', knowledgeBaseIds: [missingId] } }), bearer(token));
-  const missingBody = await missingCall.json();
+  const missingBody = await parseBody(missingCall);
   const missingText = missingBody.result?.content?.[0]?.text ?? '';
   report('id 不存在 → isError + 不存在文案', missingCall.status === 200 && missingBody.result?.isError === true
     && missingText.includes('知识库不存在'),
   'isError=' + String(missingBody.result?.isError) + ' text=' + missingText.slice(0, 160));
 
   const invalidCall = await postMcp(jsonRpcRequest(10, 'tools/call', { name: 'search_knowledge_base', arguments: { question: '' } }), bearer(token));
-  const invalidBody = await invalidCall.json();
+  const invalidBody = await parseBody(invalidCall);
   const invalidText = invalidBody.result?.content?.[0]?.text ?? '';
   report('参数非法 → isError + 指明参数', invalidCall.status === 200 && invalidBody.result?.isError === true
     && invalidText.includes('question'),

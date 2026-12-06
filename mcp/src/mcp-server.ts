@@ -33,6 +33,7 @@ import type { DbClient } from './db';
 
 export interface ToolRequestContext {
   client: DbClient;
+  clientEnd: () => Promise<void>;
   embed: EmbedClient;
   config: McpConfig;
   tokenLabel: string;
@@ -123,7 +124,8 @@ interface ToolResult {
   isError: boolean;
 }
 
-/** 工具执行外壳：计时、错误转 isError 文本、waitUntil 异步写一行调用日志（16.8）。 */
+/** 工具执行外壳：计时、错误转 isError 文本、waitUntil 异步写一行调用日志（16.8）。
+ * SSE 响应先于工具执行返回，pg 客户端由工具收尾关闭（clientEnd 幂等，见 db.ts）。 */
 async function runTool(context: ToolRequestContext, toolName: string, question: string | null, work: () => Promise<unknown>): Promise<ToolResult> {
   const startedAt = Date.now();
   try {
@@ -134,6 +136,8 @@ async function runTool(context: ToolRequestContext, toolName: string, question: 
     const toolError = error instanceof ToolError ? error : new ToolError('SQL_FAILED', SQL_FAILED_MESSAGE);
     logAfterResponse(context, toolName, 'FAILED', startedAt, toolError.errorCode, toolError.message, question);
     return { content: [{ type: 'text', text: toolError.message }], isError: true };
+  } finally {
+    await context.clientEnd();
   }
 }
 
