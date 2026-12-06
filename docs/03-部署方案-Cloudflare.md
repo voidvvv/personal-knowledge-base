@@ -103,7 +103,7 @@ dev 数据库由仓库内部署配置启动：`deploy/docker-compose.yml` 加仓
 
 - 二者都支持 pgvector；若源站不稳定（如家用电脑常断电断网）再切换。
 - 切换只改源站 `.env` 里的 `DB_HOST` / `DB_PORT` / `DB_NAME` / `DB_USER` / `DB_PASSWORD`，应用代码不动。
-- 表结构同样由后端启动时自动执行 Flyway 迁移创建，不要在托管库的 SQL 编辑器里手工执行迁移脚本；库里已手工建过表时，在 `.env` 设 `FLYWAY_BASELINE_ON_MIGRATE=true` 和 `FLYWAY_BASELINE_VERSION=<已执行到的最大版本>`（见 README"使用托管数据库"一节）。
+- 表结构同样由后端启动时自动执行 Flyway 迁移创建，不要在托管库的 SQL 编辑器里手工执行迁移脚本，也不要手工 DROP SCHEMA public；库里已手工建过表时，在 `.env` 设 `FLYWAY_BASELINE_ON_MIGRATE=true` 和 `FLYWAY_BASELINE_VERSION=<已执行到的最大版本>`（见 README"使用托管数据库"一节）。
 
 **备份**
 

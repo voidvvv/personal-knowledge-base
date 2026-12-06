@@ -97,15 +97,15 @@ class FlywayBaselineMigrationTest {
         return new SpringApplicationBuilder(PersonalKbApplication.class).run(args.toArray(new String[0]));
     }
 
-    /** 读 flyway_schema_history 的全部 (version, type) 行。 */
+    /** 读 flyway_schema_history 的全部 (version, type, success) 行。 */
     private static List<String[]> readHistory(String url) throws SQLException {
         List<String[]> rows = new ArrayList<>();
-        String sql = "SELECT version, type FROM flyway_schema_history ORDER BY installed_rank";
+        String sql = "SELECT version, type, success FROM flyway_schema_history ORDER BY installed_rank";
         try (Connection conn = DriverManager.getConnection(url, POSTGRES.getUsername(), POSTGRES.getPassword());
                 Statement st = conn.createStatement();
                 ResultSet rs = st.executeQuery(sql)) {
             while (rs.next()) {
-                rows.add(new String[] {rs.getString(1), rs.getString(2)});
+                rows.add(new String[] {rs.getString(1), rs.getString(2), rs.getString(3)});
             }
         }
         return rows;
@@ -148,5 +148,46 @@ class FlywayBaselineMigrationTest {
         assertThatThrownBy(() -> startApp(url))
                 .hasStackTraceContaining("Found non-empty schema")
                 .hasStackTraceContaining("no schema history table");
+    }
+
+    /** 删掉 public schema（Neon 实际事故场景：DROP SCHEMA public CASCADE）。 */
+    private static void dropPublicSchema(String url) throws SQLException {
+        try (Connection conn = DriverManager.getConnection(url, POSTGRES.getUsername(), POSTGRES.getPassword());
+                Statement st = conn.createStatement()) {
+            st.execute("DROP SCHEMA public CASCADE");
+        }
+    }
+
+    /** 连 public 都被删掉（vector 扩展随之消失）：应用应自建 public 并把三版迁移全部跑完。 */
+    @Test
+    void publicDropped_appRecreatesSchemaAndMigrationsSucceed() throws Exception {
+        String url = createEmptyDatabase("kb_public_dropped");
+        dropPublicSchema(url);
+        ConfigurableApplicationContext ctx = startApp(url);
+        try {
+            List<String[]> history = readHistory(url);
+            assertThat(history).hasSize(4);
+            assertThat(history.get(0)[1]).isEqualTo("SCHEMA");
+            assertThat(history.get(1)[0]).isEqualTo("1");
+            assertThat(history.get(2)[0]).isEqualTo("2");
+            assertThat(history.get(3)[0]).isEqualTo("3");
+            assertThat(countRows(url, "public.kb_category")).isEqualTo(1);
+            String extSchema = queryScalar(url,
+                    "SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON e.extnamespace = n.oid"
+                            + " WHERE e.extname = 'vector'");
+            assertThat(extSchema).isEqualTo("public");
+        } finally {
+            ctx.close();
+        }
+    }
+
+    /** 执行返回单值的查询。 */
+    private static String queryScalar(String url, String sql) throws SQLException {
+        try (Connection conn = DriverManager.getConnection(url, POSTGRES.getUsername(), POSTGRES.getPassword());
+                Statement st = conn.createStatement();
+                ResultSet rs = st.executeQuery(sql)) {
+            rs.next();
+            return rs.getString(1);
+        }
     }
 }

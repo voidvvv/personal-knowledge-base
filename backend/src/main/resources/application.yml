@@ -13,6 +13,11 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+    # Flyway 显式认领 public：库里 public 不存在或 search_path 全部失效时，由 Flyway 自建 public
+    # 并固定用它做默认 schema（历史表、迁移对象都落这里），不再依赖驱动报出的默认 schema 名。
+    # 正常库里 public 本来就存在，行为与之前一致。
+    default-schema: ${FLYWAY_DEFAULT_SCHEMA:public}
+    schemas: ${FLYWAY_SCHEMAS:public}
     # 托管库（如 Neon）里已手工建过表但没有 flyway_schema_history 时的认领开关：
     # 开启后不重放迁移，只在历史表里记一条 baseline 记录；默认 false 保持原有行为。
     baseline-on-migrate: ${FLYWAY_BASELINE_ON_MIGRATE:false}
