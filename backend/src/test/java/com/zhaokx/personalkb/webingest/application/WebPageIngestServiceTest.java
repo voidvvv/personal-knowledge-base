@@ -60,10 +60,10 @@ class WebPageIngestServiceTest {
         fetcher = new ScriptedFetcher();
         var resolver = new MappingHostResolver();
         var validator = new WebUrlValidator(resolver, new StandardPrivateAddressPolicy(),
-                new WebIngestProperties(true, 3, 5, 15, 5_242_880L, List.of("blocked.example")));
+                new WebIngestProperties(true, 3, 5, 15, 5_242_880L, 60, List.of("blocked.example")));
         service = new WebPageIngestService(validator, fetcher, new HtmlTextExtractor(),
                 documentRepository, contentStore, worker,
-                new WebIngestProperties(true, 3, 5, 15, 5_242_880L, List.of()));
+                new WebIngestProperties(true, 3, 5, 15, 5_242_880L, 60, List.of()));
     }
 
     @Test
@@ -157,6 +157,36 @@ class WebPageIngestServiceTest {
     }
 
     @Test
+    void submit_finalResponse404_rejectedWithWebFetchFailed() {
+        when(documentRepository.categoryExists(CATEGORY_ID)).thenReturn(true);
+        fetcher.script(START_URI, new FetchedPage(404, "text/html", null,
+                "<html><head><title>不存在</title></head><body><p>错误页</p></body></html>"
+                        .getBytes(StandardCharsets.UTF_8)));
+        assertThatThrownBy(() -> service.submit(START_URI.toASCIIString(), CATEGORY_ID))
+                .isInstanceOfSatisfying(ApiException.class, ex -> {
+                    assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.WEB_FETCH_FAILED);
+                    assertThat(ex.getMessage()).contains("404");
+                });
+        verify(documentRepository, never()).insert(any());
+    }
+
+    @Test
+    void submit_fetchBudgetExhausted_mapsToWebFetchTimeout() throws Exception {
+        when(documentRepository.categoryExists(CATEGORY_ID)).thenReturn(true);
+        fetcher.scriptAlways(new FetchedPage(302, null, "/next", new byte[0]));
+        fetcher.sleepMillisPerFetch = 400;
+        var validator = new WebUrlValidator(new MappingHostResolver(), new StandardPrivateAddressPolicy(),
+                new WebIngestProperties(true, 3, 5, 15, 5_242_880L, 1, List.of()));
+        var timed = new WebPageIngestService(validator, fetcher, new HtmlTextExtractor(),
+                documentRepository, contentStore, worker,
+                new WebIngestProperties(true, 3, 5, 15, 5_242_880L, 1, List.of()));
+        assertThatThrownBy(() -> timed.submit(START_URI.toASCIIString(), CATEGORY_ID))
+                .isInstanceOfSatisfying(ApiException.class, ex ->
+                        assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.WEB_FETCH_TIMEOUT));
+        verify(documentRepository, never()).insert(any());
+    }
+
+    @Test
     void submit_nonHtmlContent_rejectedWith422() {
         when(documentRepository.categoryExists(CATEGORY_ID)).thenReturn(true);
         fetcher.script(START_URI, new FetchedPage(200, "application/pdf", null, new byte[0]));
@@ -206,21 +236,36 @@ class WebPageIngestServiceTest {
         }
     }
 
-    /** 按URI 脚本化响应的抓取桩：记录每次抓取的 URI。 */
+    /** 按URI 脚本化响应的抓取桩：记录每次抓取的 URI 与预算。 */
     private static class ScriptedFetcher implements PageFetcher {
         final List<URI> uris = new CopyOnWriteArrayList<>();
+        final List<java.time.Duration> budgets = new CopyOnWriteArrayList<>();
         final java.util.Map<URI, FetchedPage> script = new java.util.HashMap<>();
         volatile FetchedPage always;
         volatile PageFetchException throwOnNext;
+        volatile long sleepMillisPerFetch;
 
         @Override
         public FetchedPage fetch(URI uri) {
-            uris.add(uri);
-            if (throwOnNext != null) {
-                throw throwOnNext;
+            return fetch(uri, null);
+        }
+
+        @Override
+        public FetchedPage fetch(URI uri, java.time.Duration budget) {
+            budgets.add(budget);
+            if (sleepMillisPerFetch > 0) {
+                try {
+                    Thread.sleep(sleepMillisPerFetch);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
             }
+            uris.add(uri);
             if (always != null) {
                 return always;
+            }
+            if (throwOnNext != null) {
+                throw throwOnNext;
             }
             FetchedPage page = script.get(uri);
             if (page == null) {

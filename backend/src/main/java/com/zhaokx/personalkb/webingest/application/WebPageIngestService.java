@@ -16,8 +16,10 @@ import com.zhaokx.personalkb.webingest.domain.PageFetcher;
 import java.net.URI;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -146,13 +148,24 @@ public class WebPageIngestService {
                 ErrorCode.WEB_PAGE_NO_TEXT.name(), NO_TEXT_MESSAGE, title, true);
     }
 
-    /** 抓取并手动跟重定向：每一跳先做完整 URL 校验（8.2），超过上限报 WEB_REDIRECT_TOO_MANY。 */
+    /** 抓取并手动跟重定向：每跳完整 URL 校验；非 2xx 最终响应报 WEB_FETCH_FAILED 不建记录；总时长受 maxFetchDurationSeconds 限制。 */
     private FetchedTarget fetchFollowingRedirects(URI start) {
+        long deadlineNanos = System.nanoTime()
+                + TimeUnit.SECONDS.toNanos(properties.maxFetchDurationSeconds());
         URI current = start;
         int redirects = 0;
         while (true) {
-            FetchedPage page = pageFetcher.fetch(current);
+            Duration remaining = Duration.ofNanos(deadlineNanos - System.nanoTime());
+            if (remaining.isZero() || remaining.isNegative()) {
+                throw new PageFetchException(ErrorCode.WEB_FETCH_TIMEOUT,
+                        "网页抓取总时长超过上限（" + properties.maxFetchDurationSeconds() + " 秒）");
+            }
+            FetchedPage page = pageFetcher.fetch(current, remaining);
             if (!page.isRedirect()) {
+                if (!page.isSuccess()) {
+                    throw new PageFetchException(ErrorCode.WEB_FETCH_FAILED,
+                            "目标页面返回错误状态码 " + page.statusCode() + "，本次未采集");
+                }
                 return new FetchedTarget(current, page);
             }
             if (redirects >= properties.maxRedirects()) {

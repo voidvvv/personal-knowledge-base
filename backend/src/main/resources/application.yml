@@ -84,4 +84,5 @@ app:
     connect-timeout-seconds: ${WEB_INGEST_CONNECT_TIMEOUT_SECONDS:5}
     response-timeout-seconds: ${WEB_INGEST_RESPONSE_TIMEOUT_SECONDS:15}
     max-content-bytes: ${WEB_INGEST_MAX_CONTENT_BYTES:5242880}
+    max-fetch-duration-seconds: ${WEB_INGEST_MAX_FETCH_DURATION_SECONDS:60}
     extra-blocked-hosts: ${WEB_INGEST_EXTRA_BLOCKED_HOSTS:}

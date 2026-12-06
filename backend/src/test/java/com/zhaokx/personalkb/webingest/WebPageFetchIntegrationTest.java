@@ -75,6 +75,8 @@ class WebPageFetchIntegrationTest extends com.zhaokx.personalkb.AbstractIntegrat
                 "http://internal.test/secret"));
         server.createContext("/redirect-loop", exchange -> respond(exchange, 302, null, "", "/redirect-loop"));
         server.createContext("/pdf", exchange -> respond(exchange, 200, "application/pdf", "%PDF-1.4 fake"));
+        server.createContext("/notfound", exchange -> respond(exchange, 404, "text/html; charset=utf-8",
+                "<html><head><title>404 错误页</title></head><body><p>页面不存在</p></body></html>"));
         server.createContext("/notext", exchange -> respond(exchange, 200, "text/html; charset=utf-8",
                 "<html><body><script>var a=1;</script></body></html>"));
         java.util.concurrent.atomic.AtomicInteger version = new java.util.concurrent.atomic.AtomicInteger();
@@ -286,6 +288,15 @@ class WebPageFetchIntegrationTest extends com.zhaokx.personalkb.AbstractIntegrat
         long before = documentCount();
         var response = post("{\"url\":\"http://web-fixture.test:" + port + "/pdf\",\"categoryId\":\"" + categoryId + "\"}", 422);
         assertThat(response.path("code").asString()).isEqualTo("WEB_CONTENT_TYPE_UNSUPPORTED");
+        assertThat(documentCount()).isEqualTo(before);
+    }
+
+    @Test
+    void http404Page_rejectedWithFetchFailed_countUnchanged() throws Exception {
+        String categoryId = createCategory();
+        long before = documentCount();
+        var response = post("{\"url\":\"http://web-fixture.test:" + port + "/notfound\",\"categoryId\":\"" + categoryId + "\"}", 502);
+        assertThat(response.path("code").asString()).isEqualTo("WEB_FETCH_FAILED");
         assertThat(documentCount()).isEqualTo(before);
     }
 

@@ -48,7 +48,7 @@ class WebUrlValidatorTest {
 
     private WebUrlValidator validator(List<String> extraBlocked) {
         return new WebUrlValidator(stubResolver, new StandardPrivateAddressPolicy(),
-                new WebIngestProperties(true, 3, 5, 15, 5_242_880L, extraBlocked));
+                new WebIngestProperties(true, 3, 5, 15, 5_242_880L, 60, extraBlocked));
     }
 
     private ErrorCode codeOf(String url, List<String> extraBlocked) {
@@ -148,7 +148,7 @@ class WebUrlValidatorTest {
             throw new BlockedHostException(host);
         };
         WebUrlValidator validator = new WebUrlValidator(guarded, new StandardPrivateAddressPolicy(),
-                new WebIngestProperties(true, 3, 5, 15, 5_242_880L, List.of()));
+                new WebIngestProperties(true, 3, 5, 15, 5_242_880L, 60, List.of()));
         assertThatThrownBy(() -> validator.validate("http://anything.example/"))
                 .isInstanceOf(ApiException.class)
                 .extracting(ex -> ((ApiException) ex).getErrorCode())

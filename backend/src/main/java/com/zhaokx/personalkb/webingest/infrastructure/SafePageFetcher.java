@@ -5,12 +5,14 @@ import com.zhaokx.personalkb.webingest.domain.BlockedHostException;
 import com.zhaokx.personalkb.webingest.domain.FetchedPage;
 import com.zhaokx.personalkb.webingest.domain.PageFetchException;
 import com.zhaokx.personalkb.webingest.domain.PageFetcher;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.UnknownHostException;
+import java.time.Duration;
 import java.util.Locale;
 import org.apache.hc.client5.http.ConnectTimeoutException;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
@@ -24,6 +26,7 @@ import org.apache.hc.core5.http.HttpEntity;
  * - 关闭自动重定向（重定向由应用服务逐跳手动处理并重新校验）
  * - 连接超时 5s / 响应超时 15s（10.2 可配）
  * - 响应体限长读取，超过上限抛 WEB_PAGE_TOO_LARGE
+ * - 调用方传入剩余总时长预算时，读取带硬截止，超限抛 WEB_FETCH_TIMEOUT（防慢速滴流）
  * 失败统一翻译成 PageFetchException（携带提交期错误码）。
  */
 public class SafePageFetcher implements PageFetcher, AutoCloseable {
@@ -41,6 +44,15 @@ public class SafePageFetcher implements PageFetcher, AutoCloseable {
 
     @Override
     public FetchedPage fetch(URI uri) {
+        return fetch(uri, null);
+    }
+
+    @Override
+    public FetchedPage fetch(URI uri, Duration remainingBudget) {
+        // 预算为空 = 不限总时长（既有调用方的旧行为）；非空时按本次调用起点折算硬截止
+        long deadlineNanos = remainingBudget == null
+                ? 0L
+                : System.nanoTime() + remainingBudget.toNanos();
         HttpGet get = new HttpGet(uri);
         get.setHeader("User-Agent", USER_AGENT);
         get.setHeader("Accept", ACCEPT);
@@ -51,7 +63,7 @@ public class SafePageFetcher implements PageFetcher, AutoCloseable {
                 String location = response.getHeader("Location") == null
                         ? null
                         : response.getHeader("Location").getValue();
-                byte[] body = readBounded(response.getEntity());
+                byte[] body = readBounded(response.getEntity(), deadlineNanos);
                 return new FetchedPage(response.getCode(), contentType, location, body);
             });
         } catch (BlockedHostException ex) {
@@ -81,13 +93,16 @@ public class SafePageFetcher implements PageFetcher, AutoCloseable {
         return semicolon < 0 ? value.trim() : value.substring(0, semicolon).trim();
     }
 
-    /** 限长读取：读到上限即停（8.2），超过上限判 WEB_PAGE_TOO_LARGE。 */
-    private byte[] readBounded(HttpEntity entity) throws IOException {
+    /** 限长读取：读到上限即停（8.2），超过上限判 WEB_PAGE_TOO_LARGE；带预算时超时判 WEB_FETCH_TIMEOUT。 */
+    private byte[] readBounded(HttpEntity entity, long deadlineNanos) throws IOException {
         if (entity == null) {
             return new byte[0];
         }
         try (InputStream content = entity.getContent()) {
-            byte[] read = content.readNBytes((int) maxContentBytes + 1);
+            InputStream checked = deadlineNanos > 0
+                    ? new DeadlineInputStream(content, deadlineNanos)
+                    : content;
+            byte[] read = checked.readNBytes((int) maxContentBytes + 1);
             if (read.length > (int) maxContentBytes) {
                 throw new PageFetchException(ErrorCode.WEB_PAGE_TOO_LARGE,
                         "页面超过大小上限 " + maxContentBytes + " 字节");
@@ -99,5 +114,34 @@ public class SafePageFetcher implements PageFetcher, AutoCloseable {
     @Override
     public void close() throws Exception {
         httpClient.close();
+    }
+
+    /** 硬截止读取流：每次 read 前查总时长预算，超限抛 WEB_FETCH_TIMEOUT（防慢速滴流长时间占用线程）。 */
+    private static final class DeadlineInputStream extends FilterInputStream {
+        private final long deadlineNanos;
+
+        DeadlineInputStream(InputStream in, long deadlineNanos) {
+            super(in);
+            this.deadlineNanos = deadlineNanos;
+        }
+
+        @Override
+        public int read() throws IOException {
+            checkDeadline();
+            return super.read();
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            checkDeadline();
+            return super.read(b, off, len);
+        }
+
+        private void checkDeadline() throws IOException {
+            if (System.nanoTime() >= deadlineNanos) {
+                throw new PageFetchException(ErrorCode.WEB_FETCH_TIMEOUT,
+                        "网页抓取总时长超过上限，已中止读取");
+            }
+        }
     }
 }

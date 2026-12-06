@@ -13,11 +13,15 @@ public record WebIngestProperties(
         int connectTimeoutSeconds,
         int responseTimeoutSeconds,
         long maxContentBytes,
+        int maxFetchDurationSeconds,
         List<String> extraBlockedHosts) {
 
     public WebIngestProperties {
         if (maxRedirects < 0) {
             throw new IllegalArgumentException("WEB_INGEST_MAX_REDIRECTS 必须非负");
+        }
+        if (maxFetchDurationSeconds <= 0) {
+            throw new IllegalArgumentException("WEB_INGEST_MAX_FETCH_DURATION_SECONDS 必须为正数");
         }
         extraBlockedHosts = extraBlockedHosts == null ? List.of() : List.copyOf(extraBlockedHosts);
     }

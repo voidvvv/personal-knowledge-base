@@ -55,14 +55,21 @@ class PropertiesValidationTest {
 
     @Test
     void webIngestMaxRedirects_mustBeNonNegative() {
-        assertThatThrownBy(() -> new WebIngestProperties(true, -1, 5, 15, 1024L, List.of()))
+        assertThatThrownBy(() -> new WebIngestProperties(true, -1, 5, 15, 1024L, 60, List.of()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("WEB_INGEST_MAX_REDIRECTS");
     }
 
     @Test
+    void webIngestMaxFetchDuration_mustBePositive() {
+        assertThatThrownBy(() -> new WebIngestProperties(true, 3, 5, 15, 1024L, 0, List.of()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("WEB_INGEST_MAX_FETCH_DURATION_SECONDS");
+    }
+
+    @Test
     void webIngestNullHosts_normalizedToEmptyImmutableList() {
-        var properties = new WebIngestProperties(true, 3, 5, 15, 1024L, null);
+        var properties = new WebIngestProperties(true, 3, 5, 15, 1024L, 60, null);
         assertThat(properties.extraBlockedHosts()).isEmpty();
     }
 }
