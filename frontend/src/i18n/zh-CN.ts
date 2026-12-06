@@ -59,10 +59,10 @@ export const MESSAGES = {
     citationsEmpty: '本次回答没有引用来源',
     jumpToChunk: '查看切片',
     documentDeleted: '引用的文档已被删除，以下为回答时的内容快照',
-    noDocsHint: '该知识库暂无知识，回答可能说明未检索到内容',
     examplesTitle: '示例问题',
     streaming: '生成中…',
     selectAll: '全选',
+    selectedGuide: '已选择 {n} 个知识库，输入问题开始提问',
   },
   kb: {
     newButton: '新建知识库',

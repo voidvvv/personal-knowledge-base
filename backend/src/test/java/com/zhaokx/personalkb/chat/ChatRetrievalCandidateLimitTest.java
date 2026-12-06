@@ -8,7 +8,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * 16.11 候选放大公式：候选数 = min(RAG_CANDIDATE_LIMIT × 库数, 50)。
- * 单库 = 配置原值（与 v1 行为一致），多库线性放大、封顶 50。
+ * 公式照 16.9/16.11 字面实现，封顶对任意库数生效（配置 >50 时单库也封到 50）；
+ * 默认 10 时单库与 v1 行为一致。
  */
 class ChatRetrievalCandidateLimitTest {
 

@@ -59,6 +59,7 @@ public class JdbcChatSessionRepository implements ChatSessionRepository {
     public List<UUID> findCategoryIds(UUID sessionId) {
         return jdbcClient.sql("""
                 SELECT category_id FROM chat_session_category WHERE session_id = :sessionId
+                ORDER BY category_id ASC
                 """)
                 .param("sessionId", sessionId)
                 .query((rs, rowNum) -> (UUID) rs.getObject("category_id"))

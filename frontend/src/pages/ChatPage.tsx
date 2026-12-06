@@ -57,14 +57,15 @@ export default function ChatPage() {
           >
             {MESSAGES.chat.clearSession}
           </Button>
-          <Alert type='info' style={{ display: 'none' }} />
         </div>
         {chat.messages.length === 0 && (
           <Alert
             type='info'
             showIcon
             data-testid='chat-guide'
-            title={hasSelection ? MESSAGES.chat.noDocsHint : MESSAGES.chat.selectGuide}
+            title={hasSelection
+              ? MESSAGES.chat.selectedGuide.replace('{n}', String(selectedCategoryIds.length))
+              : MESSAGES.chat.selectGuide}
           />
         )}
         <MessageList messages={chat.messages} onRetry={send} />

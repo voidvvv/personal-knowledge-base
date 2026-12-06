@@ -65,6 +65,18 @@ describe("ChatPage", () => {
     expect((textarea as HTMLTextAreaElement).disabled).toBe(true)
   })
 
+  /** 16.11：已选集合但未提问时，引导提示显示已选知识库个数。 */
+  it('guideState_withSelection_showsSelectedCount', async () => {
+    useUiStore.setState({
+      isSidebarCollapsed: false,
+      selectedCategoryIds: ['3f2504e0-4f89-11d3-9a0c-0305e82c8888', '4f2504e0-4f89-11d3-9a0c-0305e82c7777'],
+    })
+    renderWithProviders(<ChatPage />)
+    expect(screen.getByTestId('chat-guide')).toHaveTextContent('已选择 2 个知识库，输入问题开始提问')
+    const textarea = screen.getByRole('textbox')
+    expect((textarea as HTMLTextAreaElement).disabled).toBe(false)
+  })
+
   it('sendFlow_createsSession_thenStreams', async () => {
     useUiStore.setState({ isSidebarCollapsed: false, selectedCategoryIds: ['3f2504e0-4f89-11d3-9a0c-0305e82c8888'] })
     streamMock.mockImplementation(async (_body, handlers) => {

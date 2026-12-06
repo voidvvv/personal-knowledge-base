@@ -57,7 +57,8 @@ public class ChatRetrievalService {
 
     /**
      * 16.11 候选放大公式：min(RAG_CANDIDATE_LIMIT × 库数, 50)。
-     * 单库 = 原配置值（行为不变），多库线性放大、封顶 50。
+     * 公式照 16.9/16.11 字面实现：封顶对任意库数生效，配置 >50 时单库候选数也封到 50
+     * （默认 10 时单库与 v1 一致）；阈值与 topK 不随库数变。
      */
     public static int candidateLimitFor(int categoryCount, int configuredLimit) {
         if (categoryCount < 1) {
