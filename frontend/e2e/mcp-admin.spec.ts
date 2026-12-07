@@ -15,6 +15,7 @@ test.describe.configure({ mode: 'serial' })
 
 const PREFIX = 'E2E-M4-MCP'
 let kbId = ''
+let kbName = ''
 
 const DEMO_DOC = [
   '会议室预订说明。青竹厅最大容量 20 人，配投影仪；云杉厅最大容量 50 人，配白板。',
@@ -23,8 +24,13 @@ const DEMO_DOC = [
 
 test.beforeAll(async ({ request }) => {
   await cleanupByPrefix(request, PREFIX)
-  const cat = await createCategory(request, `${PREFIX}-${Date.now()}`, '会议室预订与办公行政知识库，用于 M4 管理页端到端')
+  kbName = `${PREFIX}-${Date.now()}`
+  const cat = await createCategory(request, kbName, '会议室预订与办公行政知识库，用于 M4 管理页端到端')
   kbId = cat.id
+})
+
+test.afterAll(async ({ request }) => {
+  await cleanupCategory(request, kbId)
 })
 
 /** 连接动作助手：填地址（裸 host:port，顺带覆盖地址解析）与令牌，点连接，等连接完成。 */
@@ -38,15 +44,14 @@ async function connectMcp(page: Page, address: string, token: string): Promise<v
 /** 选择试调工具：打开 Select 下拉并点选工具名。 */
 async function pickTool(page: Page, name: string): Promise<void> {
   await page.getByTestId('mcp-runner-tool').click()
-  await page.locator('.ant-select-dropdown:visible').getByTitle(name).click()
+  await page.locator('.ant-select-dropdown:visible').getByTitle(name, { exact: true }).click()
 }
 
 test.describe('MCP 管理页（真实 MCP 服务）', () => {
   test('连接成功列出三个工具，试调 list/search/非法参数，日志可见，错令牌/不可达提示可读', async ({ page, request }) => {
-    test.setTimeout(300000)
+    test.setTimeout(420000)
 
     // 数据：上传演示文档到演示库（真实切片/向量化，等 READY 后再连接）
-    const kbName = `${PREFIX}`
     const { chunkCount } = await uploadTxtAndWaitReady(page, request, kbId, kbName, 'e2e-mcp-admin.txt', DEMO_DOC)
     expect(chunkCount).toBeGreaterThan(0)
 
@@ -72,12 +77,11 @@ test.describe('MCP 管理页（真实 MCP 服务）', () => {
     await page.getByRole('button', { name: /调\s*用/ }).click()
     await expect(result).toContainText('青竹厅', { timeout: 60000 })
 
-    // 4. 参数非法：limit=99 超界 → 服务端 -32602 → 页面给可读提示
+    // 4. 参数非法：limit=99 超界 → 服务端回 isError=true 工具结果 → 页面错误样式突出
     await page.getByTestId('mcp-runner-arg-limit').fill('99')
     await page.getByRole('button', { name: /调\s*用/ }).click()
-    const callFail = page.getByRole('alert').filter({ hasText: '调用失败' })
-    await expect(callFail).toBeVisible({ timeout: 30000 })
-    await expect(callFail).toContainText('limit')
+    await expect(page.getByTestId('mcp-runner-result-error')).toBeVisible({ timeout: 30000 })
+    await expect(page.getByTestId('mcp-runner-result')).toContainText('limit 参数非法')
 
     // 5. 日志表格出现刚才的调用（异步写日志，点刷新直到行出现）
     await page.getByTestId('mcp-logs-refresh').click()

@@ -94,9 +94,9 @@ export function ToolRunnerCard({ tools, onCall }: ToolRunnerCardProps) {
       </Form>
 
       {outcome.kind === 'done' && (
-        <Space direction="vertical" style={{ width: '100%' }} size={8}>
+        <Space orientation="vertical" style={{ width: '100%' }} size={8}>
           <Typography.Text strong>{MESSAGES.mcp.runnerResultTitle}</Typography.Text>
-          {outcome.isError && <Alert type="error" showIcon message={MESSAGES.mcp.runnerResultError} data-testid="mcp-runner-result-error" />}
+          {outcome.isError && <Alert type="error" showIcon title={MESSAGES.mcp.runnerResultError} data-testid="mcp-runner-result-error" />}
           <pre
             data-testid="mcp-runner-result"
             className={outcome.isError ? 'mcp-result-pre mcp-result-pre-error' : 'mcp-result-pre'}
@@ -113,7 +113,7 @@ export function ToolRunnerCard({ tools, onCall }: ToolRunnerCardProps) {
         </Space>
       )}
       {outcome.kind === 'failed' && (
-        <Alert role="alert" type="error" showIcon message={MESSAGES.mcp.runnerCallFailed} description={outcome.errorText} style={{ marginTop: 16 }} />
+        <Alert role="alert" type="error" showIcon title={MESSAGES.mcp.runnerCallFailed} description={outcome.errorText} style={{ marginTop: 16 }} />
       )}
       {outcome.kind === 'calling' && <Spin style={{ display: 'block', margin: '16px auto' }} />}
     </Card>

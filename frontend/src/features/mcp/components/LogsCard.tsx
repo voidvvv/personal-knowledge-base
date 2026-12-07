@@ -80,7 +80,7 @@ export function LogsCard({ fetchLogs }: LogsCardProps) {
     >
       {errorText !== null && (
         <Alert role="alert" type="error" showIcon
-          message={MESSAGES.mcp.logsRefreshFailed}
+          title={MESSAGES.mcp.logsRefreshFailed}
           description={errorText}
           style={{ marginBottom: 12 }}
         />

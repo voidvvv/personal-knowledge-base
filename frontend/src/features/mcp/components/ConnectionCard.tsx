@@ -73,7 +73,7 @@ export function ConnectionCard({ status, errorText, onConnect }: ConnectionCardP
           role="alert"
           type="error"
           showIcon
-          message={MESSAGES.mcp.connectFailedTitle}
+          title={MESSAGES.mcp.connectFailedTitle}
           description={errorText}
           style={{ marginTop: 16 }}
         />
