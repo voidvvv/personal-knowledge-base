@@ -325,3 +325,76 @@ body {
   color: var(--kb-color-text-secondary);
   font-size: 13px;
 }
+
+/* ============ 16.13.6 徽标：语义色软底胶囊（总览/文档管理状态列共用） ============ */
+.kb-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.kb-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.kb-status-success {
+  background: var(--kb-color-success-soft);
+  color: var(--kb-color-success);
+}
+
+.kb-status-warning {
+  background: var(--kb-color-warning-soft);
+  color: var(--kb-color-warning);
+}
+
+.kb-status-danger {
+  background: var(--kb-color-danger-soft);
+  color: var(--kb-color-danger);
+}
+
+.kb-status-neutral {
+  background: var(--kb-color-hover-bg);
+  color: var(--kb-color-text-secondary);
+  border: 1px solid var(--kb-color-border);
+}
+
+/* ============ 16.13.6 文档管理页：筛选区左右分组、名称列文件图标、重试警告色链接 ============ */
+.kb-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.kb-filter-spacer {
+  flex: 1;
+}
+
+.kb-doc-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kb-doc-name-icon {
+  color: var(--kb-color-text-faint);
+  font-size: 15px;
+}
+
+.kb-retry-link {
+  color: var(--kb-color-warning);
+}
+
+.kb-retry-link:hover {
+  color: var(--kb-color-warning) !important;
+  text-decoration: underline;
+}

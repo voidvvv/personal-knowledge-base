@@ -1,5 +1,5 @@
 import { App, Button, Input, Select, Space, Table, Typography } from 'antd'
-import { ReloadOutlined } from '@ant-design/icons'
+import { FileTextOutlined, ReloadOutlined } from '@ant-design/icons'
 import { useCallback, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { MESSAGES } from '@/i18n/zh-CN'
@@ -22,6 +22,10 @@ import type { DocumentItem } from '@/features/document/schemas'
 
 const SEARCH_DEBOUNCE_MS = 300
 const PAGE_SIZE = 20
+
+/** 16.13.6 表格列样式（类名锁在 global.css）。 */
+const CELL_DIM = () => ({ className: 'kb-cell-dim' })
+const CELL_NUM = () => ({ className: 'kb-cell-num' })
 
 /**
  * 9.3 文档管理页：筛选栏 + 上传弹窗 + 文档表格（状态轮询）+ 详情抽屉。
@@ -75,11 +79,23 @@ export default function DocumentsPage() {
   }, [message, retryMutation])
 
   const columns = [
-    { title: MESSAGES.documents.columns.title, dataIndex: 'title', key: 'title' },
-    { title: MESSAGES.documents.columns.category, dataIndex: 'categoryName', key: 'categoryName' },
+    {
+      title: MESSAGES.documents.columns.title,
+      dataIndex: 'title',
+      key: 'title',
+      onCell: () => ({ className: 'kb-cell-title' }),
+      render: (_: unknown, doc: DocumentItem) => (
+        <span className="kb-doc-name">
+          <FileTextOutlined aria-hidden="true" className="kb-doc-name-icon" />
+          {doc.title}
+        </span>
+      ),
+    },
+    { title: MESSAGES.documents.columns.category, dataIndex: 'categoryName', key: 'categoryName', onCell: CELL_DIM },
     {
       title: MESSAGES.documents.columns.source,
       key: 'source',
+      onCell: CELL_DIM,
       render: (_: unknown, doc: DocumentItem) => (
         <Typography.Text>{doc.sourceType === 'WEB' ? MESSAGES.documents.sourceWeb : MESSAGES.documents.sourceUpload}</Typography.Text>
       ),
@@ -89,11 +105,12 @@ export default function DocumentsPage() {
       key: 'status',
       render: (_: unknown, doc: DocumentItem) => <StatusBadge status={doc.status} reason={doc.errorMessage} />,
     },
-    { title: MESSAGES.documents.columns.chunkCount, dataIndex: 'chunkCount', key: 'chunkCount' },
-    { title: MESSAGES.documents.columns.fileSize, dataIndex: 'fileSize', key: 'fileSize' },
+    { title: MESSAGES.documents.columns.chunkCount, dataIndex: 'chunkCount', key: 'chunkCount', onCell: CELL_NUM },
+    { title: MESSAGES.documents.columns.fileSize, dataIndex: 'fileSize', key: 'fileSize', onCell: CELL_DIM },
     {
       title: MESSAGES.documents.columns.updatedAt,
       key: 'updatedAt',
+      onCell: CELL_DIM,
       render: (_: unknown, doc: DocumentItem) => <Typography.Text>{formatDateTime(doc.updatedAt)}</Typography.Text>,
     },
     {
@@ -101,11 +118,11 @@ export default function DocumentsPage() {
       key: 'actions',
       render: (_: unknown, doc: DocumentItem) => (
         <Space size='small'>
-          <Button size='small' onClick={() => setDetailId(doc.id)}>{MESSAGES.documents.viewAction}</Button>
+          <Button type='link' size='small' onClick={() => setDetailId(doc.id)}>{MESSAGES.documents.viewAction}</Button>
           {doc.status === 'FAILED' && (
-            <Button size='small' onClick={() => void handleRetry(doc)}>{MESSAGES.documents.retryAction}</Button>
+            <Button type='link' size='small' className='kb-retry-link' onClick={() => void handleRetry(doc)}>{MESSAGES.documents.retryAction}</Button>
           )}
-          <Button size='small' danger onClick={() => handleDelete(doc)}>{MESSAGES.documents.deleteAction}</Button>
+          <Button type='link' size='small' danger onClick={() => handleDelete(doc)}>{MESSAGES.documents.deleteAction}</Button>
         </Space>
       ),
     },
@@ -114,7 +131,7 @@ export default function DocumentsPage() {
   return (
     <div>
       <Typography.Title level={1}>{MESSAGES.pages.documents}</Typography.Title>
-      <Space wrap style={{ marginBottom: 16 }}>
+      <div className="kb-filter-bar">
         <CategorySingleSelect
           value={categoryId}
           allowClear
@@ -139,10 +156,11 @@ export default function DocumentsPage() {
           onSearch={(value) => { setSearchText(value); setPage(1) }}
           style={{ width: 240 }}
         />
-        <Button type='primary' onClick={() => setUploadOpen(true)}>{MESSAGES.documents.uploadButton}</Button>
-        <Button onClick={() => setWebOpen(true)}>{MESSAGES.documents.webCollectButton}</Button>
+        <div className="kb-filter-spacer" />
         <Button icon={<ReloadOutlined />} onClick={() => void query.refetch()}>{MESSAGES.documents.refreshAction}</Button>
-      </Space>
+        <Button onClick={() => setWebOpen(true)}>{MESSAGES.documents.webCollectButton}</Button>
+        <Button type='primary' onClick={() => setUploadOpen(true)}>{MESSAGES.documents.uploadButton}</Button>
+      </div>
       {pollTimedOut && (
         <Typography.Paragraph type='warning'>{MESSAGES.documents.pollTimedOut}</Typography.Paragraph>
       )}
