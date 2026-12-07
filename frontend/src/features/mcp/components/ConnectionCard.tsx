@@ -1,6 +1,7 @@
-import { Alert, Button, Card, Form, Input, Tag } from 'antd'
+import { Alert, Button, Card, Form, Input } from 'antd'
 import { useCallback, useState } from 'react'
 import { MESSAGES } from '@/i18n/zh-CN'
+import { SoftBadge } from '@/shared/components/SoftBadge'
 import { LAST_ADDRESS_STORAGE_KEY, parseMcpAddress, type ParsedMcpAddress } from '../address'
 import type { McpEndpoint } from '../client'
 import { MONO_FONT_FAMILY } from '../mono'
@@ -72,7 +73,11 @@ export function ConnectionCard({ status, errorText, onConnect }: ConnectionCardP
               ? MESSAGES.mcp.reconnectButton
               : MESSAGES.mcp.connectButton}
         </Button>
-        {status === 'connected' && <Tag color="success" style={{ marginLeft: 12 }}>{MESSAGES.mcp.connectedTag}</Tag>}
+        {status === 'connected' && (
+          <span style={{ marginLeft: 12 }}>
+            <SoftBadge tone='success' text={MESSAGES.mcp.connectedTag} />
+          </span>
+        )}
       </Form>
       {status === 'error' && errorText !== null && (
         <Alert

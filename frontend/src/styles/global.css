@@ -366,6 +366,20 @@ body {
   border: 1px solid var(--kb-color-border);
 }
 
+/* ============ 16.13.6 MCP 工具 chip：等宽字体 + 令牌软底胶囊（M1 同口径，替代 antd Tag） ============ */
+.kb-tool-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--kb-color-border);
+  border-radius: 999px;
+  background: var(--kb-color-bg);
+  font-size: 12px;
+  color: var(--kb-color-text);
+  white-space: nowrap;
+}
+
 /* ============ 16.13.6 文档管理页：筛选区左右分组、名称列文件图标、重试警告色链接 ============ */
 .kb-filter-bar {
   display: flex;

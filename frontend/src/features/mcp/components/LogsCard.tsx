@@ -1,6 +1,7 @@
-import { Alert, Button, Card, Table, Tag } from 'antd'
+import { Alert, Button, Card, Table } from 'antd'
 import { useEffect, useState } from 'react'
 import { MESSAGES } from '@/i18n/zh-CN'
+import { SoftBadge } from '@/shared/components/SoftBadge'
 import { formatDateTime } from '@/shared/format/time'
 import type { McpLogRow } from '../client'
 
@@ -54,7 +55,7 @@ export function LogsCard({ fetchLogs }: LogsCardProps) {
     { title: MESSAGES.mcp.logsColTool, dataIndex: 'toolName', key: 'toolName' },
     { title: MESSAGES.mcp.logsColStatus, dataIndex: 'statusText', key: 'statusText',
       render: (text: string, record: LogRowView) => (
-        <Tag color={record.status === 'ok' ? 'success' : 'error'}>{text}</Tag>
+        <SoftBadge tone={record.status === 'ok' ? 'success' : 'danger'} text={text} />
       ) },
     { title: MESSAGES.mcp.logsColDuration, dataIndex: 'durationMs', key: 'durationMs',
       render: (value: number) => `${value} ms` },

@@ -1,11 +1,11 @@
-import { Card, Space, Table, Tag, Typography } from 'antd'
+import { Card, Space, Table, Typography } from 'antd'
 import { useCallback } from 'react'
 import { MESSAGES } from '@/i18n/zh-CN'
 import type { McpToolInfo } from '../client'
 import { MONO_FONT_FAMILY } from '../mono'
 import { toSchemaFields, type SchemaField } from '../schemaForm'
 
-/** 16.13.6：工具名/服务地址用等宽字体（栈见 ../mono，评审 C-3 单一出处）；工具 chip 用 Tag 胶囊。 */
+/** 16.13.6：工具名/服务地址用等宽字体（栈见 ../mono，评审 C-3 单一出处）；工具 chip 为令牌软底胶囊（M1 同口径，不用 antd Tag）。 */
 const MONO_STYLE = { fontFamily: MONO_FONT_FAMILY } as const
 
 const FIELD_TYPE_LABELS = {
@@ -48,8 +48,7 @@ export function ToolListCard({ tools }: { tools: McpToolInfo[] }) {
         <div key={tool.name} style={{ marginBottom: 24 }}>
           <Space orientation="vertical" size={4} style={{ width: '100%' }}>
             <Space wrap>
-              <Tag style={MONO_STYLE}>{tool.name}</Tag>
-
+              <span className="kb-tool-chip" style={MONO_STYLE}>{tool.name}</span>
             </Space>
             <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }}>
               {tool.description ?? '-'}

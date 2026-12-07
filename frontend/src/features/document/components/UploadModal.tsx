@@ -1,8 +1,9 @@
-import { App, Button, Modal, Space, Tag, Typography, Upload } from 'antd'
+import { App, Button, Modal, Space, Typography, Upload } from 'antd'
 import { InboxOutlined } from '@ant-design/icons'
 import { useCallback, useRef, useState } from 'react'
 import { CategorySingleSelect } from '@/features/category/components/CategorySingleSelect'
 import { MESSAGES } from '@/i18n/zh-CN'
+import { SoftBadge } from '@/shared/components/SoftBadge'
 import { uploadDocuments } from '../api'
 
 /** 上传白名单与上限（8.1 与需求文档 FR-B1/B3）。 */
@@ -136,7 +137,7 @@ export function UploadModal({ open, defaultCategoryId, onClose, onUploaded }: {
         {entries.map((entry) => (
           <Space key={entry.id} align='center'>
             <Typography.Text>{entry.file.name}</Typography.Text>
-            <Tag color={entry.state === 'ok' ? 'green' : 'red'}>{stateText(entry.state)}</Tag>
+            <SoftBadge tone={entry.state === 'ok' ? 'success' : 'danger'} text={stateText(entry.state)} />
             <Button size='small' onClick={() => removeEntry(entry)}>{MESSAGES.common.cancel}</Button>
           </Space>
         ))}
