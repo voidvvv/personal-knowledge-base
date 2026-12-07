@@ -43,4 +43,12 @@ describe('ToolListCard', () => {
     render(<ToolListCard tools={TOOLS} />)
     expect(screen.getByText(MESSAGES.mcp.fieldNoParams)).toBeInTheDocument()
   })
+
+  /** 16.13.6：入参字段名等宽（代码型片段）。 */
+  it('fieldNameCells_useMonoFont', () => {
+    render(<ToolListCard tools={TOOLS} />)
+    const nameCell = screen.getByText('question').closest('td')
+    expect(nameCell).not.toBeNull()
+    expect(nameCell?.style.fontFamily).toContain('Consolas')
+  })
 })

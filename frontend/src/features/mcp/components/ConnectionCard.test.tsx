@@ -68,3 +68,10 @@ describe('ConnectionCard', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(MESSAGES.mcp.errTokenInvalid)
   })
 })
+
+/** 16.13.3：服务地址输入等宽（代码型片段）。 */
+it('addressInput_usesMonoFont', () => {
+  render(<ConnectionCard status="idle" errorText={null} onConnect={() => {}} />)
+  const input = screen.getByTestId('mcp-address')
+  expect(input.style.fontFamily).toContain('Consolas')
+})

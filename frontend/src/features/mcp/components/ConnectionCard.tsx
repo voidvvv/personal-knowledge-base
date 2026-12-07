@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react'
 import { MESSAGES } from '@/i18n/zh-CN'
 import { LAST_ADDRESS_STORAGE_KEY, parseMcpAddress, type ParsedMcpAddress } from '../address'
 import type { McpEndpoint } from '../client'
+import { MONO_FONT_FAMILY } from '../mono'
 
 /** 16.12 记住地址：只存地址（令牌不持久化）。 */
 const MAX_SAVED_ADDRESS_LENGTH = 2000
@@ -52,7 +53,7 @@ export function ConnectionCard({ status, errorText, onConnect }: ConnectionCardP
             { validator: addressValidator },
           ]}
         >
-          <Input data-testid="mcp-address" placeholder={MESSAGES.mcp.addressPlaceholder} />
+          <Input data-testid="mcp-address" placeholder={MESSAGES.mcp.addressPlaceholder} style={{ fontFamily: MONO_FONT_FAMILY }} />
         </Form.Item>
 
         <Form.Item

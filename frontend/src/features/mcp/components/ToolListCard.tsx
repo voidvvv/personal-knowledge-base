@@ -35,7 +35,7 @@ export function ToolListCard({ tools }: { tools: McpToolInfo[] }) {
     })), [])
 
   const fieldColumns = [
-    { title: MESSAGES.mcp.fieldColName, dataIndex: 'name', key: 'name' },
+    { title: MESSAGES.mcp.fieldColName, dataIndex: 'name', key: 'name', onCell: () => ({ style: MONO_STYLE }) },
     { title: MESSAGES.mcp.fieldColType, dataIndex: 'typeLabel', key: 'typeLabel' },
     { title: MESSAGES.mcp.fieldColRequired, dataIndex: 'requiredText', key: 'requiredText' },
     { title: MESSAGES.mcp.fieldColDesc, dataIndex: 'description', key: 'description' },
