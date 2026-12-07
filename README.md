@@ -244,7 +244,7 @@ MCP 服务（mcp/，V3 里程碑交付）本地开发与测试一律连本地测
 
 ```bash
 # 终端（mcp/ 目录）：连接串值 = .env.dev 五变量拼成 postgres://kb_dev:<密码>@localhost:5433/knowledge_base_dev
-CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE="postgres://kb_dev:<密码>@localhost:5433/knowledge_base_dev" npx wrangler dev
+CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE="postgres://kb_dev:<密码>@localhost:5433/knowledge_base_dev" corepack pnpm exec wrangler dev
 # 端点 http://localhost:8788/mcp；mcp/.dev.vars 只放 ZAI_API_KEY 与 MCP_ALLOWED_ORIGINS（不含数据库连接串）
 ```
 
