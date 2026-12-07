@@ -20,7 +20,7 @@
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      "id": "65ac1d493f7c4e4992e4931439b224ab"
+      "id": "ad5ee8da4faa48759c559bd1d0d852c3"
     }
   ],
   // 默认值（02·16.3/16.4 参数表）；本地 .dev.vars 可覆盖（gitignored）。
