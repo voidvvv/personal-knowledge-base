@@ -4,7 +4,8 @@ import { useState, type KeyboardEvent } from 'react'
 import { MESSAGES } from '@/i18n/zh-CN'
 
 /**
- * 9.3 底部输入区：Enter 发送、Shift+Enter 换行；生成中发送按钮变停止（P1）。
+ * 16.13.6 输入条：圆角 14 胶囊容器（聚焦主色描边+3px 光环），Enter 发送、
+ * Shift+Enter 换行；生成中发送按钮变「停止」次按钮（P1，行为不变）。
  */
 export function ChatInput({
   disabled,
@@ -36,24 +37,27 @@ export function ChatInput({
   }
 
   return (
-    <div className='flex items-end gap-2' data-testid='chat-input'>
-      <Input.TextArea
-        value={value}
-        onChange={(event) => setValue(event.target.value)}
-        placeholder={disabled ? MESSAGES.chat.inputDisabled : MESSAGES.chat.inputPlaceholder}
-        disabled={disabled || isStreaming}
-        autoSize={{ minRows: 1, maxRows: 4 }}
-        onKeyDown={handleKeyDown}
-      />
+    <div className="kb-chat-input" data-testid="chat-input">
+      <div className="kb-chat-input-box">
+        <Input.TextArea
+          value={value}
+          variant="borderless"
+          onChange={(event) => setValue(event.target.value)}
+          placeholder={disabled ? MESSAGES.chat.inputDisabled : MESSAGES.chat.inputPlaceholder}
+          disabled={disabled || isStreaming}
+          autoSize={{ minRows: 1, maxRows: 4 }}
+          onKeyDown={handleKeyDown}
+        />
+      </div>
       {isStreaming ? (
-        <Button onClick={onStop} data-testid='stop-button'>{MESSAGES.chat.stop}</Button>
+        <Button onClick={onStop} data-testid="stop-button">{MESSAGES.chat.stop}</Button>
       ) : (
         <Button
-          type='primary'
+          type="primary"
           icon={<SendOutlined />}
           onClick={submit}
           disabled={!canSend}
-          data-testid='send-button'
+          data-testid="send-button"
         >
           {MESSAGES.chat.send}
         </Button>

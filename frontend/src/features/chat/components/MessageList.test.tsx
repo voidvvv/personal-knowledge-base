@@ -49,3 +49,46 @@ describe('MessageList 渲染安全', () => {
     expect(body.querySelector('script')).toBeNull()
   })
 })
+
+describe('MessageList M5B 流萤结构（16.13.6）', () => {
+  const baseMessage = {
+    id: 'm1',
+    role: 'ASSISTANT' as const,
+    content: '根据记录：离线在第 51 周发布[1]，随后调整[2]。',
+    status: 'COMPLETE' as const,
+    errorMessage: null,
+    usage: null,
+    citations: [],
+  }
+
+  it('userBubble_usesFireflyGradientBubble', () => {
+    renderWithProviders(
+      <MessageList
+        messages={[
+          { id: 'u1', role: 'USER', content: '离线模式哪一周发布？', status: 'COMPLETE', errorMessage: null, usage: null, citations: [] },
+          baseMessage,
+        ]}
+        onRetry={() => {}}
+      />,
+    )
+    const bubble = screen.getByText('离线模式哪一周发布？')
+    expect(bubble).toHaveClass('kb-msg-user-bubble')
+    expect(bubble.closest('.kb-msg-user')).not.toBeNull()
+  })
+
+  it('citationMarks_renderAsSoftPills', () => {
+    renderWithProviders(<MessageList messages={[baseMessage]} onRetry={() => {}} />)
+    const marks = document.querySelectorAll('.kb-cite-mark')
+    expect(marks.length).toBeGreaterThanOrEqual(2)
+    expect(marks[0].textContent).toBe('1')
+    expect(screen.getByTestId('assistant-content').textContent).toContain('第 51 周发布')
+  })
+
+  it('assistantHasNoBubbleBackground', () => {
+    renderWithProviders(<MessageList messages={[baseMessage]} onRetry={() => {}} />)
+    const content = screen.getByTestId('assistant-content')
+    // 助手回答不加气泡：内容直接排在卡片上（无 antd Bubble 包裹）
+    expect(content.closest('.ant-x-bubble')).toBeNull()
+    expect(content.closest('.kb-msg-assistant')).not.toBeNull()
+  })
+})

@@ -1,13 +1,65 @@
-import { Bubble } from '@ant-design/x'
 import { XMarkdown } from '@ant-design/x-markdown'
-import { Alert, Typography } from 'antd'
+import type { ComponentProps } from '@ant-design/x-markdown'
+import { Alert, Button, Typography } from 'antd'
+import { Children, cloneElement, isValidElement } from 'react'
+import type { ReactNode } from 'react'
 import { MESSAGES } from '@/i18n/zh-CN'
 import { CitationPanel } from './CitationPanel'
 import type { ChatMessageView } from '../chatStore'
 
 /**
- * 9.3 消息流：用户/助手气泡、流式 Markdown 渲染、错误与重试、引用折叠区。
+ * 16.13.6 消息流：用户气泡（渐变底白字 16/16/4/16、右对齐、最大宽 640、发光阴影）；
+ * 助手回答不加气泡直接排在卡片上，引用角标 [n] 渲染成主色浅底小圆角标。
  */
+
+function renderMarkedText(text: string): ReactNode[] {
+  const parts = text.split(/\[(\d+)\]/)
+  if (parts.length === 1) {
+    return [text]
+  }
+  return parts.map((part, index) => {
+    if (index % 2 === 1) {
+      return (
+        <span key={`cite-${index}-${part}`} className="kb-cite-mark" data-cite-mark={part}>
+          {part}
+        </span>
+      )
+    }
+    return part
+  })
+}
+
+/** 递归遍历渲染树，把文本节点里的 [n] 换成角标（不改动非文本子树）。 */
+function withCitationMarks(children: ReactNode): ReactNode {
+  return Children.map(children, (child) => {
+    if (typeof child === 'string') {
+      return renderMarkedText(child)
+    }
+    if (isValidElement(child)) {
+      const element = child as React.ReactElement<{ children?: ReactNode }>
+      if (element.props.children !== undefined) {
+        return cloneElement(element, undefined, withCitationMarks(element.props.children))
+      }
+    }
+    return child
+  })
+}
+
+type MarkdownPartProps = ComponentProps
+
+/**
+ * p / li 级自定义渲染：仅做角标替换，不改变内容含义。
+ * XMarkdown 专有 props（domNode/streamStatus 等）不透传到 DOM；markdown 生成的
+ * p/li 本身不带属性，样式经容器 .x-markdown 的默认样式生效。
+ */
+function CitedParagraph({ children }: MarkdownPartProps) {
+  return <p>{withCitationMarks(children)}</p>
+}
+
+function CitedListItem({ children }: MarkdownPartProps) {
+  return <li>{withCitationMarks(children)}</li>
+}
+
 export function MessageList({
   messages,
   onRetry,
@@ -16,46 +68,48 @@ export function MessageList({
   onRetry: (question: string) => void
 }) {
   const lastUserQuestion = () => {
-    const lastUser = [...messages].reverse().find((m) => m.role === "USER")
-    return lastUser?.content ?? ""
+    const lastUser = [...messages].reverse().find((m) => m.role === 'USER')
+    return lastUser?.content ?? ''
   }
   return (
-    <div className="flex flex-col gap-3">
+    <div className="kb-msg-list">
       {messages.map((message) => {
         if (message.role === 'USER') {
           return (
-            <div key={message.id} className='flex justify-end'>
-              <Bubble placement='end' content={message.content} />
+            <div key={message.id} className="kb-msg-user">
+              <div className="kb-msg-user-bubble">{message.content}</div>
             </div>
           )
         }
         return (
-          <div key={message.id} className='flex flex-col gap-1' data-testid='assistant-bubble'>
-            <Bubble placement='start' variant='filled' content={
-              <div data-testid='assistant-content'>
-                <XMarkdown
-                  content={message.content}
-                  escapeRawHtml
-                  openLinksInNewTab
-                  dompurifyConfig={{ ALLOWED_URI_REGEXP: /^(?:https?:)/i }}
-                />
+          <div key={message.id} className="kb-msg-assistant" data-testid="assistant-bubble">
+            <div className="kb-msg-assistant-body" data-testid="assistant-content">
+              <XMarkdown
+                content={message.content}
+                escapeRawHtml
+                openLinksInNewTab
+                dompurifyConfig={{ ALLOWED_URI_REGEXP: /^(?:https?:)/i }}
+                components={{ p: CitedParagraph, li: CitedListItem }}
+              />
+            </div>
+            {message.status === 'STREAMING' && (
+              <div className="kb-msg-streaming">
+                <span className="kb-msg-streaming-dots" aria-hidden="true"><i /><i /><i /></span>
+                <Typography.Text type="secondary">{MESSAGES.chat.streaming}</Typography.Text>
               </div>
-            } />
+            )}
             {message.status === 'ERROR' && (
               <Alert
-                type='error'
+                type="error"
                 showIcon
                 title={message.errorMessage ?? MESSAGES.chat.streamFailed}
-                data-testid='error-alert'
+                data-testid="error-alert"
               />
             )}
             {message.status === 'ERROR' && (
-              <button type='button' onClick={() => onRetry(lastUserQuestion())} data-testid='retry-button'>
+              <Button size="small" onClick={() => onRetry(lastUserQuestion())} data-testid="retry-button">
                 {MESSAGES.chat.retry}
-              </button>
-            )}
-            {message.status === 'STREAMING' && (
-              <Typography.Text type='secondary'>{MESSAGES.chat.streaming}</Typography.Text>
+              </Button>
             )}
             <CitationPanel citations={message.citations} />
           </div>
