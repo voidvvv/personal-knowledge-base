@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Col, Empty, Row, Skeleton, Space, Typography } from 'antd'
+import { Alert, Button, Card, Col, Empty, Row, Skeleton, Typography } from 'antd'
 import { AppstoreOutlined, CloudUploadOutlined, DatabaseOutlined, FileTextOutlined, GlobalOutlined, MessageOutlined, ReloadOutlined, WarningOutlined } from '@ant-design/icons'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
@@ -172,8 +172,13 @@ export default function OverviewPage() {
           </Row>
           <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
             <Col span={24}>
-              <Card title={MESSAGES.overview.quickTitle}>
-                <Space wrap size={12}>
+              <Card title={(
+                <div className="kb-card-head">
+                  <span className="kb-card-head-title">{MESSAGES.overview.quickTitle}</span>
+                  <span className="kb-card-head-sub">{MESSAGES.overview.quickSubHead}</span>
+                </div>
+              )}>
+                <div className="kb-quick-row">
                   <QuickCard
                     icon={<CloudUploadOutlined />}
                     title={MESSAGES.overview.quickUpload}
@@ -192,13 +197,18 @@ export default function OverviewPage() {
                     sub={MESSAGES.overview.quickChatSub}
                     onClick={handleStartChat}
                   />
-                </Space>
+                </div>
               </Card>
             </Col>
           </Row>
           <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
             <Col span={24}>
-              <Card title={MESSAGES.overview.recentTitle}>
+              <Card title={(
+                <div className="kb-card-head">
+                  <span className="kb-card-head-title">{MESSAGES.overview.recentTitle}</span>
+                  <span className="kb-card-head-sub">{MESSAGES.overview.recentSubHead}</span>
+                </div>
+              )}>
                 <div data-testid="recent-list">
                   {recentDocs.map((doc: DocumentItem) => (
                     <div

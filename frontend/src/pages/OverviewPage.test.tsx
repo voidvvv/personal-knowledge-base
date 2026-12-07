@@ -204,6 +204,28 @@ describe('OverviewPage', () => {
       expect(screen.getByText(/点击或拖拽文件到此处上传/)).toBeInTheDocument()
     })
   })
+
+  it('quickCards_stackedLayoutAndEqualWidthRow_M2', async () => {
+    vi.mocked(fetchCategories).mockResolvedValue({ items: [kb], total: 1, page: 1, limit: 10 })
+    mockFetchDocumentsByParams({ recent: [] })
+    renderOverview()
+    await screen.findByText(MESSAGES.overview.quickUpload)
+    // M2：三卡在普通 flex 行容器里（antd Space 的 .ant-space-item 会隔断 flex:1）
+    const row = document.querySelector('.kb-quick-row')
+    expect(row).not.toBeNull()
+    expect(row?.classList.contains('ant-space')).toBe(false)
+    expect(row?.querySelectorAll('.kb-quick-card')).toHaveLength(3)
+    // M2：标题与副文案在 .kb-quick-main 内块级堆叠（效果图 .q-title/.q-sub 上下排）
+    const mains = row?.querySelectorAll('.kb-quick-main')
+    expect(mains).toHaveLength(3)
+    for (const main of mains ?? []) {
+      expect(main.querySelector('.kb-quick-title')).not.toBeNull()
+      expect(main.querySelector('.kb-quick-sub')).not.toBeNull()
+    }
+    // 裁决文案组：卡头说明（「最近 24 小时」按实现真实语义改写）
+    expect(screen.getByText(MESSAGES.overview.quickSubHead)).toBeInTheDocument()
+    expect(screen.getByText(MESSAGES.overview.recentSubHead)).toBeInTheDocument()
+  })
 })
 describe('OverviewPage M5B 流萤结构（16.13.6 总览页）', () => {
   it('statCards_useFireflyStructure_classes', async () => {

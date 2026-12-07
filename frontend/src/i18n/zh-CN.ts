@@ -7,6 +7,8 @@ export const MESSAGES = {
   appBrandGlyph: '知',
   layout: {
     toggleSidebar: '折叠侧边栏',
+    workspaceLabel: '工作区',
+    sideFootNote: '本地运行',
   },
   theme: {
     label: '主题',
@@ -44,8 +46,11 @@ export const MESSAGES = {
     statsActive: '处理中 / 失败',
     statsActiveHintFailed: '有 {n} 个文档处理失败，点击查看',
     recentTitle: '最近上传',
+    recentSubHead: '按上传时间从新到旧',
     recentEmpty: '还没有文档，上传第一份资料试试',
     quickTitle: '常用入口',
+    quickTitle: '常用入口',
+    quickSubHead: '最常用的三个操作',
     quickUpload: '去上传文档',
     quickWeb: '去采集网页',
     quickChat: '去测试对话',

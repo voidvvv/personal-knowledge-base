@@ -229,6 +229,13 @@ body {
   margin-top: 2px;
 }
 
+/* 常用入口行：普通 flex 容器（antd Space 的 item 包裹层会隔断 flex:1，评审 M2）。 */
+.kb-quick-row {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
 .kb-quick-card {
   flex: 1;
   min-width: 200px;
@@ -242,6 +249,14 @@ body {
   cursor: pointer;
   box-shadow: var(--kb-shadow-card);
   transition: transform .15s, box-shadow .15s, border-color .15s;
+}
+
+/* 标题 + 副文案块级堆叠（效果图 .q-title/.q-sub 上下排，评审 M2）。 */
+.kb-quick-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .kb-quick-card:hover {
@@ -274,12 +289,30 @@ body {
   color: var(--kb-color-text-secondary);
 }
 
+/* 卡头说明文字（效果图 card-head .sub；「最近 24 小时」按实现真实语义改写，裁决 2）。 */
+.kb-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.kb-card-head-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--kb-color-heading);
+}
+
+.kb-card-head-sub {
+  font-size: 12px;
+  color: var(--kb-color-text-faint);
+}
+
 .kb-recent-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 12px 8px;
+  padding: 12px 20px;
   border-bottom: 1px solid var(--kb-color-border);
   cursor: pointer;
 }
