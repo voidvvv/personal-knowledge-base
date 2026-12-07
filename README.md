@@ -232,7 +232,7 @@ KB_PROXY_TARGET=http://localhost:8081 KB_E2E_API_ORIGIN=http://localhost:8081 KB
 
 > PowerShell 用户：五个 DB 变量与 `SERVER_PORT` 用 `$env:名字 = '值'` 设进当前进程（照第三节的手法，密钥从 Machine 级补读），再 `.\mvnw.cmd spring-boot:run`；前端与端到端同理（`$env:KB_PROXY_TARGET` 等）。
 
-> M4 起（2026-12-07）：e2e 全量跑 MCP 管理页用例还需两个变量——MCP 服务（wrangler dev）在跑且带 `KB_M4_MCP_URL=http://localhost:8789` 与 `KB_M4_MCP_TOKEN=<本地令牌>`（`node scripts/issue-local-token.mjs` 签发；未设令牌时该用例整组跳过，不算失败）。MCP 服务允许来源要含页面前端端口：本地在 gitignored 的 `mcp/.dev.vars` 的 `MCP_ALLOWED_ORIGINS` 里追加（见下节）。
+> M4 起（2026-12-07；评审批次 S-1/S-3 同日修订）：e2e 全量跑 MCP 管理页用例还需两个变量——MCP 服务（wrangler dev）在跑且带 `KB_M4_MCP_URL=http://localhost:8789` 与 `KB_M4_MCP_TOKEN=<本地令牌>`（`node scripts/issue-local-token.mjs --label m4-e2e --db <库名>` 签发——用例的日志断言按令牌标签匹配，默认 `m4-e2e`，签发其他标签时须设 `KB_M4_TOKEN_LABEL` 同步；未设令牌时该用例整组跳过，不算失败）。MCP 服务允许来源要含页面前端端口：本地在 gitignored 的 `mcp/.dev.vars` 的 `MCP_ALLOWED_ORIGINS` 里追加（见下节）。不可达地址夹具默认动态向系统申请空闲端口（评审 S-1 修改——MCP 服务被编排到 8791 也不再冲突），需要固定死地址时可用 `KB_M4_MCP_DEAD_URL` 指定。
 
 > e2e 连跑时后端进程建议带限流放宽三变量（快速连跑限流器会 429：删除被吞、建会话被拒）：`RATE_LIMIT_DEFAULT_PER_MINUTE=600 RATE_LIMIT_CHAT_PER_MINUTE=600 RATE_LIMIT_INGEST_PER_MINUTE=120`（2026-12-07 补充，根因见 docs/04 二十七章）。
 
