@@ -225,6 +225,11 @@ KB_PROXY_TARGET=http://localhost:8081 KB_E2E_API_ORIGIN=http://localhost:8081 KB
 
 > 注意：前端不在默认 5173 端口时（如 5174），后端进程环境要加 `CORS_ALLOWED_ORIGINS=http://localhost:5173,http://localhost:5174`（跨站写校验默认只放行 5173；该变量非空时完全覆盖默认列表，5173 也要带上）。
 
+> 注意：端到端连跑时后端要放限流余量，否则快速多遍/全量会把 127.0.0.1 的令牌桶打爆，从第 7-8 遍起
+> 陆续 429（表现：对话页气泡报"生成失败"、切库确认 DELETE 静默失败、建库 429），看起来像偶发失败。
+> 给后端进程加 `RATE_LIMIT_DEFAULT_PER_MINUTE=600 RATE_LIMIT_CHAT_PER_MINUTE=600
+> RATE_LIMIT_INGEST_PER_MINUTE=120`（2026-12-07 第二十六章的偶发失败修复批次定位并验证）。
+
 > PowerShell 用户：五个 DB 变量与 `SERVER_PORT` 用 `$env:名字 = '值'` 设进当前进程（照第三节的手法，密钥从 Machine 级补读），再 `.\mvnw.cmd spring-boot:run`；前端与端到端同理（`$env:KB_PROXY_TARGET` 等）。
 
 测试库账号密码是开发专用值，写进样例与文档即可；**不要把任何模型密钥写进文件**，密钥只在进程环境里流转。
