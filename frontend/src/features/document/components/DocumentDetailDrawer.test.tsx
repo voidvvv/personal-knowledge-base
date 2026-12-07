@@ -75,6 +75,11 @@ describe('DocumentDetailDrawer', () => {
     })
     expect(screen.getAllByText(MESSAGES.documents.drawerFieldModel).length).toBeGreaterThan(0)
     expect((await screen.findAllByText(/切片正文内容/)).length).toBeGreaterThan(0)
+    // 复核批次（2026-12-07）：切片列表从弃用的 antd List 迁移到 antd 6.6+ 推荐的 Listy
+    // （弃用告警 [antd: List] … use Listy instead 的回归锁：列表根节点是 .ant-listy，
+    // 再无 .ant-list 元素）
+    expect(document.querySelector('.ant-listy')).not.toBeNull()
+    expect(document.querySelector('.ant-list')).toBeNull()
     // 创建时间本地化显示：YYYY-MM-DD HH:mm，不再是原始 ISO 字符串
     expect(screen.getByText(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)).toBeInTheDocument()
     expect(screen.queryByText(/2026-12-05T/)).not.toBeInTheDocument()

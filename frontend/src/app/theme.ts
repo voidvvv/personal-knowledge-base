@@ -70,6 +70,13 @@ export function buildAntdTheme(resolved: ResolvedTheme): ThemeConfig {
       Select: {
         borderRadius: PILL_RADIUS,
       },
+      // 复核批次（2026-12-07）小项 1：默认卡头统一效果图口径 14px/700（review-m5b N2 / 29.9#7
+      // 的收口）。字号走 Card 组件令牌 headerFontSize；字重 antd 6 无 Card 级令牌（卡头读全局
+      // fontWeightStrong），组件级覆盖不波及其余组件（Modal/按钮等不受影响）。
+      Card: {
+        headerFontSize: 14,
+        fontWeightStrong: 700,
+      },
     },
   }
 }

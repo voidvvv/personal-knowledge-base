@@ -1,4 +1,4 @@
-import { App, Button, Collapse, Descriptions, Drawer, Empty, Input, List, Typography } from 'antd'
+import { App, Button, Collapse, Descriptions, Drawer, Empty, Input, Listy, Typography } from 'antd'
 import { useCallback, useState } from 'react'
 import { MESSAGES } from '@/i18n/zh-CN'
 import { formatBytes } from '@/shared/format/formatBytes'
@@ -102,18 +102,21 @@ export function DocumentDetailDrawer({
             style={{ marginTop: 16, maxWidth: 320 }}
           />
           <Typography.Title level={5} style={{ marginTop: 16 }}>{MESSAGES.documents.drawerChunks}</Typography.Title>
-          <List
-            dataSource={chunkList}
-            locale={{ emptyText: <Empty description={MESSAGES.documents.drawerChunks} /> }}
-            renderItem={(chunk: ChunkItem) => (
-              <List.Item>
+          {/* 复核批次（2026-12-07）：弃用的 antd List 迁移到 antd 6.6+ 推荐的 Listy（同一 antd
+              包内，无新增依赖路径）；rowHoverable=false + item padding 12px 0 保持原 List.Item
+              的观感与交互（List.Item 无悬停底色）。空态沿用同一 Empty。 */}
+          {chunkList.length === 0 ? (
+            <Empty description={MESSAGES.documents.drawerChunks} />
+          ) : (
+            <Listy
+              items={chunkList}
+              rowKey="id"
+              rowHoverable={false}
+              styles={{ item: { padding: '12px 0' } }}
+              itemRender={(chunk: ChunkItem) => (
                 <Collapse size='small' style={{ width: '100%' }} items={[{
                   key: chunk.id,
-                  label: (
-                    <span>
-                      #{chunk.chunkIndex} {chunk.content.slice(0, 60)} ({chunk.charCount})
-                    </span>
-                  ),
+                  label: `#${chunk.chunkIndex} ${chunk.content.slice(0, 60)} (${chunk.charCount})`,
                   children: (
                     <div>
                       <Typography.Paragraph>
@@ -124,9 +127,9 @@ export function DocumentDetailDrawer({
                     </div>
                   ),
                 }]} onChange={(keys) => setExpandedChunkId(keys.length > 0 ? String(keys[0]) : null)} />
-              </List.Item>
-            )}
-          />
+              )}
+            />
+          )}
         </>
       )}
     </Drawer>

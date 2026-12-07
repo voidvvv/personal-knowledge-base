@@ -101,4 +101,16 @@ describe('buildAntdTheme M5B 评审裁决（2026-12-07 第二批）', () => {
       expect(buildAntdTheme(resolved).token?.borderRadius).toBe(10)
     }
   })
+
+  it('cardHeader_14pxBold_perMockup', () => {
+    // 复核批次（2026-12-07）小项 1：默认卡头统一 14px/700（效果图 .card-title 口径）。
+    // 字号走 antd 6 Card 组件令牌 headerFontSize（原默认 fontSizeLG=16）；
+    // 字重 antd 6 无 Card 级字重令牌，卡头读全局 fontWeightStrong，
+    // 组件级覆盖（components.Card.fontWeightStrong）不波及其余组件。
+    for (const resolved of ['light', 'dark'] as const) {
+      const card = buildAntdTheme(resolved).components?.Card
+      expect(card?.headerFontSize).toBe(14)
+      expect(card?.fontWeightStrong).toBe(700)
+    }
+  })
 })
