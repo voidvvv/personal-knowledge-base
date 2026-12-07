@@ -3,6 +3,9 @@ import type { ThemeConfig } from 'antd'
 import { DESIGN_TOKENS, paletteOf } from '@/styles/tokens'
 import type { ResolvedTheme } from '@/shared/theme/types'
 
+/** 胶囊圆角数值（16.13.4 胶囊 999px 的 antd 令牌形态）。 */
+const PILL_RADIUS = 999
+
 /**
  * antd 6 主题配置（16.13.2 / 16.13.4 / 16.13.6）：算法按明暗切换（组件基调），
  * token 按 16.13.2 映射设计变量，组件级按 16.13.6 对应表。
@@ -58,6 +61,14 @@ export function buildAntdTheme(resolved: ResolvedTheme): ThemeConfig {
         headerColor: palette.secondary,
         headerSplitColor: 'transparent',
         rowHoverBg: palette.primarySoft,
+      },
+      // 裁决 1（2026-12-07）：输入控件（输入框/搜索框/下拉选择）改胶囊 999——效果图口径，
+      // 规格文档 16.13.4 的「控件 10px」已同步修订为「输入控件胶囊」。
+      Input: {
+        borderRadius: PILL_RADIUS,
+      },
+      Select: {
+        borderRadius: PILL_RADIUS,
       },
     },
   }

@@ -89,3 +89,16 @@ describe('buildAntdTheme M5B additions (16.13.6)', () => {
     }
   })
 })
+
+describe('buildAntdTheme M5B 评审裁决（2026-12-07 第二批）', () => {
+  it('inputControls_pillRadius_ruling1', () => {
+    // 裁决 1：输入框/搜索框/下拉选择改胶囊 999（效果图口径，16.13.4 已同步修订）。
+    // 按钮/标签/分页等其余控件维持全局 borderRadius 10 + 既有胶囊 CSS。
+    for (const resolved of ['light', 'dark'] as const) {
+      const components = buildAntdTheme(resolved).components
+      expect(components?.Input?.borderRadius).toBe(999)
+      expect(components?.Select?.borderRadius).toBe(999)
+      expect(buildAntdTheme(resolved).token?.borderRadius).toBe(10)
+    }
+  })
+})

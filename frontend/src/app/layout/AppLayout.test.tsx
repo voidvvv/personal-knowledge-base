@@ -2,6 +2,8 @@ import { MemoryRouter } from 'react-router'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
+import { APP_VERSION } from '@/app/version'
+import { useUiStore } from '@/stores/uiStore'
 import { AppLayout } from './AppLayout'
 
 /** 布局骨架（16.13.6/16.13.7）：五项导航、品牌标、顶栏页名、折叠按钮；折叠状态走 uiStore。 */
@@ -55,5 +57,29 @@ describe('AppLayout', () => {
     const banner = screen.getByRole('banner')
     expect(within(banner).getByText('文档管理')).toBeInTheDocument()
     expect(within(banner).queryByText('总览')).toBeNull()
+  })
+
+  /** 裁决 2：侧栏「工作区」分组标签（展开可见、折叠隐藏）。 */
+  it('workspaceLabel_visibleExpanded_hiddenCollapsed', async () => {
+    useUiStore.setState({ isSidebarCollapsed: false, selectedCategoryIds: [] })
+    const user = userEvent.setup()
+    renderLayout()
+    expect(screen.getByText('工作区')).toBeInTheDocument()
+    await user.click(screen.getByLabelText('折叠侧边栏'))
+    expect(screen.queryByText('工作区')).toBeNull()
+  })
+
+  /** 裁决 2：侧栏版本脚注=包信息版本 + 本地运行（不写死版本号；折叠隐藏）。 */
+  it('sidebarFoot_showsPackageVersionAndLocalNote_hiddenCollapsed', async () => {
+    useUiStore.setState({ isSidebarCollapsed: false, selectedCategoryIds: [] })
+    const user = userEvent.setup()
+    renderLayout()
+    const foot = document.querySelector('.kb-side-foot')
+    expect(foot).not.toBeNull()
+    expect(foot?.textContent).toContain(APP_VERSION)
+    expect(foot?.textContent).toContain('本地运行')
+    expect(foot?.textContent).not.toContain('数据保存在本机')
+    await user.click(screen.getByLabelText('折叠侧边栏'))
+    expect(document.querySelector('.kb-side-foot')).toBeNull()
   })
 })

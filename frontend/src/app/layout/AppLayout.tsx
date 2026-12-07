@@ -2,6 +2,7 @@ import { ApiOutlined, DatabaseOutlined, FolderOutlined, HomeOutlined, MessageOut
 import { Button, Layout, Menu } from 'antd'
 import { Outlet, useLocation, useNavigate } from 'react-router'
 import { MESSAGES } from '@/i18n/zh-CN'
+import { APP_VERSION } from '@/app/version'
 import { useUiStore } from '@/stores/uiStore'
 import { ThemeSwitch } from './ThemeSwitch'
 
@@ -57,6 +58,7 @@ export function AppLayout() {
           </span>
           {!isCollapsed && <span className="kb-brand-text">{MESSAGES.appTitle}</span>}
         </div>
+        {!isCollapsed && <div className="kb-side-nav-label">{MESSAGES.layout.workspaceLabel}</div>}
         <Menu
           className="kb-side-nav"
           mode="vertical"
@@ -64,6 +66,9 @@ export function AppLayout() {
           items={items}
           onClick={({ key }) => navigate(key)}
         />
+        {!isCollapsed && (
+          <div className="kb-side-foot">{APP_VERSION} · {MESSAGES.layout.sideFootNote}</div>
+        )}
       </Sider>
       <Layout>
         <Header className="kb-topbar">
