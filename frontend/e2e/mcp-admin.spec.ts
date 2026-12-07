@@ -1,3 +1,4 @@
+import { createServer } from 'node:net'
 import { expect, test, type Page } from '@playwright/test'
 import { cleanupByPrefix, cleanupCategory, createCategory, uploadTxtAndWaitReady } from './helpers'
 
@@ -8,6 +9,8 @@ import { cleanupByPrefix, cleanupCategory, createCategory, uploadTxtAndWaitReady
  */
 const MCP_URL = process.env.KB_M4_MCP_URL ?? 'http://localhost:8789'
 const MCP_TOKEN = process.env.KB_M4_MCP_TOKEN ?? ''
+/** 日志断言用的令牌标签：签发令牌时的 --label（README 第十节），默认 m4-e2e（评审 S-3）。 */
+const TOKEN_LABEL = process.env.KB_M4_TOKEN_LABEL ?? 'm4-e2e'
 
 test.skip(MCP_TOKEN === '', 'KB_M4_MCP_TOKEN 未设置：跳过 MCP 管理页端到端')
 
@@ -33,7 +36,7 @@ test.afterAll(async ({ request }) => {
   await cleanupCategory(request, kbId)
 })
 
-/** 连接动作助手：填地址（裸 host:port，顺带覆盖地址解析）与令牌，点连接，等连接完成。 */
+/** 连接动作助手：填地址（裸 host:port，顺带覆盖地址解析）与令牌，点连接。 */
 async function connectMcp(page: Page, address: string, token: string): Promise<void> {
   await page.goto('/mcp')
   await page.getByTestId('mcp-address').fill(address)
@@ -44,7 +47,27 @@ async function connectMcp(page: Page, address: string, token: string): Promise<v
 /** 选择试调工具：打开 Select 下拉并点选工具名。 */
 async function pickTool(page: Page, name: string): Promise<void> {
   await page.getByTestId('mcp-runner-tool').click()
-  await page.locator('.ant-select-dropdown:visible').getByTitle(name, { exact: true }).click()
+  await page.locator('.ant-select-dropdown:visible').getByTitle(name, { exact: true })
+    .click()
+}
+
+/**
+ * 不可达地址（评审 S-1）：KB_M4_MCP_DEAD_URL 可指定；默认向操作系统申请一个空闲端口
+ * （bind 0 随机分配后立刻关闭——本机无监听，连接必然失败）。
+ */
+async function findDeadAddress(): Promise<string> {
+  const configured = process.env.KB_M4_MCP_DEAD_URL?.trim() ?? ''
+  if (configured !== '') {
+    return configured.replace(/^https?:\/\//, '')
+  }
+  return await new Promise((resolve, reject) => {
+    const server = createServer()
+    server.on('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const port = (server.address() as { port: number }).port
+      server.close(() => { resolve(`localhost:${port}`) })
+    })
+  })
 }
 
 test.describe('MCP 管理页（真实 MCP 服务）', () => {
@@ -83,10 +106,10 @@ test.describe('MCP 管理页（真实 MCP 服务）', () => {
     await expect(page.getByTestId('mcp-runner-result-error')).toBeVisible({ timeout: 30000 })
     await expect(page.getByTestId('mcp-runner-result')).toContainText('limit 参数非法')
 
-    // 5. 日志表格出现刚才的调用（异步写日志，点刷新直到行出现）
+    // 5. 日志表格出现刚才的调用（异步写日志，点刷新直到行出现；标签走环境变量，评审 S-3）
     await page.getByTestId('mcp-logs-refresh').click()
     const logsTable = page.getByTestId('mcp-logs-table')
-    await expect(logsTable.getByText('m4-e2e').first()).toBeVisible({ timeout: 30000 })
+    await expect(logsTable.getByText(TOKEN_LABEL).first()).toBeVisible({ timeout: 30000 })
     await expect(logsTable.getByText('list_knowledge_bases').first()).toBeVisible()
     await expect(logsTable.getByText('search_knowledge_base').first()).toBeVisible()
 
@@ -96,8 +119,8 @@ test.describe('MCP 管理页（真实 MCP 服务）', () => {
     await expect(tokenAlert).toBeVisible({ timeout: 30000 })
     await expect(tokenAlert).toContainText('令牌无效或已作废')
 
-    // 7. 不可达地址（本机无监听端口）：网络错误 → 「无法连接到地址」
-    await connectMcp(page, 'localhost:8791', MCP_TOKEN)
+    // 7. 不可达地址（动态空闲端口或 KB_M4_MCP_DEAD_URL，评审 S-1）：网络错误文案
+    await connectMcp(page, await findDeadAddress(), MCP_TOKEN)
     const netAlert = page.getByRole('alert').filter({ hasText: '连接失败' })
     await expect(netAlert).toBeVisible({ timeout: 30000 })
     await expect(netAlert).toContainText('无法连接到地址')
