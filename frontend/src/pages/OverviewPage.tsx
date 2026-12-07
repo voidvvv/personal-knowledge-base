@@ -67,13 +67,13 @@ function StatCard(props: {
 /** 常用入口卡（效果图 quick-card：图标块 + 标题 + 副文案，悬停上浮）。 */
 function QuickCard(props: { icon: React.ReactNode; title: string; sub: string; onClick: () => void }) {
   return (
-    <div className="kb-quick-card" onClick={props.onClick}>
-      <div className="kb-quick-icon">{props.icon}</div>
-      <div className="kb-quick-main">
-        <div className="kb-quick-title">{props.title}</div>
-        <div className="kb-quick-sub">{props.sub}</div>
-      </div>
-    </div>
+    <button type="button" className="kb-quick-card" onClick={props.onClick}>
+      <span className="kb-quick-icon">{props.icon}</span>
+      <span className="kb-quick-main">
+        <span className="kb-quick-title">{props.title}</span>
+        <span className="kb-quick-sub">{props.sub}</span>
+      </span>
+    </button>
   )
 }
 

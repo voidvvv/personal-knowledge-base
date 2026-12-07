@@ -129,19 +129,13 @@ test('M5 截图：四个页面 + 抽屉/弹窗/对话证据', async ({ page, req
   await expect(answer.getByTestId('assistant-content')).toContainText(/\S/)
   await page.screenshot({ path: `${SHOT_DIR}/07-知识库测试-带引用的回答.png`, fullPage: true })
 
-  // 引用展开：点开引用折叠面板；面板 active + aria-expanded + 查看切片 三重确认、画面有变化后再拍
-  const citationHeader = answer.locator('.ant-collapse-header').first()
-  const beforeExpandShot = await page.screenshot({ fullPage: true })
-  await citationHeader.click()
-  const citationItem = answer.locator('.ant-collapse-item').first()
-  await expect(citationItem).toHaveClass(/ant-collapse-item-active/)
-  await expect(citationHeader).toHaveAttribute('aria-expanded', 'true')
+  // M5B 引用为常驻来源卡片：卡片可见 + 查看切片可见，无需展开动作
+  const citationCard = answer.locator('.kb-cite-item').first()
+  await expect(citationCard).toBeVisible()
   await expect(answer.getByText('查看切片').first()).toBeVisible({ timeout: 15000 })
-  await page.waitForTimeout(400) // 等展开动画结束
-  const expandedShot = await page.screenshot({ fullPage: true })
-  expect(expandedShot.equals(beforeExpandShot), '展开前后画面完全相同，引用没展开').toBe(false)
-  writeFileSync(`${SHOT_DIR}/08-知识库测试-引用展开.png`, expandedShot)
-  expect(readFileSync(`${SHOT_DIR}/08-知识库测试-引用展开.png`).equals(expandedShot)).toBe(true)
+  await page.waitForTimeout(400)
+  const citeShot = await page.screenshot({ path: `${SHOT_DIR}/08-知识库测试-引用来源卡片.png`, fullPage: true })
+  expect(readFileSync(`${SHOT_DIR}/08-知识库测试-引用来源卡片.png`).equals(citeShot)).toBe(true)
 
   // 8. 测试页引导态（新开一个页面上下文模拟刷新，回到初始引导）
   const guide = await page.context().newPage()

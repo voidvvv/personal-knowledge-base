@@ -111,10 +111,10 @@ test('M5 核心链路（真实密钥）：建库→上传→切片向量→采�
   await expect(page.getByTestId('citation-panel')).toBeVisible()
   // 正文区域断言：回答正文非空且切题（回答了房间名），引用只是补充证据（13.2.1 缺陷 1 回归）
   await expect(answer.getByTestId('assistant-content')).toContainText(/青竹|云杉/)
-  await expect(answer.getByText(/\[1\] e2e-manual/)).toBeVisible()
-  await answer.getByText(/\[1\] e2e-manual/).click()
+  // M5B 引用改常驻来源卡片：序号圆点 + 文档名直接可见（无需展开）
+  await expect(answer.getByText(/e2e-manual/)).toBeVisible()
 
-  // 8. 引用跳转：展开引用后点击查看切片 → 深链接打开文档抽屉
+  // 8. 引用跳转：点击卡片上的「查看切片」→ 深链接打开文档抽屉
   await answer.getByText('查看切片').first().click()
   await expect(page).toHaveURL(/\/documents\?documentId=[^&]+&chunkId=/)
   await expect(page.locator('.ant-drawer:visible').getByText('文档详情')).toBeVisible({ timeout: 20000 })

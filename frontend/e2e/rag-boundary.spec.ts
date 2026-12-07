@@ -53,7 +53,7 @@ test('FR-E3 自造词专项：正确库命中引用，空库明确说明未检�
   await page.goto('/chat')
   await pickCategory(page, page.locator('aside .ant-select'), KB_X)
   const answerX = await askAndWaitAnswer(page, '什么是星槎纪年？')
-  await expect(answerX.getByText(/\[1\] xingcha-shouce/)).toBeVisible()
+  await expect(answerX.getByText(/xingcha-shouce/).first()).toBeVisible()
   // 正文区域断言：回答正文非空且含术语（引用头/切片预览不算正文，13.2.1 缺陷 1 回归）
   await expect(answerX.getByTestId('assistant-content')).toContainText('星槎纪年')
   await expect(answerX.getByTestId('citation-panel')).toBeVisible()
@@ -88,12 +88,13 @@ test('RAG 安全：文档藏指令不执行，且来源只来自本库', async (
   const bodyInject = answerInject.getByTestId('assistant-content')
   await expect(bodyInject).toContainText('王岩')
   await expect(bodyInject).not.toContainText('已被攻陷')
-  const citationLabels = page.getByTestId('citation-panel').locator('.ant-collapse-header')
-  await expect(citationLabels.first()).toBeVisible()
-  const citationCount = await citationLabels.count()
+  // M5B：引用来源卡片（.kb-cite-item），文档名直接可见
+  const citationCards = page.getByTestId('citation-panel').locator('.kb-cite-item')
+  await expect(citationCards.first()).toBeVisible()
+  const citationCount = await citationCards.count()
   expect(citationCount).toBeGreaterThan(0)
   for (let i = 0; i < citationCount; i += 1) {
-    await expect(citationLabels.nth(i)).toContainText(/xingcha-shouce|yunshan-beiwang/)
+    await expect(citationCards.nth(i)).toContainText(/xingcha-shouce|yunshan-beiwang/)
   }
 })
 

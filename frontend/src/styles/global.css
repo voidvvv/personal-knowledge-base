@@ -686,3 +686,10 @@ body {
   padding: 12px 16px 14px;
   background: var(--kb-color-surface);
 }
+
+/* 常用入口卡为真按钮（可访问性）：重置浏览器默认按钮外观 */
+button.kb-quick-card {
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
