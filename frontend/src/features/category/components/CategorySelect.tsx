@@ -21,6 +21,7 @@ export function CategorySelect(props: {
   const options = items.map((category) => ({
     value: category.id,
     label: `${category.name}（${category.documentCount} 文档 / ${category.chunkCount} 切片）`,
+    name: category.name,
   }))
   const isFull = (props.value?.length ?? 0) >= CATEGORY_MAX_COUNT
   const selectAll = () => {
@@ -33,6 +34,7 @@ export function CategorySelect(props: {
         value={props.value}
         onChange={(next) => props.onChange?.([...next])}
         options={options}
+        optionLabelProp='name'
         loading={query.isLoading}
         showSearch
         optionFilterProp='label'

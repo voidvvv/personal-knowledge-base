@@ -45,6 +45,21 @@ describe('CategorySelect', () => {
     expect(await screen.findByText(/技术文档（12 文档 \/ 1532 切片）/)).toBeInTheDocument()
   })
 
+  /** 裁决 5：多选标签只显示名称；文档数/切片数留在下拉选项与统计行（16.11 口径不变）。 */
+  it('selectedTags_showNameOnly_ruling5', async () => {
+    vi.mocked(fetchCategories).mockResolvedValue({
+      items: [categorySample],
+      total: 1,
+      page: 1,
+      limit: 100,
+    })
+    renderWithProviders(<CategorySelect value={[categorySample.id]} />)
+    await screen.findByRole('combobox')
+    await waitFor(() => {
+      expect(document.querySelector('.ant-select-selection-item')?.textContent).toBe('技术文档')
+    })
+  })
+
   it('selector_limit100Query', async () => {
     vi.mocked(fetchCategories).mockResolvedValue({ items: [], total: 0, page: 1, limit: 100 })
     renderWithProviders(<CategorySelect />)
