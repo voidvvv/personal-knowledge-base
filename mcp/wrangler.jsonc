@@ -9,12 +9,18 @@
   "compatibility_date": "2026-01-05",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": false },
-  // Hyperdrive 绑定。id 为占位：升级部署时（docs/03 13.4 第 4 步）创建真实配置后替换；
+  // 自定义域名 mcp.zhaoruixi.com（2026-12-07 部署会话配置，替代控制台点选；docs/03 13.4 第 7 步）。
+  // workers_dev 显式 true：保留 workers.dev 作为备用探活点（docs/03 13.8 B-11 判别法用）。
+  "workers_dev": true,
+  "routes": [
+    { "pattern": "mcp.zhaoruixi.com", "custom_domain": true }
+  ],
+  // Hyperdrive 绑定。id 为真实配置 kb-mcp-hd（2026-12-07 部署会话创建，docs/03 13.4 第 4 步）；
   // 本地开发用不到它——wrangler dev 读环境变量的本地连接串（优先于本文件的 localConnectionString）。
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      "id": "placeholder-local-dev-only"
+      "id": "65ac1d493f7c4e4992e4931439b224ab"
     }
   ],
   // 默认值（02·16.3/16.4 参数表）；本地 .dev.vars 可覆盖（gitignored）。
