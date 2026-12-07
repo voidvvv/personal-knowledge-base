@@ -1,17 +1,20 @@
 ﻿# kb-dev-v2 上建 MCP 专用最小权限角色脚本（02·16.1/16.6），照 dev-db.ps1 风格。
 # 用法（仓库根目录）：powershell -ExecutionPolicy Bypass -File scripts\dev-db-mcp-role.ps1 -Action up -Db <库名>
 #   撤销：-Action down -Db <库名>
+# 角色名：环境变量 KB_MCP_ROLE_NAME 可覆盖（M6 预备批次，默认 mcp_ro 不变；角色名会拼进 SQL，只允许小写字母/数字/下划线且以字母或下划线开头）。
 # 密码：环境变量 KB_MCP_ROLE_PASSWORD 优先，未设时回退 -Password 参数（F5，避免密码进命令行/历史）。
 # 角色权限照 16.1 清单：五表 SELECT + kb_mcp_call_log 的 INSERT+SELECT，无 UPDATE/DELETE。
 # 任何 psql 步骤失败都明确报错并以非零码退出，不打印成功话术（F3，2026-12-07）。
 param(
-  [Parameter(Mandatory=$true)][string]$Action,
+  [string]$Action,
   [string]$Db,
   [string]$Password
 )
 $ErrorActionPreference = "Stop"
 $CONTAINER = "kb-dev-v2"
-$ROLE = "mcp_ro"
+# 角色名可用环境变量 KB_MCP_ROLE_NAME 覆盖，默认 mcp_ro（见文件头说明）。
+$ROLE = if ([string]::IsNullOrEmpty($env:KB_MCP_ROLE_NAME)) { "mcp_ro" } else { $env:KB_MCP_ROLE_NAME }
+if ($ROLE -notmatch '^[a-z_][a-z0-9_]*$') { throw "角色名含非法字符：只允许小写字母/数字/下划线且以字母或下划线开头" }
 
 function Invoke-Psql($database, $sql) {
   docker exec $CONTAINER psql -U kb_dev -d $database -v ON_ERROR_STOP=1 -c $sql > $null
@@ -29,7 +32,7 @@ REVOKE CONNECT ON DATABASE $Db FROM $ROLE;"
   exit 0
 }
 
-if ($Action -ne "up") { throw "用法: -Action up -Db <库名> [-Password <角色密码>] | -Action down -Db <库名>" }
+if ($Action -ne "up") { throw "用法: -Action up -Db <库名> [-Password <角色密码>] | -Action down -Db <库名>（角色名默认 mcp_ro，可用环境变量 KB_MCP_ROLE_NAME 覆盖）" }
 if (-not $Db) { throw "up 需要库名" }
 $PW = if ($Password) { $Password } else { $env:KB_MCP_ROLE_PASSWORD }
 if (-not $PW) { throw "up 需要密码——用环境变量 KB_MCP_ROLE_PASSWORD 或 -Password 参数传入" }

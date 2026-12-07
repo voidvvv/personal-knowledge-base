@@ -1,8 +1,9 @@
 #!/bin/sh
-# kb-dev-v2 上建 MCP 专用最小权限角色 mcp_ro（02·16.1/16.6）并授权到目标库。
+# kb-dev-v2 上建 MCP 专用最小权限角色（02·16.1/16.6）并授权到目标库。
 # 用法（仓库根目录）：
 #   sh scripts/dev-db-mcp-role.sh up <库名> [角色密码]     建角色+授权（已存在则跳过创建）
 #   sh scripts/dev-db-mcp-role.sh down <库名>              撤销授权并删角色
+# 角色名：环境变量 KB_MCP_ROLE_NAME 可覆盖（M6 预备批次，默认 mcp_ro 不变；角色名会拼进 SQL，只允许小写字母/数字/下划线且以字母或下划线开头）。
 # 密码：环境变量 KB_MCP_ROLE_PASSWORD 优先，未设时回退第 3 个参数（F5，避免密码进 shell 历史）。
 # 角色只授予：kb_category/kb_document/kb_chunk/kb_category_embedding/kb_mcp_token 的 SELECT，
 # kb_mcp_call_log 的 INSERT+SELECT；无任何 UPDATE/DELETE（16.1 权限清单）。
@@ -11,7 +12,15 @@
 set -u
 
 CONTAINER=kb-dev-v2
-ROLE=mcp_ro
+# 角色名可用环境变量 KB_MCP_ROLE_NAME 覆盖，默认 mcp_ro（见文件头说明）。
+ROLE=${KB_MCP_ROLE_NAME:-mcp_ro}
+case "$ROLE" in
+  *[!a-z0-9_]*) echo "错误：角色名含非法字符（只允许小写字母/数字/下划线）" >&2; exit 2 ;;
+esac
+case "$ROLE" in
+  [a-z_]*) ;;
+  *) echo "错误：角色名必须以小写字母或下划线开头" >&2; exit 2 ;;
+esac
 
 if [ "${1:-}" = "down" ]; then
   DB=${2:-}
@@ -29,7 +38,7 @@ REVOKE CONNECT ON DATABASE $DB FROM $ROLE;" \
 fi
 
 if [ "${1:-}" != "up" ]; then
-  echo "用法: $0 up <库名> [角色密码] | down <库名>" >&2
+  echo "用法: $0 up <库名> [角色密码] | down <库名>（角色名默认 mcp_ro，可用环境变量 KB_MCP_ROLE_NAME 覆盖）" >&2
   exit 2
 fi
 
