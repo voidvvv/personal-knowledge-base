@@ -3,8 +3,7 @@ import { askAndWaitAnswer, cleanupByPrefix, cleanupCategory, createCategory, upl
 
 /**
  * 主题三态 e2e（16.13.9 步骤 3）：切换立即生效不刷新、记住选择、跟随系统实时跟随；
- * 切主题→测试页提问→切页→现有 4 个菜单项齐全（MCP 管理页并入后为 5 项，
- * 交接提醒见 docs/04 第二十四章）。数据自建自清（前缀 E2E-THEME）。
+ * 切主题→测试页提问→切页→菜单 5 项齐全（MCP 管理页并入，交接提醒已由 M4 落地）。数据自建自清（前缀 E2E-THEME）。
  */
 const PREFIX = 'E2E-THEME'
 
@@ -70,7 +69,7 @@ test.describe('主题三态（M5A）', () => {
       const answer = await askAndWaitAnswer(page, '会议室预订的房间名和最大容量是什么？')
       await expect(answer.getByTestId('assistant-content')).toContainText(/青竹|云杉/)
 
-      // 黑暗主题下依次切三个菜单：每页正文可见 + 现有 4 个菜单项全部可见。
+      // 黑暗主题下依次切三个菜单：每页正文可见 + 现有 5 个菜单项全部可见。
       for (const nav of [
         { label: '总览', heading: '总览' },
         { label: '知识库', heading: '知识库管理' },
@@ -78,7 +77,7 @@ test.describe('主题三态（M5A）', () => {
       ]) {
         await page.getByRole('menuitem', { name: nav.label, exact: true }).click()
         await expect(page.getByRole('heading', { name: nav.heading, exact: true })).toBeVisible({ timeout: 15000 })
-        for (const item of ['总览', '知识库', '文档管理', '知识库测试']) {
+        for (const item of ['总览', '知识库', '文档管理', '知识库测试', 'MCP 管理']) {
           await expect(page.getByRole('menuitem', { name: item, exact: true })).toBeVisible({ timeout: 15000 })
         }
       }

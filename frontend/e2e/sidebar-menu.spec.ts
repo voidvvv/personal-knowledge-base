@@ -51,7 +51,7 @@ test.describe('知识库测试页对话后切换菜单（缺陷回归）', () =>
     for (const nav of navTargets) {
       await page.getByRole('menuitem', { name: nav.label, exact: true }).click()
       await expect(page.getByRole('heading', { name: nav.heading, exact: true })).toBeVisible({ timeout: 15000 })
-      for (const item of ['总览', '知识库', '文档管理', '知识库测试']) {
+      for (const item of ['总览', '知识库', '文档管理', '知识库测试', 'MCP 管理']) {
         await expect(page.getByRole('menuitem', { name: item, exact: true })).toBeVisible({ timeout: 15000 })
       }
     }
