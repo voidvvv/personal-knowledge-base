@@ -1,6 +1,7 @@
 import { App, Button, Collapse, Descriptions, Drawer, Empty, Input, List, Typography } from 'antd'
 import { useCallback, useState } from 'react'
 import { MESSAGES } from '@/i18n/zh-CN'
+import { formatBytes } from '@/shared/format/formatBytes'
 import { formatDateTime } from '@/shared/format/time'
 import { useChunkVector, useDocument, useDocumentChunks } from '../hooks'
 import { StatusBadge } from './StatusBadge'
@@ -80,7 +81,7 @@ export function DocumentDetailDrawer({
             <Descriptions.Item label={MESSAGES.documents.drawerFieldStatus}>
               <StatusBadge status={documentData.status} reason={documentData.errorMessage} />
             </Descriptions.Item>
-            <Descriptions.Item label={MESSAGES.documents.drawerFieldSize}>{documentData.fileSize ?? 0}</Descriptions.Item>
+            <Descriptions.Item label={MESSAGES.documents.drawerFieldSize}>{formatBytes(documentData.fileSize ?? 0)}</Descriptions.Item>
             <Descriptions.Item label={MESSAGES.documents.drawerFieldChars}>{documentData.charCount}</Descriptions.Item>
             <Descriptions.Item label={MESSAGES.documents.drawerFieldChunks}>{documentData.chunkCount}</Descriptions.Item>
             <Descriptions.Item label={MESSAGES.documents.drawerFieldModel}>{documentData.embeddingModel ?? '-'}</Descriptions.Item>
