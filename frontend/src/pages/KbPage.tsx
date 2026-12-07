@@ -1,4 +1,4 @@
-import { App, Button, Input, Typography } from 'antd'
+import { App, Button, Card, Input, Typography } from 'antd'
 import { useCallback, useState } from 'react'
 import { ApiError } from '@/shared/api/client'
 import { MESSAGES } from '@/i18n/zh-CN'
@@ -84,33 +84,35 @@ export default function KbPage() {
 
   return (
     <div>
-      <div className='flex items-center justify-between'>
+      <div className='kb-page-head'>
         <Typography.Title level={1}>{MESSAGES.pages.kb}</Typography.Title>
         <Button type='primary' onClick={openCreate}>
           {MESSAGES.kb.newButton}
         </Button>
       </div>
-      <div className='mb-4 mt-2'>
-        <Input
-          allowClear
-          placeholder={MESSAGES.kb.searchPlaceholder}
-          value={searchText}
-          onChange={(event) => {
-            setSearchText(event.target.value)
-            setPage(DEFAULT_PAGE)
-          }}
-          style={{ maxWidth: 320 }}
+      <Card styles={{ body: { padding: 0 } }}>
+        <div className='kb-table-search'>
+          <Input
+            allowClear
+            placeholder={MESSAGES.kb.searchPlaceholder}
+            value={searchText}
+            onChange={(event) => {
+              setSearchText(event.target.value)
+              setPage(DEFAULT_PAGE)
+            }}
+            style={{ maxWidth: 320 }}
+          />
+        </div>
+        <CategoryTable
+          data={query.data}
+          isLoading={query.isLoading}
+          page={page}
+          limit={limit}
+          onPageChange={handlePageChange}
+          onEdit={openEdit}
+          onDelete={handleDelete}
         />
-      </div>
-      <CategoryTable
-        data={query.data}
-        isLoading={query.isLoading}
-        page={page}
-        limit={limit}
-        onPageChange={handlePageChange}
-        onEdit={openEdit}
-        onDelete={handleDelete}
-      />
+      </Card>
       <CategoryFormModal open={formOpen} initial={editing} onClose={() => setFormOpen(false)} />
     </div>
   )

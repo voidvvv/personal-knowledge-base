@@ -16,13 +16,19 @@ interface CategoryTableProps {
 
 const TIME_FORMAT = 'YYYY-MM-DD HH:mm'
 
-/** 9.3 列表：名称、描述、文档数、创建时间；行内操作是编辑和删除。 */
+/** 16.13.6 表格列样式（类名锁在 global.css，供组件测试断言）。 */
+const CELL_TITLE = () => ({ className: 'kb-cell-title' })
+const CELL_DIM = () => ({ className: 'kb-cell-dim' })
+const CELL_NUM = () => ({ className: 'kb-cell-num' })
+
+/** 9.3 列表：名称、描述、文档数、创建时间；行内操作是编辑和删除。列样式按 16.13.6 表格行。 */
 export function CategoryTable(props: CategoryTableProps) {
   const columns: TableColumnsType<Category> = [
-    { title: MESSAGES.kb.columns.name, dataIndex: 'name' },
+    { title: MESSAGES.kb.columns.name, dataIndex: 'name', onCell: CELL_TITLE },
     {
       title: MESSAGES.kb.columns.description,
       dataIndex: 'description',
+      onCell: CELL_DIM,
       render: (_, category) => (
         <>
           {category.description ?? ''}
@@ -34,10 +40,11 @@ export function CategoryTable(props: CategoryTableProps) {
         </>
       ),
     },
-    { title: MESSAGES.kb.columns.documentCount, dataIndex: 'documentCount', width: 90 },
+    { title: MESSAGES.kb.columns.documentCount, dataIndex: 'documentCount', width: 90, onCell: CELL_NUM },
     {
       title: MESSAGES.kb.columns.createdAt,
       dataIndex: 'createdAt',
+      onCell: CELL_DIM,
       render: (value: string) => dayjs(value).format(TIME_FORMAT),
     },
     {

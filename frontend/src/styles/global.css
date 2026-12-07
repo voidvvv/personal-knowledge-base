@@ -314,3 +314,14 @@ body {
   text-align: center;
   color: var(--kb-color-text-secondary);
 }
+
+/* ============ 16.13.6 知识库页：卡片内搜索行；表格说明/时间列次要色 ============ */
+.kb-table-search {
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--kb-color-border);
+}
+
+.kb-cell-dim {
+  color: var(--kb-color-text-secondary);
+  font-size: 13px;
+}
