@@ -32,7 +32,7 @@ export default defineConfig({
             { name: 'antd', test: /[\\/]node_modules[\\/](antd|@ant-design[\\/]icons)[\\/]/ },
             {
               name: 'x-ai',
-              test: /[\\/]node_modules[\\/](@ant-design[\\/]x$|@ant-design[\\/]x-markdown|marked|dompurify|html-react-parser|katex|react-syntax-highlighter|prismjs|refractor)/,
+              test: /[\\/]node_modules[\\/](@ant-design[\\/]x-markdown|marked|dompurify|html-react-parser|katex|react-syntax-highlighter|prismjs|refractor)/,
             },
             {
               name: 'react-vendor',
