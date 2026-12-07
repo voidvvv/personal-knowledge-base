@@ -70,6 +70,7 @@ export default function ChatPage() {
           <div className="kb-chat-side-spacer" />
           <Button
             size="small"
+            className="kb-chat-side-clear"
             onClick={() => {
               void clearSession()
             }}
@@ -91,7 +92,7 @@ export default function ChatPage() {
                 : MESSAGES.chat.selectGuide}
             />
           )}
-          <MessageList messages={chat.messages} onRetry={send} />
+          <MessageList messages={chat.messages} onRetry={send} selectedCount={selectedCategoryIds.length} />
         </div>
         <div className="kb-chat-input-zone">
           <ChatInput
@@ -100,6 +101,9 @@ export default function ChatPage() {
             onSend={send}
             onStop={stop}
           />
+          <div className="kb-chat-input-hint">
+            {MESSAGES.chat.inputHint.replace('{n}', String(selectedCategoryIds.length))}
+          </div>
         </div>
       </section>
     </div>

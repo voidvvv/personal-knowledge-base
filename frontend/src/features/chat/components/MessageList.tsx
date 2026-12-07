@@ -63,9 +63,12 @@ function CitedListItem({ children }: MarkdownPartProps) {
 export function MessageList({
   messages,
   onRetry,
+  selectedCount = 0,
 }: {
   messages: readonly ChatMessageView[]
   onRetry: (question: string) => void
+  /** 当前会话选中的知识库数（助手名称行「检索了 N 个知识库」用，裁决 2）。 */
+  selectedCount?: number
 }) {
   const lastUserQuestion = () => {
     const lastUser = [...messages].reverse().find((m) => m.role === 'USER')
@@ -83,6 +86,12 @@ export function MessageList({
         }
         return (
           <div key={message.id} className="kb-msg-assistant" data-testid="assistant-bubble">
+            <div className="kb-msg-assistant-head">
+              <span className="kb-msg-avatar" aria-hidden="true">{MESSAGES.appBrandGlyph}</span>
+              <span className="kb-msg-assistant-name">
+                {MESSAGES.chat.assistantName} · {MESSAGES.chat.assistantScope.replace('{n}', String(selectedCount))}
+              </span>
+            </div>
             <div className="kb-msg-assistant-body" data-testid="assistant-content">
               <XMarkdown
                 content={message.content}

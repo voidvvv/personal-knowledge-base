@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { renderWithProviders } from '@/test/utils'
 import { useUiStore } from '@/stores/uiStore'
 import { useChatStore } from '@/features/chat/chatStore'
+import { MESSAGES } from '@/i18n/zh-CN'
 import ChatPage from './ChatPage'
 
 const streamMock = vi.fn()
@@ -140,5 +141,31 @@ describe("ChatPage", () => {
     await user.click(screen.getByRole('button', { name: /OK|确定/ }))
     await waitFor(() => expect(useChatStore.getState().sessionId).toBeNull())
     expect(useUiStore.getState().selectedCategoryIds).toEqual([CAT1, CAT2])
+  })
+})
+
+/** M5B 评审修改批次（S1 输入条 hint、S2 清空按钮小按钮）。 */
+describe('ChatPage M5B 评审修改（S1/S2）', () => {
+  beforeEach(() => {
+    useUiStore.setState({ isSidebarCollapsed: false, selectedCategoryIds: [] })
+    useChatStore.getState().reset()
+  })
+
+  it('inputHint_underInputBar_withSelectedCount_S1', () => {
+    useUiStore.setState({
+      isSidebarCollapsed: false,
+      selectedCategoryIds: ['3f2504e0-4f89-11d3-9a0c-0305e82c8888', '4f2504e0-4f89-11d3-9a0c-0305e82c7777'],
+    })
+    renderWithProviders(<ChatPage />)
+    const hint = document.querySelector('.kb-chat-input-hint')
+    expect(hint).not.toBeNull()
+    expect(hint?.textContent).toBe(
+      MESSAGES.chat.inputHint.replace('{n}', '2'),
+    )
+  })
+
+  it('clearSessionButton_leftSmallButton_S2', () => {
+    renderWithProviders(<ChatPage />)
+    expect(screen.getByTestId('clear-session-button')).toHaveClass('kb-chat-side-clear')
   })
 })

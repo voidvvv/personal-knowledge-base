@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { screen } from '@testing-library/react'
 import { renderWithProviders } from '@/test/utils'
+import { MESSAGES } from '@/i18n/zh-CN'
 import { MessageList } from './MessageList'
 
 /**
@@ -90,5 +91,34 @@ describe('MessageList M5B 流萤结构（16.13.6）', () => {
     // 助手回答不加气泡：内容直接排在卡片上（无 antd Bubble 包裹）
     expect(content.closest('.ant-x-bubble')).toBeNull()
     expect(content.closest('.kb-msg-assistant')).not.toBeNull()
+  })
+})
+
+/** M5B 评审裁决 2：助手回答上方补头像+名称行（品牌标样式头像 + 知识库助手 · 检索了 N 个知识库）。 */
+describe('MessageList 助手头像名称行（裁决 2）', () => {
+  const baseMessage = {
+    id: 'm1',
+    role: 'ASSISTANT' as const,
+    content: '根据记录：离线在第 51 周发布[1]。',
+    status: 'COMPLETE' as const,
+    errorMessage: null,
+    usage: null,
+    citations: [],
+  }
+
+  it('assistantHeadRow_brandAvatarAndNameScopeLine', () => {
+    renderWithProviders(<MessageList messages={[baseMessage]} onRetry={() => {}} selectedCount={3} />)
+    const head = document.querySelector('.kb-msg-assistant-head')
+    expect(head).not.toBeNull()
+    expect(head?.querySelector('.kb-msg-avatar')?.textContent).toBe(MESSAGES.appBrandGlyph)
+    expect(head?.textContent).toContain(MESSAGES.chat.assistantName)
+    expect(head?.textContent).toContain(MESSAGES.chat.assistantScope.replace('{n}', '3'))
+  })
+
+  it('assistantHeadRow_showsRealtimeSelectedCount', () => {
+    renderWithProviders(<MessageList messages={[baseMessage]} onRetry={() => {}} selectedCount={1} />)
+    const head = document.querySelector('.kb-msg-assistant-head')
+    expect(head?.querySelector('.kb-msg-avatar')).not.toBeNull()
+    expect(head?.textContent).toContain('检索了 1 个知识库')
   })
 })
