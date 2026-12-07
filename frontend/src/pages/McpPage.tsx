@@ -1,6 +1,7 @@
 import { Card, Typography } from 'antd'
 import { useCallback, useMemo, useState } from 'react'
 import { MESSAGES } from '@/i18n/zh-CN'
+import { PageHeader } from '@/shared/components/PageHeader'
 import { createMcpClient, type McpClient, type McpEndpoint, type McpToolCallResult, type McpToolInfo } from '@/features/mcp/client'
 import { ConnectionCard } from '@/features/mcp/components/ConnectionCard'
 import { LogsCard } from '@/features/mcp/components/LogsCard'
@@ -46,8 +47,7 @@ export function McpPage() {
 
   return (
     <div>
-      <Typography.Title level={1}>{MESSAGES.pages.mcp}</Typography.Title>
-      <Typography.Paragraph type="secondary">{MESSAGES.mcp.pageDesc}</Typography.Paragraph>
+      <PageHeader title={MESSAGES.pages.mcp} description={MESSAGES.mcp.pageDesc} />
       <ConnectionCard status={status} errorText={errorText} onConnect={handleConnect} />
       {status === 'connected' && client !== null && (
         <>

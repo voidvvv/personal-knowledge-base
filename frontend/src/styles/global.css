@@ -47,6 +47,11 @@ body {
 }
 
 /* ============ 16.13.7 品牌标：渐变圆角方块 + 「知」字，发光阴影明暗同值 ============ */
+/* Sider 内容列排布：菜单占满剩余高度，版本脚注贴底（裁决 2）。 */
+.ant-layout-sider-children {
+  display: flex;
+  flex-direction: column;
+}
 .kb-brand {
   display: flex;
   align-items: center;
@@ -80,6 +85,24 @@ body {
 /* ============ 16.13.6 侧边栏菜单：选中项加卡片阴影与 1px 描边（antd 无逐项阴影令牌） ============ */
 .kb-side-nav {
   padding: 10px;
+  flex: 1;
+  overflow-y: auto;
+}
+
+/* 「工作区」分组标签（效果图 nav-label，裁决 2）：11px faint + 字距。 */
+.kb-side-nav-label {
+  font-size: 11px;
+  color: var(--kb-color-text-faint);
+  padding: 10px 22px 6px;
+  letter-spacing: 1.5px;
+}
+
+/* 侧栏版本脚注（裁决 2：只写应用版本 + 本地运行，版本取包信息）。 */
+.kb-side-foot {
+  padding: 12px 20px;
+  border-top: 1px solid var(--kb-color-border);
+  font-size: 12px;
+  color: var(--kb-color-text-faint);
 }
 
 .kb-side-nav.ant-menu:not(.ant-menu-horizontal) .ant-menu-item {
@@ -131,7 +154,7 @@ body {
   filter: brightness(1.08);
 }
 
-/* ============ 16.13.6 标签 / 分页：胶囊形 ============ */
+/* ============ 16.13.6 标签 / 分页：胶囊形；当前页渐变底白字（评审 S5） ============ */
 .ant-tag {
   border-radius: 999px;
 }
@@ -139,6 +162,20 @@ body {
 .ant-pagination .ant-pagination-item,
 .ant-pagination .ant-pagination-item-link {
   border-radius: 999px;
+}
+
+.ant-pagination .ant-pagination-item-active {
+  background: linear-gradient(135deg, var(--kb-color-primary) 0%, var(--kb-color-primary-2) 100%);
+  border-color: transparent;
+}
+
+.ant-pagination .ant-pagination-item-active a {
+  color: var(--kb-color-on-accent);
+  font-weight: 600;
+}
+
+.ant-pagination .ant-pagination-item-active a:hover {
+  color: var(--kb-color-on-accent);
 }
 
 /* ============ 16.13.6 表格：表头 12px/600 无底色（颜色经 Table 组件令牌） ============ */
@@ -159,10 +196,34 @@ body {
 /* ============ 16.13.6 总览页：统计卡（顶部渐变条）/ 常用入口 / 最近上传 ============ */
 .kb-page-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
   margin-bottom: 20px;
+}
+
+.kb-page-head-main {
+  min-width: 0;
+}
+
+/* 页面标题 20px/700（16.13.3 字号阶；评审 S3——antd Title level=1 默认 38px 偏离规格）。 */
+.kb-page-title {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--kb-color-heading);
+  line-height: 1.4;
+  margin: 0;
+}
+
+/* 页面说明行（效果图 page-desc，裁决 2）：13px 次要色。 */
+.kb-page-desc {
+  font-size: 13px;
+  color: var(--kb-color-text-secondary);
+  margin-top: 4px;
+}
+
+.kb-page-head-extra {
+  flex-shrink: 0;
 }
 
 .kb-stat-card {
@@ -357,6 +418,11 @@ body {
 .kb-cell-dim {
   color: var(--kb-color-text-secondary);
   font-size: 13px;
+}
+
+/* 搜索框放大镜前缀图标（效果图 .input 内嵌 search 图标，评审 S4）。 */
+.kb-search-icon {
+  color: var(--kb-color-text-faint);
 }
 
 /* ============ 16.13.6 徽标：语义色软底胶囊（总览/文档管理状态列共用） ============ */

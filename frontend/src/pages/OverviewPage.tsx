@@ -1,9 +1,10 @@
-import { Alert, Button, Card, Col, Empty, Row, Skeleton, Typography } from 'antd'
+import { Alert, Button, Card, Col, Empty, Row, Skeleton } from 'antd'
 import { AppstoreOutlined, CloudUploadOutlined, DatabaseOutlined, FileTextOutlined, GlobalOutlined, MessageOutlined, ReloadOutlined, WarningOutlined } from '@ant-design/icons'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { MESSAGES } from '@/i18n/zh-CN'
 import { formatDateTime, formatRelativeTime } from '@/shared/format/time'
+import { PageHeader } from '@/shared/components/PageHeader'
 import { useCategories } from '@/features/category/hooks'
 import { useDocuments } from '@/features/document/hooks'
 import { StatusBadge } from '@/features/document/components/StatusBadge'
@@ -132,10 +133,11 @@ export default function OverviewPage() {
 
   return (
     <div>
-      <div className="kb-page-head">
-        <Typography.Title level={1}>{MESSAGES.pages.overview}</Typography.Title>
-        <Button icon={<ReloadOutlined />} onClick={refresh}>{MESSAGES.overview.refreshAction}</Button>
-      </div>
+      <PageHeader
+        title={MESSAGES.pages.overview}
+        description={MESSAGES.pages.overviewDesc}
+        extra={<Button icon={<ReloadOutlined />} onClick={refresh}>{MESSAGES.overview.refreshAction}</Button>}
+      />
       {hasError ? (
         <Alert
           type='error'

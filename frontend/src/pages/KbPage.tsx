@@ -1,7 +1,9 @@
-import { App, Button, Card, Input, Typography } from 'antd'
+import { App, Button, Card, Input } from 'antd'
+import { SearchOutlined } from '@ant-design/icons'
 import { useCallback, useState } from 'react'
 import { ApiError } from '@/shared/api/client'
 import { MESSAGES } from '@/i18n/zh-CN'
+import { PageHeader } from '@/shared/components/PageHeader'
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue'
 import { useCategories, useDeleteCategory } from '@/features/category/hooks'
 import { CategoryFormModal } from '@/features/category/components/CategoryFormModal'
@@ -84,12 +86,15 @@ export default function KbPage() {
 
   return (
     <div>
-      <div className='kb-page-head'>
-        <Typography.Title level={1}>{MESSAGES.pages.kb}</Typography.Title>
-        <Button type='primary' onClick={openCreate}>
-          {MESSAGES.kb.newButton}
-        </Button>
-      </div>
+      <PageHeader
+        title={MESSAGES.pages.kb}
+        description={MESSAGES.pages.kbDesc}
+        extra={(
+          <Button type='primary' onClick={openCreate}>
+            {MESSAGES.kb.newButton}
+          </Button>
+        )}
+      />
       <Card styles={{ body: { padding: 0 } }}>
         <div className='kb-table-search'>
           <Input
@@ -100,6 +105,7 @@ export default function KbPage() {
               setSearchText(event.target.value)
               setPage(DEFAULT_PAGE)
             }}
+            prefix={<SearchOutlined aria-hidden="true" className='kb-search-icon' />}
             style={{ maxWidth: 320 }}
           />
         </div>

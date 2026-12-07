@@ -4,6 +4,8 @@ import { useCallback, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { MESSAGES } from '@/i18n/zh-CN'
 import { ApiError } from '@/shared/api/client'
+import { PageHeader } from '@/shared/components/PageHeader'
+import { formatBytes } from '@/shared/format/formatBytes'
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue'
 import { CategorySingleSelect } from '@/features/category/components/CategorySingleSelect'
 import {
@@ -106,7 +108,12 @@ export default function DocumentsPage() {
       render: (_: unknown, doc: DocumentItem) => <StatusBadge status={doc.status} reason={doc.errorMessage} />,
     },
     { title: MESSAGES.documents.columns.chunkCount, dataIndex: 'chunkCount', key: 'chunkCount', onCell: CELL_NUM },
-    { title: MESSAGES.documents.columns.fileSize, dataIndex: 'fileSize', key: 'fileSize', onCell: CELL_DIM },
+    {
+      title: MESSAGES.documents.columns.fileSize,
+      key: 'fileSize',
+      onCell: CELL_DIM,
+      render: (_: unknown, doc: DocumentItem) => <Typography.Text>{formatBytes(doc.fileSize ?? 0)}</Typography.Text>,
+    },
     {
       title: MESSAGES.documents.columns.updatedAt,
       key: 'updatedAt',
@@ -130,7 +137,7 @@ export default function DocumentsPage() {
 
   return (
     <div>
-      <Typography.Title level={1}>{MESSAGES.pages.documents}</Typography.Title>
+      <PageHeader title={MESSAGES.pages.documents} description={MESSAGES.pages.documentsDesc} />
       <div className="kb-filter-bar">
         <CategorySingleSelect
           value={categoryId}
