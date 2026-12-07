@@ -17,6 +17,7 @@ export function buildAntdTheme(resolved: ResolvedTheme): ThemeConfig {
       // 16.13.2 色板 → antd 令牌（算法负责派生色，此处覆盖品牌与语义基准值）。
       colorPrimary: palette.primary,
       colorPrimaryHover: palette.primaryHover,
+      colorPrimaryBg: palette.primarySoft,
       colorLink: palette.link,
       colorBgLayout: palette.bg,
       colorBgContainer: palette.surface,
@@ -50,6 +51,13 @@ export function buildAntdTheme(resolved: ResolvedTheme): ThemeConfig {
         itemSelectedBg: palette.surface,
         itemSelectedColor: palette.link,
         activeBarWidth: 0,
+      },
+      // 16.13.6 表格：无表头底色、表头文字次要色、行分隔弱边框、悬停行 = 主色浅底。
+      Table: {
+        headerBg: 'transparent',
+        headerColor: palette.secondary,
+        headerSplitColor: 'transparent',
+        rowHoverBg: palette.primarySoft,
       },
     },
   }

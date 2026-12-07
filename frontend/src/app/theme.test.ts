@@ -66,3 +66,26 @@ describe('antd theme config', () => {
     expect(buildAntdTheme('dark').token?.fontFamily).toBe(DESIGN_TOKENS.shared.fontFamily)
   })
 })
+
+describe('buildAntdTheme M5B additions (16.13.6)', () => {
+  it('tableTokensPerSpec', () => {
+    // 表头无底色、表头文字次要色、行悬停 = 主色浅底（16.13.6 表格行）。
+    for (const resolved of ['light', 'dark'] as const) {
+      const table = buildAntdTheme(resolved).components?.Table
+      const palette = resolved === 'dark' ? DESIGN_TOKENS.dark : DESIGN_TOKENS.light
+      expect(table?.headerBg).toBe('transparent')
+      expect(table?.headerColor).toBe(palette.secondary)
+      expect(table?.headerSplitColor).toBe('transparent')
+      expect(table?.rowHoverBg).toBe(palette.primarySoft)
+    }
+  })
+
+  it('primarySoftExposedAsColorPrimaryBg', () => {
+    // 16.13.2 主色浅底 → colorPrimaryBg（多选标签、悬停行等选底色由令牌统一供值）。
+    for (const resolved of ['light', 'dark'] as const) {
+      const config = buildAntdTheme(resolved)
+      const palette = resolved === 'dark' ? DESIGN_TOKENS.dark : DESIGN_TOKENS.light
+      expect(config.token?.colorPrimaryBg).toBe(palette.primarySoft)
+    }
+  })
+})
