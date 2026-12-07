@@ -49,6 +49,10 @@ export const MESSAGES = {
     quickUpload: '去上传文档',
     quickWeb: '去采集网页',
     quickChat: '去测试对话',
+    quickUploadSub: '支持 {types}',
+    quickWebSub: '粘贴 URL，自动提取正文入库',
+    quickChatSub: '选一个或多个知识库提问',
+    refreshAction: '刷新',
     emptyGuide: '还没有知识库，先创建一个 →',
   },
   common: {

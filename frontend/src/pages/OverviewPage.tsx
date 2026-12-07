@@ -1,5 +1,5 @@
-import { Alert, Button, Card, Col, Empty, List, Row, Skeleton, Space, Statistic, Typography } from 'antd'
-import { CloudUploadOutlined, GlobalOutlined, MessageOutlined } from '@ant-design/icons'
+import { Alert, Button, Card, Col, Empty, Row, Skeleton, Space, Typography } from 'antd'
+import { AppstoreOutlined, CloudUploadOutlined, DatabaseOutlined, FileTextOutlined, GlobalOutlined, MessageOutlined, ReloadOutlined, WarningOutlined } from '@ant-design/icons'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { MESSAGES } from '@/i18n/zh-CN'
@@ -11,11 +11,73 @@ import { UploadModal } from '@/features/document/components/UploadModal'
 import { WebCollectModal } from '@/features/webingest/components/WebCollectModal'
 import { useUiStore } from '@/stores/uiStore'
 import type { DocumentItem } from '@/features/document/schemas'
-
 const RECENT_LIMIT = 10
 const KB_LIMIT = 100
 
-/** 总览页（需求 P1）：统计卡片（知识库数、文档数、切片数、处理中/失败）+ 常用入口 + 最近上传列表。 */
+/** 上传入口副文案的文件类型清单（与 UploadModal 的 SUPPORTED_EXTENSIONS 对齐）。 */
+const SUPPORTED_TYPES_TEXT = ['txt', 'md', 'pdf', 'docx', 'xlsx', 'xls', 'csv'].join('、')
+
+/** 统计卡图标块（效果图 stat-ic：软底圆角块 + 语义色图标）。 */
+function iconTile(color: 'accent' | 'green' | 'amber', icon: React.ReactNode) {
+  const bgByColor = {
+    accent: 'var(--kb-color-primary-soft)',
+    green: 'var(--kb-color-success-soft)',
+    amber: 'var(--kb-color-warning-soft)',
+  } as const
+  const fgByColor = {
+    accent: 'var(--kb-color-link)',
+    green: 'var(--kb-color-success)',
+    amber: 'var(--kb-color-warning)',
+  } as const
+  return (
+    <div
+      className="kb-stat-icon"
+      style={{ background: bgByColor[color], color: fgByColor[color] }}
+    >
+      {icon}
+    </div>
+  )
+}
+
+/** 统计卡（效果图 stat-card：顶部渐变条 + 图标块 + 标签 + 大数）。 */
+function StatCard(props: {
+  label: string
+  value: string
+  warn?: boolean
+  icon: React.ReactNode
+  tileColor: 'accent' | 'green' | 'amber'
+  onClick?: () => void
+  hint?: string
+}) {
+  return (
+    <div
+      className={props.onClick !== undefined ? 'kb-stat-card kb-stat-card-link' : 'kb-stat-card'}
+      onClick={props.onClick}
+    >
+      {iconTile(props.tileColor, props.icon)}
+      <div className="kb-stat-label">{props.label}</div>
+      <div className={props.warn === true ? 'kb-stat-value kb-stat-value-warn' : 'kb-stat-value'}>
+        {props.value}
+      </div>
+      {props.hint !== undefined && <div className="kb-stat-hint">{props.hint}</div>}
+    </div>
+  )
+}
+
+/** 常用入口卡（效果图 quick-card：图标块 + 标题 + 副文案，悬停上浮）。 */
+function QuickCard(props: { icon: React.ReactNode; title: string; sub: string; onClick: () => void }) {
+  return (
+    <div className="kb-quick-card" onClick={props.onClick}>
+      <div className="kb-quick-icon">{props.icon}</div>
+      <div className="kb-quick-main">
+        <div className="kb-quick-title">{props.title}</div>
+        <div className="kb-quick-sub">{props.sub}</div>
+      </div>
+    </div>
+  )
+}
+
+/** 总览页（需求 P1 + 16.13.6 总览页）：统计卡片 + 常用入口 + 最近上传，流萤结构。 */
 export default function OverviewPage() {
   const navigate = useNavigate()
   const categoriesQuery = useCategories({ limit: KB_LIMIT })
@@ -53,20 +115,27 @@ export default function OverviewPage() {
   }
 
   const statsCards = [
-    { title: MESSAGES.overview.statsKbCount, value: kbTotal, onClick: () => navigate('/kb'), highlight: false },
-    { title: MESSAGES.overview.statsDocCount, value: docTotal, onClick: () => navigate('/documents'), highlight: false },
-    { title: MESSAGES.overview.statsChunkCount, value: chunkTotal, onClick: undefined, highlight: false },
+    { key: 'kb', label: MESSAGES.overview.statsKbCount, value: String(kbTotal), icon: <DatabaseOutlined />, tile: 'accent' as const, onClick: () => navigate('/kb') },
+    { key: 'doc', label: MESSAGES.overview.statsDocCount, value: String(docTotal), icon: <FileTextOutlined />, tile: 'accent' as const, onClick: () => navigate('/documents') },
+    { key: 'chunk', label: MESSAGES.overview.statsChunkCount, value: String(chunkTotal), icon: <AppstoreOutlined />, tile: 'green' as const, onClick: undefined },
     {
-      title: MESSAGES.overview.statsActive,
+      key: 'active',
+      label: MESSAGES.overview.statsActive,
       value: `${processingCount} / ${failedCount}`,
+      icon: <WarningOutlined />,
+      tile: 'amber' as const,
       onClick: failedCount > 0 ? () => navigate('/documents?status=FAILED') : undefined,
-      highlight: failedCount > 0,
+      warn: failedCount > 0,
+      hint: failedCount > 0 ? MESSAGES.overview.statsActiveHintFailed.replace('{n}', String(failedCount)) : undefined,
     },
   ]
 
   return (
     <div>
-      <Typography.Title level={1}>{MESSAGES.pages.overview}</Typography.Title>
+      <div className="kb-page-head">
+        <Typography.Title level={1}>{MESSAGES.pages.overview}</Typography.Title>
+        <Button icon={<ReloadOutlined />} onClick={refresh}>{MESSAGES.overview.refreshAction}</Button>
+      </div>
       {hasError ? (
         <Alert
           type='error'
@@ -75,7 +144,7 @@ export default function OverviewPage() {
           action={(
             <Button size='small' onClick={refresh}>
               {MESSAGES.overview.retry}
-              </Button>
+            </Button>
           )}
         />
       ) : isLoading ? (
@@ -88,40 +157,41 @@ export default function OverviewPage() {
         <>
           <Row gutter={[16, 16]}>
             {statsCards.map((card) => (
-              <Col key={card.title} xs={24} sm={12} lg={6}>
-                <Card
-                  hoverable={card.onClick !== undefined}
+              <Col key={card.key} xs={24} sm={12} lg={6}>
+                <StatCard
+                  label={card.label}
+                  value={card.value}
+                  icon={card.icon}
+                  tileColor={card.tile}
                   onClick={card.onClick}
-                  styles={{ body: { padding: 16 } }}
-                  style={card.highlight ? { borderColor: 'var(--kb-color-warning)', borderWidth: 2 } : undefined}
-                >
-                  <Statistic
-                    title={card.title}
-                    value={card.value}
-                    valueStyle={card.highlight ? { color: 'var(--kb-color-warning)' } : undefined}
-                  />
-                  {card.highlight && (
-                    <Typography.Text style={{ color: 'var(--kb-color-warning)' }}>
-                      {MESSAGES.overview.statsActiveHintFailed.replace('{n}', String(failedCount))}
-                    </Typography.Text>
-                    )}
-                </Card>
+                  warn={card.warn === true}
+                  hint={card.hint}
+                />
               </Col>
             ))}
           </Row>
           <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
             <Col span={24}>
               <Card title={MESSAGES.overview.quickTitle}>
-                <Space wrap>
-                  <Button type='primary' icon={<CloudUploadOutlined />} onClick={() => setUploadOpen(true)}>
-                    {MESSAGES.overview.quickUpload}
-                  </Button>
-                  <Button icon={<GlobalOutlined />} onClick={() => setWebOpen(true)}>
-                    {MESSAGES.overview.quickWeb}
-                  </Button>
-                  <Button icon={<MessageOutlined />} onClick={handleStartChat}>
-                    {MESSAGES.overview.quickChat}
-                  </Button>
+                <Space wrap size={12}>
+                  <QuickCard
+                    icon={<CloudUploadOutlined />}
+                    title={MESSAGES.overview.quickUpload}
+                    sub={MESSAGES.overview.quickUploadSub.replace('{types}', SUPPORTED_TYPES_TEXT)}
+                    onClick={() => setUploadOpen(true)}
+                  />
+                  <QuickCard
+                    icon={<GlobalOutlined />}
+                    title={MESSAGES.overview.quickWeb}
+                    sub={MESSAGES.overview.quickWebSub}
+                    onClick={() => setWebOpen(true)}
+                  />
+                  <QuickCard
+                    icon={<MessageOutlined />}
+                    title={MESSAGES.overview.quickChat}
+                    sub={MESSAGES.overview.quickChatSub}
+                    onClick={handleStartChat}
+                  />
                 </Space>
               </Card>
             </Col>
@@ -129,27 +199,29 @@ export default function OverviewPage() {
           <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
             <Col span={24}>
               <Card title={MESSAGES.overview.recentTitle}>
-                <List
-                  dataSource={recentDocs}
-                  locale={{ emptyText: MESSAGES.overview.recentEmpty }}
-                  renderItem={(doc: DocumentItem) => (
-                    <List.Item
-                      className='cursor-pointer'
+                <div data-testid="recent-list">
+                  {recentDocs.map((doc: DocumentItem) => (
+                    <div
+                      key={doc.id}
+                      className="kb-recent-row"
                       onClick={() => navigate(`/documents?documentId=${doc.id}`)}
                     >
-                      <List.Item.Meta
-                        title={doc.title}
-                        description={doc.categoryName}
-                      />
-                      <Space wrap>
+                      <div className="kb-recent-main">
+                        <div className="kb-recent-title">{doc.title}</div>
+                        <div className="kb-recent-sub">{doc.categoryName}</div>
+                      </div>
+                      <div className="kb-recent-side">
                         <StatusBadge status={doc.status} reason={doc.errorMessage} />
-                        <Typography.Text type='secondary' title={formatDateTime(doc.updatedAt)}>
+                        <span className="kb-recent-time" title={formatDateTime(doc.updatedAt)}>
                           {formatRelativeTime(doc.updatedAt)}
-                        </Typography.Text>
-                      </Space>
-                    </List.Item>
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                  {recentDocs.length === 0 && (
+                    <div className="kb-recent-empty">{MESSAGES.overview.recentEmpty}</div>
                   )}
-                />
+                </div>
               </Card>
             </Col>
           </Row>
@@ -167,6 +239,7 @@ export default function OverviewPage() {
   )
 }
 
+/** 加载骨架：四张统计卡位 + 一块大卡。 */
 function OverviewSkeleton() {
   return (
     <div>
