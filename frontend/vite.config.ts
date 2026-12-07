@@ -36,7 +36,7 @@ export default defineConfig({
             },
             {
               name: 'react-vendor',
-              test: /[\\/]node_modules[\\/](react|react-dom|react-router|scheduler|@tanstack|zustand|zod|@microsoft[\\/]fetch-event-source|dayjs|lucide-react|clsx)[\\/]/,
+              test: /[\\/]node_modules[\\/](react|react-dom|react-router|scheduler|@tanstack|zustand|zod|@microsoft[\\/]fetch-event-source|dayjs|clsx)[\\/]/,
             },
           ],
         },
