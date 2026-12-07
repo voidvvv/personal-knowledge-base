@@ -35,7 +35,9 @@ describe('CategoryTable M5B 结构', () => {
     for (const cell of createdAtCells) {
       expect(cell.closest('td')).toHaveClass('kb-cell-dim')
     }
-    // 缺少描述标记仍为 antd Tag（胶囊由全局令牌接管）
-    expect(screen.getByText('缺少描述')).toBeInTheDocument()
+    // 缺少描述标记：语义令牌软底胶囊（antd Tag 预设金色不达标，见对比度实测）
+    const badge = screen.getByText('缺少描述').closest('.kb-status-badge')
+    expect(badge).not.toBeNull()
+    expect(badge).toHaveClass('kb-status-warning')
   })
 })

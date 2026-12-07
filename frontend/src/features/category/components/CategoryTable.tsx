@@ -1,4 +1,4 @@
-import { Button, Table, Tag } from 'antd'
+import { Button, Table } from 'antd'
 import type { TableColumnsType } from 'antd'
 import dayjs from 'dayjs'
 import { MESSAGES } from '@/i18n/zh-CN'
@@ -33,9 +33,12 @@ export function CategoryTable(props: CategoryTableProps) {
         <>
           {category.description ?? ''}
           {!category.descriptionPresent && (
-            <Tag color='warning' style={{ marginLeft: 8 }}>
+            // antd Tag 预设色板（color='warning' 的金色）不随主题令牌，对比度 1.83 不达标；
+            // 改用语义令牌软底胶囊（16.13.6 徽标口径）。
+            <span className='kb-status-badge kb-status-warning' style={{ marginLeft: 8 }} data-testid='missing-description-badge'>
+              <span className='kb-status-dot' aria-hidden='true' />
               {MESSAGES.kb.missingDescriptionBadge}
-            </Tag>
+            </span>
           )}
         </>
       ),
