@@ -2,7 +2,7 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | v0.8（2026-12-07，按「开发与测试绝不连 Neon」规矩修订第 13 章：连接方式改 Hyperdrive + 原生驱动、13.4 部署步骤换 Hyperdrive 创建、13.6 卸载加 Hyperdrive 配置删除、13.7 本地测试改连本地测试库 kb-dev-v2；上一版 v0.7 为 2026-12-06 按 v0 技术验证结果修订。基线 v0.5 对齐《02-技术方案》v2.0.0 第 16 章，v0.8 对齐其 v2.0.4） |
+| 版本 | v0.9（2026-12-07，M6 预备批次：核对第 13 章与附录 F 对齐实现并实测修订（wrangler 命令改 pnpm exec、13.2 补 Neon 角色授权 SQL、13.4 补 Hyperdrive 配置 id 回填 wrangler.jsonc、13.4 第 5 步补 RAG_CANDIDATE_LIMIT、附录 F A 段补库级 CONNECT 撤销），新增 13.8 部署当天操作清单。v0.8（2026-12-07）曾按「开发与测试绝不连 Neon」修订第 13 章：连接方式改 Hyperdrive + 原生驱动、13.4 部署步骤换 Hyperdrive 创建、13.6 卸载加 Hyperdrive 配置删除、13.7 本地测试改连本地测试库 kb-dev-v2；上一版 v0.7 为 2026-12-06 按 v0 技术验证结果修订。基线 v0.5 对齐《02-技术方案》v2.0.0 第 16 章，v0.8 对齐其 v2.0.4；v0.9 对齐其 v2.0.8） |
 | 文档负责人 | 个人知识库项目运维 |
 | 状态 | 待评审；部署优先级低，不阻塞开发 |
 | 关联仓库 | personal-knowledge-base |
@@ -250,16 +250,28 @@ dev 数据库由仓库内部署配置启动：`deploy/docker-compose.yml` 加仓
 | 数据库 | 现有 Neon 库，不新建库；为 MCP 建专用角色 mcp_ro（只读+日志写入，见 02 的 16.1 权限清单） |
 | 连接方式 | Hyperdrive + 原生驱动 pg（02 的 16.6）；开发与测试一律连本地测试库 kb-dev-v2（02 的 16.6/16.18），绝不连 Neon |
 | 域名 | 绑定自定义域名 `mcp.<域名>`（Workers Custom Domain） |
-| 本地工具 | Node 24 LTS + pnpm；wrangler 经 npx 临时执行，不做全局安装 |
+| 本地工具 | Node 24 LTS + pnpm；wrangler 为 mcp 工程开发依赖（固定 4.171.0），经 `pnpm exec wrangler` 执行（M3 交付口径，README 第十节），不做全局安装 |
 | 前置条件 | 02 第 16.10/16.11 的 V4/V5 迁移已交付（描述向量表）、V6 迁移已交付（MCP 两张表）、V0 技术验证（V-1~V-3）已完成（2026-12-06，v0 报告：V-1 数据回环待数据就绪补验；Claude Code 接入验收由老板亲自执行，见 13.5） |
 
 ### 13.2 准备工作（一次性）
 
-1. `wrangler login`（npx wrangler login，浏览器授权 Cloudflare 账号）。**升级部署时才做**；开发与测试不登录 Cloudflare、不连 Neon。
-2. 在 Neon 控制台为库创建专用角色 `mcp_ro`，保存其连接串（形如
-   postgresql://mcp_ro:密码@ep-xxx.neon.tech/knowledge_base）。不要复用主应用的数据库账号。
+1. `wrangler login`（`cd mcp && corepack pnpm install` 之后 `pnpm exec wrangler login`，浏览器授权 Cloudflare 账号）。**升级部署时才做**；开发与测试不登录 Cloudflare、不连 Neon。
+2. 在 Neon 为库创建专用角色 `mcp_ro`（SQL 编辑器，以库 Owner 身份执行；权限清单见 02 的 16.1）：
+
+   ```sql
+   CREATE ROLE mcp_ro LOGIN PASSWORD '<强密码>';
+   GRANT CONNECT ON DATABASE <库名> TO mcp_ro;
+   GRANT USAGE ON SCHEMA public TO mcp_ro;
+   GRANT SELECT ON kb_category, kb_document, kb_chunk, kb_category_embedding, kb_mcp_token TO mcp_ro;
+   GRANT INSERT, SELECT ON kb_mcp_call_log TO mcp_ro;
+   ```
+
+   保存其非池化连接串（形如 postgresql://mcp_ro:密码@ep-xxx.neon.tech/knowledge_base，末尾带 ?sslmode=require）。
+   不要复用主应用的数据库账号。
 3. 确认主应用迁移已执行（kb_category_embedding、kb_mcp_token、kb_mcp_call_log 三张表存在）。
-4. 创建 Hyperdrive 配置（升级部署时执行）：`npx wrangler hyperdrive create kb-mcp-hd --connection-string="postgresql://mcp_ro:<密码>@ep-xxx.neon.tech/knowledge_base?sslmode=require"`。
+4. 创建 Hyperdrive 配置（升级部署时执行）：`pnpm exec wrangler hyperdrive create kb-mcp-hd --connection-string="postgresql://mcp_ro:<密码>@ep-xxx.neon.tech/knowledge_base?sslmode=require"`。
+   记录命令输出里的配置 id，**部署前把它写进 mcp/wrangler.jsonc 的 hyperdrive[0].id**（替换 placeholder-local-dev-only
+   占位值，文件内有注释标注），否则 `wrangler deploy` 会因绑定引用不存在的配置而失败。
    Neon 指南要求非池化连接串（Hyperdrive 自管池化 [N1]）；Hyperdrive 免费版可用 [CF6]；
    连接串存于配置内，Worker 经 HYPERDRIVE 绑定取用（02·16.6）。
 
@@ -300,10 +312,10 @@ SELECT label, created_at, revoked_at FROM kb_mcp_token;
 | --- | --- | --- |
 | 1 | `cd mcp && pnpm install` | 安装依赖（Node 24 + pnpm，非全局） |
 | 2 | 写 `mcp/.dev.vars`（本地测试用，gitignore） | 只放 ZAI_API_KEY、MCP_ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173；**数据库连接串不进 .dev.vars**：本地连 kb-dev-v2，连接串经环境变量 CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE 注入（02·16.6/16.18、README 第十节），绝不连 Neon |
-| 3 | `npx wrangler secret put ZAI_API_KEY` | 线上密钥，交互输入 |
-| 4 | `npx wrangler hyperdrive create kb-mcp-hd --connection-string="postgresql://mcp_ro:<密码>@ep-xxx.neon.tech/knowledge_base?sslmode=require"` | 建 Hyperdrive 配置（免费版可用 [CF6]）；Neon 指南要求非池化连接串 [N1]；连接串存配置内，Worker 经 HYPERDRIVE 绑定取用（02·16.6）；与 13.2 第 4 步是同一件事，此处为部署流程内的执行点 |
-| 5 | 写 `mcp/wrangler.jsonc` 的 `vars` | MCP_ALLOWED_ORIGINS、KB_MATCH_TOP_N=3、KB_MATCH_MIN_SIMILARITY=0.50、RAG_TOP_K=5、RAG_MIN_SIMILARITY=0.5（02·16.4 参数表默认值；相似度门槛经 16.14 V-8 校准后可调）、MCP_RATE_LIMIT_PER_MIN=60（限流，02·16.3）；线上允许列表同样配本地前端两个来源（管理页只跑在本地） |
-| 6 | `npx wrangler deploy` | 部署到 `*.workers.dev/mcp` |
+| 3 | `pnpm exec wrangler secret put ZAI_API_KEY` | 线上密钥，交互输入 |
+| 4 | `pnpm exec wrangler hyperdrive create kb-mcp-hd --connection-string="postgresql://mcp_ro:<密码>@ep-xxx.neon.tech/knowledge_base?sslmode=require"` | 建 Hyperdrive 配置（免费版可用 [CF6]）；Neon 指南要求非池化连接串 [N1]；连接串存配置内，Worker 经 HYPERDRIVE 绑定取用（02·16.6）；**记录返回的配置 id，部署前写进 mcp/wrangler.jsonc 的 hyperdrive[0].id**（替换 placeholder-local-dev-only 占位值，文件内有注释标注），否则 deploy 因绑定引用不存在的配置而失败；与 13.2 第 4 步是同一件事，此处为部署流程内的执行点 |
+| 5 | 写 `mcp/wrangler.jsonc` 的 `vars` | MCP_ALLOWED_ORIGINS、KB_MATCH_TOP_N=3、KB_MATCH_MIN_SIMILARITY=0.50、RAG_TOP_K=5、RAG_MIN_SIMILARITY=0.5、RAG_CANDIDATE_LIMIT=10（02·16.4/16.9 参数默认值；相似度门槛经 16.14 V-8 校准后可调）、MCP_RATE_LIMIT_PER_MIN=60（限流，02·16.3）；线上允许列表同样配本地前端两个来源（管理页只跑在本地） |
+| 6 | `pnpm exec wrangler deploy` | 部署到 `*.workers.dev/mcp`（部署前 hyperdrive[0].id 已是真实配置 id，见第 4 步说明） |
 | 7 | 绑定自定义域名 `mcp.<域名>` | 控制台：Workers & Pages → kb-mcp → Settings → Domains & Routes → Add Custom Domain；或 wrangler.jsonc 的 routes 配 `custom_domain: true` 后重新 deploy |
 | 8 | 线上 URL | `https://mcp.<域名>/mcp` |
 
@@ -339,8 +351,8 @@ SELECT label, created_at, revoked_at FROM kb_mcp_token;
 
 | 步骤 | 操作 | 说明 |
 | --- | --- | --- |
-| 1 | `npx wrangler delete` | 删 Worker，secrets、vars、routes/自定义域一并删除 |
-| 2 | `npx wrangler hyperdrive delete kb-mcp-hd` | 删 Hyperdrive 配置（v0.8 起 MCP 建有该配置，见 13.2/13.4；官方删除命令见 Neon 指南 [N1]） |
+| 1 | `pnpm exec wrangler delete` | 删 Worker，secrets、vars、routes/自定义域一并删除 |
+| 2 | `pnpm exec wrangler hyperdrive delete kb-mcp-hd` | 删 Hyperdrive 配置（v0.8 起 MCP 建有该配置，见 13.2/13.4；官方删除命令见 Neon 指南 [N1]） |
 | 3 | dashboard 复核 | Workers & Pages 列表无 kb-mcp；Hyperdrive 页无 kb-mcp-hd；无残留 Domains & Routes 与 secrets |
 | 4 | `claude mcp remove kb` | 清理各调用方的客户端配置 |
 | 5 | 执行附录 F **A 段**卸载 SQL | 判 MCP 两张表 + 撤销并删除 mcp_ro 角色（见附录 F）；**默认只执行 A 段**，主应用不受影响 |
@@ -355,7 +367,7 @@ SELECT label, created_at, revoked_at FROM kb_mcp_token;
 **启动**：
 
 1. `cd mcp && pnpm install`，写好 `.dev.vars`（同 13.4 第 2 步：只放 ZAI_API_KEY 与 MCP_ALLOWED_ORIGINS）。
-2. 设本地库连接串环境变量 CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=<kb-dev-v2 连接串>（README 第十节）后 `npx wrangler dev`（终端显示 Ready on http://localhost:8788）；Hyperdrive 本地模拟连 kb-dev-v2，同一代码路径，绝不连 Neon。
+2. 设本地库连接串环境变量 CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=<kb-dev-v2 连接串>（README 第十节）后 `pnpm exec wrangler dev`（终端显示 Ready on http://localhost:8788）；Hyperdrive 本地模拟连 kb-dev-v2，同一代码路径，绝不连 Neon。
 3. Claude Code 添加：`claude mcp add --transport http kb-local http://localhost:8788/mcp --header "Authorization: Bearer <访问令牌>"`。
 4. 列出工具并试调一次 list_knowledge_bases 即视为本地闭环可用（接入验证由老板亲自在
    交互终端执行，同 13.5 的调整口径；自动化只用会话级加载做协议级检查，02·16.5）。
@@ -368,6 +380,39 @@ SELECT label, created_at, revoked_at FROM kb_mcp_token;
 4. npm 缓存里的 wrangler 副本属 npm 全局缓存，可按需 `npm cache clean`（可选）。
 
 **为什么本地也走 wrangler dev**：本地 = workerd 本地模拟 + 本地测试库 kb-dev-v2（经 Hyperdrive 本地模拟，同一代码路径），与线上行为一致，验收路径统一——并且数据回环闭合在本地：主应用（8081）写、MCP（8788）读同一个库，老板本地验收读到的就是真实数据（02·16.18）。
+
+### 13.8 部署当天操作清单（M6）
+
+> 依据 13.2–13.6 与 2026-12-07 M6 预备批次的核对与演练（本清单由该批次产出）。
+> 角色标记：**[老板]**＝老板亲自做（登录 Cloudflare、提供输入、亲自验收）；**[worker]**＝运维开发做；
+> **[批准]**＝该步会改动 Neon 或 Cloudflare 上的资源，执行前须老板点头。
+> 命令都在仓库根目录（或注明 mcp/ 目录）执行；wrangler 一律 `pnpm exec wrangler`（mcp 工程固定版本）。
+
+**需要老板事先提供的输入**：① Cloudflare 账号登录（部署当天在场）；② Neon 的 mcp_ro 非池化连接串
+（步骤 3 生成后由老板保存，步骤 4 要用）；③ 线上令牌的使用者名单与各自 label（步骤 10）；
+④ 自定义域名 `mcp.<域名>`（步骤 12）。
+
+**需要老板事先批准的改动**：步骤 3（Neon 建角色）、步骤 5（Neon 补迁移）、步骤 6（创建 Cloudflare 资源）、
+步骤 10（Neon 令牌表写入）、步骤 13（卸载演练会删 Cloudflare 资源与库对象后重装）。
+
+| # | 谁 | 操作 | 成功标准 | 失败时 |
+| --- | --- | --- | --- | --- |
+| 0 | worker | 核对 main 已含 M6 预备批次改动（docs/03 第 13 章已对齐实现） | 本清单与仓库一致 | 停下来先对齐文档 |
+| 1 | [老板] | `cd mcp && corepack pnpm install` 后 `pnpm exec wrangler login`（浏览器授权） | `pnpm exec wrangler whoami` 显示老板账号 | 浏览器打不开就走 `wrangler login` 的备用 URL 流程；仍不行则当天中止 |
+| 2 | worker | 确认 kb-dev-v2 与本清单演练结论一致（无需操作，2026-12-07 已验） | 无 | 无 |
+| 3 | [批准] | 按 13.2 第 2 步 SQL 在 Neon 建 mcp_ro（五个授权一条不落） | 五条 GRANT 全成功，保存非池化连接串 | 权限不足换库 Owner 身份重跑；连接串遗失可重置角色密码后重存 |
+| 4 | worker | 确认 Neon 已有 V4/V5/V6 三类表（kb_category_embedding、chat_session_category、kb_mcp_token/kb_mcp_call_log） | 查表返回全部存在 | 缺表进步骤 5，齐了跳过步骤 5 |
+| 5 | [批准] | Neon 缺表时补迁移：主应用后端连 Neon 启动一次让 Flyway 建表（README 第十节的五个 DB 变量指向 Neon 连接参数），建完立即停 | flyway_schema_history 到 V6 | 手工 SQL 备选见 4.3 方案 B 注意事项（不推荐）；建表后必须复核三张表齐全 |
+| 6 | [批准] | `pnpm exec wrangler hyperdrive create kb-mcp-hd --connection-string="<mcp_ro 非池化连接串，sslmode=require>"` | 命令输出配置 id | 连接串类型错（池化）会建得成但连不上——必须非池化；失败先核对连接串 |
+| 6b | worker | 把配置 id 写进 mcp/wrangler.jsonc 的 hyperdrive[0].id（替换 placeholder-local-dev-only）并提交 | 文件里不再是占位值 | id 错了 deploy 会报"找不到配置"，回本步重填 |
+| 7 | worker | `pnpm exec wrangler secret put ZAI_API_KEY`（交互输入，密钥来自老板） | 提示 Success | 输错重跑本命令覆盖 |
+| 8 | worker | `pnpm exec wrangler deploy`（mcp/ 目录） | 部署成功，输出 workers.dev URL | hyperdrive id 未回填会在此步失败——回 6b |
+| 9 | worker | `curl https://<workers.dev 域名>/mcp` 快速探活（预期 4xx，说明服务在线） | 非 5xx/超时 | 看 `wrangler tail` 或 dashboard 观测定位 |
+| 10 | [批准] | 按 13.3 对每个使用者签发线上令牌并一次性交付（label 名单老板提供） | INSERT 成功，明文只显示一次 | 明文没记住就作废重签（UPDATE revoked_at 后重签） |
+| 11 | [老板] | 按 13.5 做线上验收（workers.dev URL 或自定义域名）：claude mcp add + mcp list + 三工具各调一次 + 错令牌 401 + 管理页连一次 | 13.5 各条全过 | 401→令牌没签对（回 10）；403→允许列表（查 13.4 第 5 步）；连不上→V-4/V-5 大陆可达性 |
+| 12 | [老板] | 绑定自定义域名 mcp.<域名>（控制台 Domains & Routes，或 wrangler.jsonc routes 配 custom_domain 后重新 deploy），13.5 用正式域名复验 | https://mcp.<域名>/mcp 可列出工具 | 证书未就绪等几分钟重试；仍失败走 workers.dev 验收并记录 |
+| 13 | [批准] | **卸载演练（证明可拆干净）**：按 13.6 全六步执行（删 Worker → 删 Hyperdrive 配置 → dashboard 复核 → claude mcp remove → 附录 F **A 段**（含库级 CONNECT 撤销）→ 删本地 .dev.vars）；核 MCP 两表已删、角色已删、主应用表数据原样；然后重放步骤 4/6/6b/7/8 重新部署一遍 | 卸载核验全过 + 重装后三工具可调 | A 段 DROP ROLE 报"cannot be dropped"→附录 F 说明的残留授权排查；重装失败→按步骤 8 的失败处理 |
+| 14 | worker | 收尾：验收记录回填 docs/04；16.14 的 V-1 数据回环补验（探针代码在 v0 spike 分支 voidvvv/v0-mcp-spike 6fe5b0c，按 16.14 口径届时取回执行）；本地 .dev.vars 用后即删 | 记录与补验完成 | 补验失败记录现象，不阻塞交付 |
 
 ## 待办
 
@@ -484,7 +529,7 @@ ENTRYPOINT ["java", "-jar", "app.jar"]
 
 ---
 
-维护者：运维；变更记录 v0.1 2026-12-05；v0.2 2026-12-05 对齐《02-技术方案》v1.0；v0.3 2026-12-05 对齐《02-技术方案》v1.1：删去 ZHIPU_API_KEY 过期备注，补会话清理定时任务说明（启动 1 分钟后一次、每天 03:30），上传限额对策对齐技术方案默认值，补 CORS 配套与 mock profile 生产禁用；v0.4 2026-12-06 对齐《02-技术方案》v1.1.2：附录 B 补 SPRING_PROFILES_ACTIVE=prod（生产关闭 springdoc）。；v0.5 2026-12-06 新增第 13 章（MCP 服务部署与卸载）与附录 F（v2 数据库卸载 SQL），对齐《02-技术方案》v2.0.0 第 16 章；v0.6 2026-12-06 按 v2 对齐评审修订：13.3 令牌生成改用 .NET CSPRNG（RandomNumberGenerator）并产出 43 字符 Base64URL（Get-Random 非加密安全，弃用；Microsoft 官方文档 2026-12-06 查阅），13.6 与附录 F 拆 A/B 段（默认只卸 MCP、v2 全量回退须主应用同时回退才执行）并补 mcp_ro 角色清理（REVOKE 后 DROP ROLE，PostgreSQL 官方文档 2026-12-06 查阅），13.4 步骤 5 补阈值默认值与限流变量，13.3 补签发告知（日志互见口径，对齐 02·16.8）。
+维护者：运维；变更记录 v0.1 2026-12-05；v0.2 2026-12-05 对齐《02-技术方案》v1.0；v0.3 2026-12-05 对齐《02-技术方案》v1.1：删去 ZHIPU_API_KEY 过期备注，补会话清理定时任务说明（启动 1 分钟后一次、每天 03:30），上传限额对策对齐技术方案默认值，补 CORS 配套与 mock profile 生产禁用；v0.4 2026-12-06 对齐《02-技术方案》v1.1.2：附录 B 补 SPRING_PROFILES_ACTIVE=prod（生产关闭 springdoc）。；v0.5 2026-12-06 新增第 13 章（MCP 服务部署与卸载）与附录 F（v2 数据库卸载 SQL），对齐《02-技术方案》v2.0.0 第 16 章；v0.6 2026-12-06 按 v2 对齐评审修订：13.3 令牌生成改用 .NET CSPRNG（RandomNumberGenerator）并产出 43 字符 Base64URL（Get-Random 非加密安全，弃用；Microsoft 官方文档 2026-12-06 查阅），13.6 与附录 F 拆 A/B 段（默认只卸 MCP、v2 全量回退须主应用同时回退才执行）并补 mcp_ro 角色清理（REVOKE 后 DROP ROLE，PostgreSQL 官方文档 2026-12-06 查阅），13.4 步骤 5 补阈值默认值与限流变量，13.3 补签发告知（日志互见口径，对齐 02·16.8）；v0.7/v0.8 修订内容见版本行；v0.9 2026-12-07 M6 预备批次：第 13 章与附录 F 对照实现逐条核对修订（wrangler 全部改 pnpm exec、13.2 补 Neon 角色 SQL、13.4 补配置 id 回填与 RAG_CANDIDATE_LIMIT、附录 F A 段补库级 CONNECT 撤销——本地卸载演练实测发现），新增 13.8 部署当天操作清单。
 
 ## 附录 F：v2 数据库卸载 SQL
 
@@ -502,10 +547,12 @@ DROP TABLE IF EXISTS kb_mcp_token;
 -- 2) 撤销并删除 13.2 创建的 mcp_ro 角色（评审发现 3：卸载后不留仍能直读全部知识数据的数据库凭据）
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM mcp_ro;
 REVOKE ALL ON SCHEMA public FROM mcp_ro;
+REVOKE CONNECT ON DATABASE <库名> FROM mcp_ro;
 DROP ROLE IF EXISTS mcp_ro;
 ```
 
-REVOKE / DROP ROLE 语义见 PostgreSQL 官方文档（https://www.postgresql.org/docs/current/sql-droprole.html ，2026-12-06 查阅）：角色仍有已授予的权限时 DROP ROLE 报错（"before dropping the role, you must ... revoke any privileges the role has been granted on other objects"），所以先 REVOKE 再 DROP ROLE；若仍报"role cannot be dropped"，说明还有残留授权，逐项撤销后重试。
+REVOKE / DROP ROLE 语义见 PostgreSQL 官方文档（https://www.postgresql.org/docs/current/sql-droprole.html ，2026-12-06 查阅；2026-12-07 卸载演练实测复证）：角色仍有已授予的权限时 DROP ROLE 报错（"before dropping the role, you must ... revoke any privileges the role has been granted on other objects"），所以先 REVOKE 再 DROP ROLE。**库级 CONNECT 也是依赖**：13.2 的角色授权 SQL（与仓库 scripts/dev-db-mcp-role.* 一致）显式授予了 CONNECT ON DATABASE，缺 `REVOKE CONNECT ON DATABASE <库名>` 时 DROP ROLE 报
+`ERROR: role "..." cannot be dropped because some objects depend on it. DETAIL: privileges for database <库名>`——2026-12-07 在 kb-dev-v2 自建库上按 A 段原文实测即此错，补上 CONNECT 撤销后通过。若仍报"role cannot be dropped"，说明还有残留授权，逐项撤销后重试。
 
 **B 段：v2 全量回退（默认不执行；仅当主应用也回退 v2 版本时才执行）**
 
