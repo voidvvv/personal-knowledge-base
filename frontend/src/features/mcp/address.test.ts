@@ -39,6 +39,22 @@ describe('parseMcpAddress', () => {
     })
   })
 
+  it('fullUrl_queryOnly_appendsMcpKeepingQuery', () => {
+    expect(parseMcpAddress('http://localhost:8789?x=1')).toEqual({
+      ok: true,
+      endpointUrl: 'http://localhost:8789/mcp?x=1',
+      logsUrl: 'http://localhost:8789/admin/logs',
+    })
+  })
+
+  it('fullUrl_queryOnlyTrailingRoot_appendsMcpKeepingQuery', () => {
+    expect(parseMcpAddress('http://192.168.1.10:8788/?x=1&y=2')).toEqual({
+      ok: true,
+      endpointUrl: 'http://192.168.1.10:8788/mcp?x=1&y=2',
+      logsUrl: 'http://192.168.1.10:8788/admin/logs',
+    })
+  })
+
   it('bareLocalhostWithPort_http', () => {
     expect(parseMcpAddress('localhost:8789')).toEqual({
       ok: true,

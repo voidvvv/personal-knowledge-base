@@ -46,6 +46,7 @@ export function ConnectionCard({ status, errorText, onConnect }: ConnectionCardP
         <Form.Item
           name="address"
           label={MESSAGES.mcp.addressLabel}
+          extra={savedAddress !== '' ? MESSAGES.mcp.addressRemembered : undefined}
           rules={[
             { required: true, whitespace: true, message: MESSAGES.mcp.addressEmpty },
             { validator: addressValidator },
@@ -64,7 +65,11 @@ export function ConnectionCard({ status, errorText, onConnect }: ConnectionCardP
         </Form.Item>
 
         <Button type="primary" htmlType="submit" loading={status === 'connecting'}>
-          {status === 'connected' ? MESSAGES.mcp.reconnectButton : MESSAGES.mcp.connectButton}
+          {status === 'connecting'
+            ? MESSAGES.mcp.connecting
+            : status === 'connected'
+              ? MESSAGES.mcp.reconnectButton
+              : MESSAGES.mcp.connectButton}
         </Button>
         {status === 'connected' && <Tag color="success" style={{ marginLeft: 12 }}>{MESSAGES.mcp.connectedTag}</Tag>}
       </Form>

@@ -2,10 +2,11 @@ import { Card, Space, Table, Tag, Typography } from 'antd'
 import { useCallback } from 'react'
 import { MESSAGES } from '@/i18n/zh-CN'
 import type { McpToolInfo } from '../client'
+import { MONO_FONT_FAMILY } from '../mono'
 import { toSchemaFields, type SchemaField } from '../schemaForm'
 
-/** 16.13.6：工具名/服务地址用等宽字体；工具 chip 用 Tag 胶囊。 */
-const MONO_STYLE = { fontFamily: 'Consolas, Menlo, monospace' } as const
+/** 16.13.6：工具名/服务地址用等宽字体（栈见 ../mono，评审 C-3 单一出处）；工具 chip 用 Tag 胶囊。 */
+const MONO_STYLE = { fontFamily: MONO_FONT_FAMILY } as const
 
 const FIELD_TYPE_LABELS = {
   string: MESSAGES.mcp.fieldTypeString,
@@ -45,7 +46,7 @@ export function ToolListCard({ tools }: { tools: McpToolInfo[] }) {
       {tools.length === 0 && <Typography.Text type="secondary">{MESSAGES.mcp.toolsEmpty}</Typography.Text>}
       {tools.map((tool) => (
         <div key={tool.name} style={{ marginBottom: 24 }}>
-          <Space direction="vertical" size={4} style={{ width: '100%' }}>
+          <Space orientation="vertical" size={4} style={{ width: '100%' }}>
             <Space wrap>
               <Tag style={MONO_STYLE}>{tool.name}</Tag>
 

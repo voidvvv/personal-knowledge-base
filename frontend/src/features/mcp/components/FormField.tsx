@@ -1,5 +1,6 @@
 import { Form, Input, InputNumber, Select, Switch, Typography } from 'antd'
 import { MESSAGES } from '@/i18n/zh-CN'
+import { MONO_FONT_FAMILY } from '../mono'
 import type { SchemaField } from '../schemaForm'
 
 /** 按入参 schema 类型动态渲染控件：string/number/boolean/array(tags)；unsupported 只读提示。 */
@@ -96,5 +97,5 @@ function requiredMessageFor(field: SchemaField): string {
 }
 
 function MonoLabel({ text }: { text: string }) {
-  return <span style={{ fontFamily: 'Consolas, Menlo, monospace' }}>{text}</span>
+  return <span style={{ fontFamily: MONO_FONT_FAMILY }}>{text}</span>
 }

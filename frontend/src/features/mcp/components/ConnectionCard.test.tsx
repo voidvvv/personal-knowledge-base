@@ -53,12 +53,14 @@ describe('ConnectionCard', () => {
     localStorage.setItem('kb.mcpAdmin.lastAddress', 'localhost:8789')
     renderCard()
     expect(screen.getByTestId('mcp-address')).toHaveValue('localhost:8789')
+    expect(screen.getByText(MESSAGES.mcp.addressRemembered)).toBeInTheDocument()
   })
 
-  it('connectingStatus_showsLoadingButton', () => {
+  it('connectingStatus_showsLoadingButtonWithConnectingText', () => {
     renderCard(undefined, 'connecting')
     const button = screen.getByRole('button', { name: /连\s*接/ })
     expect(button).toHaveClass('ant-btn-loading')
+    expect(button).toHaveTextContent(MESSAGES.mcp.connecting)
   })
 
   it('errorStatus_showsReadableAlert', () => {

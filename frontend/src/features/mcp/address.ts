@@ -83,7 +83,7 @@ export function parseMcpAddress(input: string): ParsedMcpAddress {
   return parseFullUrl(trimmed)
 }
 
-/** 完整网址分支：无路径补 /mcp，有路径原样保留。 */
+/** 完整网址分支：无路径（含只有查询串/锚点）补 /mcp 并保留查询串；有路径原样保留（评审 C-2）。 */
 function parseFullUrl(raw: string): ParsedMcpAddress {
   let url: URL
   try {
@@ -91,8 +91,8 @@ function parseFullUrl(raw: string): ParsedMcpAddress {
   } catch {
     return { ok: false, errorText: MESSAGES.mcp.addressInvalid }
   }
-  if (url.pathname !== '/' || url.search !== '' || url.hash !== '') {
+  if (url.pathname !== '/') {
     return parsedAddress(url.href)
   }
-  return parsedAddress(`${url.protocol}//${url.host}/mcp`)
+  return parsedAddress(`${url.protocol}//${url.host}/mcp${url.search}${url.hash}`)
 }
