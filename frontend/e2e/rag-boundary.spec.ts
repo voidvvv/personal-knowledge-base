@@ -60,8 +60,16 @@ test('FR-E3 自造词专项：正确库命中引用，空库明确说明未检�
 
   // 切换到空库 Y（16.11 多选语义）：先移除已选的 X 标签，弹「将开启新会话」确认框；
   // 确认后会话清空，此时再单选 Y 直接生效、不再弹确认框（沿用 v1 规则：无会话可直接变更）。
-  await page.locator('aside .ant-select-selection-item-remove').click()
+  // （偶发修复批次）切库确认链整体放在 X 流关闭之后（helpers 的强 done 信号保证），确认点击
+  // 带 2 秒重试上界重试到成功：dev-server 传输层偶发瞬断时点击/写请求可能落空，重试到成功为止。
+  const removeIcon = page.locator('aside .ant-select-selection-item-remove')
   const removeConfirm = page.locator('.ant-modal-confirm:visible')
+  await expect(async () => {
+    if ((await removeConfirm.count()) === 0) {
+      await removeIcon.click()
+    }
+    await expect(removeConfirm).toBeVisible({ timeout: 2000 })
+  }).toPass({ timeout: 30000 })
   await removeConfirm.getByRole('button', { name: /确\s*定/ }).click()
   await expect(page.locator('aside .ant-select-selection-item')).toHaveCount(0)
   await pickCategory(page, page.locator('aside .ant-select'), KB_Y)

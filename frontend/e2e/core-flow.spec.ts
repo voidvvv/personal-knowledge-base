@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import {
   apiOk,
   askAndWaitAnswer,
@@ -9,7 +9,9 @@ import {
 
 /**
  * 12.5.4 主流程（真实密钥链路）：建知识库 → 上传 txt 等处理完成 → 查看切片与向量 →
- * 网页采集 → 测试页提问（流式回答 + 引用 + 跳转切片）→ 刷新回引导态 → 删文档 → force 删知识库。
+ * 测试页提问（流式回答 + 引用 + 跳转切片）→ 刷新回引导态 → 删文档 → force 删知识库。
+ * （偶发修复批次）原第 5-6 步网页采集已拆到 web-external.spec.ts：外部公网时延不可控，
+ * 隔离成独立用例，网络抖动不再连坐主流程（docs/04 第二十六章）。
  */
 test.describe.configure({ mode: 'serial' })
 
@@ -22,25 +24,6 @@ test.beforeAll(async ({ request }) => {
   // 用例开头清理“自己家族”的残留（上次失败中断留下的同前缀数据），不碰库里已有数据
   await cleanupByPrefix(request, 'E2E-M5-核心链路')
 })
-
-/** 等一个“网页”来源文档到达 READY（轮询列表 API，按标题关键字定位）。 */
-async function waitForWebDocReady(
-  request: APIRequestContext,
-  categoryId: string,
-  timeoutMs = 120000,
-): Promise<string> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    const pageData = await apiOk<{ items: Array<Record<string, unknown>> }>(request, 'GET',
-      `/documents?categoryId=${categoryId}&limit=10`)
-    const web = pageData.items.find((item) => item.sourceType === 'WEB' && item.status === 'READY')
-    if (web !== undefined) {
-      return String(web.id)
-    }
-    await new Promise((resolve) => setTimeout(resolve, 1500))
-  }
-  throw new Error('等待网页采集文档 READY 超时')
-}
 
 /** 在知识库管理页用界面新建一个知识库。 */
 async function createKbViaUi(page: Page, name: string) {
@@ -120,20 +103,6 @@ test('M5 核心链路（真实密钥）：建库→上传→切片向量→采�
   await expect(drawer.getByText(/前 8 维数值预览/)).toBeVisible()
   await expect(drawer.getByRole('button', { name: /复\s*制\s*完\s*整\s*向\s*量/ })).toBeVisible()
 
-  // 5. 网页采集 example.com（真实公网；无 JS 依赖的正文）
-  await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: '网页采集' }).click()
-  const webModal = page.locator('.ant-modal:visible')
-  await pickCategory(page, webModal.locator('.ant-select'), KB_NAME)
-  await webModal.getByPlaceholder(/请输入网页地址/).fill('https://example.com/')
-  await webModal.getByRole('button', { name: /开\s*始\s*采\s*集/ }).click()
-  await expect(page.getByText('已加入处理队列')).toBeVisible({ timeout: 60000 })
-  await expect(webModal).toBeHidden()
-
-  // 6. 等 example.com 文档 READY（列表多一条“网页”来源记录）
-  const exampleRow = page.getByRole('row', { name: /Example Domain/ })
-  await expect(exampleRow).toBeVisible({ timeout: 60000 })
-  await waitForWebDocReady(request, categoryId)
 
   // 7. 测试页：选知识库、提问、流式回答带引用
   await page.goto('/chat')

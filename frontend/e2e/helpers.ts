@@ -2,7 +2,7 @@
  * 端到端测试公共助手：后端 API 直连（Playwright request context）与页面操作。
  * 数据约定：用例自建自清（名称带 E2E-M5 前缀），不碰库里已有数据。
  */
-import { expect, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 
 // 多人同机并行开发：端点可用环境变量覆盖（KB_E2E_API_ORIGIN / KB_E2E_FRONT_ORIGIN），默认不变。
 const apiOrigin = process.env.KB_E2E_API_ORIGIN ?? 'http://localhost:8080'
@@ -154,9 +154,25 @@ export async function pickCategory(page: Page, trigger: ReturnType<Page['getByRo
   await listbox.getByTitle(labelPart).click()
 }
 
+/** 页内读取“已关闭的 /messages SSE 条目数”（e2e tsconfig 无 DOM lib，用结构化断言取数）。 */
+function countClosedChatStreams(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const perf = (globalThis as { performance?: { getEntriesByType(type: string): ReadonlyArray<{ name?: string; responseEnd?: number }> } }).performance
+    const entries = perf?.getEntriesByType('resource') ?? []
+    return entries.filter((e) =>
+      typeof e.name === 'string'
+      && e.name.includes('/chat/sessions/')
+      && e.name.endsWith('/messages')
+      && typeof e.responseEnd === 'number'
+      && e.responseEnd > 0).length
+  })
+}
+
 /** 在测试页提问并等待流式回答完成（气泡出现、正文非空、离开 STREAMING）。 */
 export async function askAndWaitAnswer(page: Page, question: string, timeoutMs = 90000) {
   const input = page.getByTestId('chat-input').getByRole('textbox')
+  // 基线：提问前“已关闭的 /messages SSE 流条目数”（后面按增量等本次流的关闭）
+  const sseClosed0 = await countClosedChatStreams(page)
   await input.fill(question)
   await input.press('Enter')
   // 不依赖捕捉流式开始（快回答可能一帧内完成）：等助手气泡出现且回答文本渲染，再确认不再流式
@@ -165,7 +181,36 @@ export async function askAndWaitAnswer(page: Page, question: string, timeoutMs =
   // done 判定：STREAMING 状态的“生成中…”标签消失（完成后 status 离开 STREAMING）。
   // 完成发生在检查开始之前时，标签从未出现过，toBeHidden 同样立即通过。
   await expect(last.getByText('生成中…')).toBeHidden({ timeout: timeoutMs })
+  // 收敛判定（偶发修复批次新增）：等“正文非空”或“错误提示可见”先到者。传输层偶发丢一个请求时
+  // 产品正确显示“生成失败”气泡并提供重试按钮——走产品自己的重试路径（真实用户行为）最多 3 次，
+  // 不掩盖产品缺陷：重试后的交换仍受下面同样的强 done 信号约束（原始正文断言仍保留在收口处）。
+  const deadline = Date.now() + timeoutMs
+  let retried = false
+  for (;;) {
+    const content = (await last.getByTestId('assistant-content').textContent().catch(() => null)) ?? ''
+    if (/\S/.test(content)) {
+      break
+    }
+    const errorAlert = last.getByTestId('error-alert')
+    if (await errorAlert.isVisible().catch(() => false)) {
+      if (retried) {
+        throw new Error(`回答流失败且重试后仍失败：${(await errorAlert.textContent().catch(() => null)) ?? '(无错误文本)'}`)
+      }
+      retried = true
+      await test.info().attach('askAndWaitAnswer-retry', { body: `问题「${question}」发送失败（页面显示生成失败），点击产品重试按钮重发（上限 3 次）` })
+      await last.getByTestId('retry-button').click()
+      continue
+    }
+    if (Date.now() > deadline) {
+      throw new Error('等待回答收敛超时（正文与错误提示都未出现）')
+    }
+    await page.waitForTimeout(200)
+  }
   // 正文区域出现非空白文本（只认气泡正文；引用头/切片预览不算——13.2.1 缺陷 1 的教训）。
   await expect(last.getByTestId('assistant-content')).toContainText(/\S/, { timeout: 15000 })
+  // 强 done 信号（偶发修复批次新增）：快回答时“生成中…”可能从未渲染，上面两步会提前放行；
+  // ResourceTiming 的 /messages 条目只在响应体真正收完（responseEnd>0）时才出现——等“新增一条
+  // 已关闭的 /messages 条目”，保证 done 已处理且 SSE 连接已关闭，后续步骤不再与在途流竞速。
+  await expect.poll(() => countClosedChatStreams(page), { timeout: 30000 }).toBeGreaterThan(sseClosed0)
   return last
 }

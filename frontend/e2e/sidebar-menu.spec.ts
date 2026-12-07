@@ -36,9 +36,9 @@ test.describe('知识库测试页对话后切换菜单（缺陷回归）', () =>
     await page.goto('/chat')
     await page.locator('aside .ant-select').click()
     await page.locator('.ant-select-dropdown:visible').getByTitle(kbName).click()
-    const input = page.getByTestId('chat-input').getByRole('textbox')
-    await input.fill('会议室预订的房间名和最大容量是什么？')
-    await input.press('Enter')
+    // （偶发修复批次）原先在 askAndWaitAnswer 之前还有一次手动 fill+Enter，形成双重发送：
+    // 第一问若先完成，第二问会真发出去（多一轮真实 LLM 往返）；若仍在流式中则被 guard 丢弃。
+    // 统一交给 askAndWaitAnswer，只发一次。
     const answer = await askAndWaitAnswer(page, '会议室预订的房间名和最大容量是什么？')
     await expect(answer.getByTestId('assistant-content')).toContainText(/青竹|云杉/)
 
