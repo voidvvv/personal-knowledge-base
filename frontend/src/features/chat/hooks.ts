@@ -27,6 +27,9 @@ export function useChatSession(selectedCategoryIds: string[]) {
     store.appendUserMessage(question)
     const assistantId = crypto.randomUUID()
     store.beginAssistant(assistantId)
+    // done/error 事件已收尾的标记：aborted 的兜底收尾只在没有任何事件收尾时补位，
+    // 不覆盖已落地的 usage / 错误状态
+    let settled = false
     try {
       const existingSid = store.sessionId
       const sid = existingSid ?? (await createSession(selectedCategoryIds)).id
@@ -41,21 +44,36 @@ export function useChatSession(selectedCategoryIds: string[]) {
             const targetId = messageId ?? assistantId
             store.appendDelta(targetId, text)
           },
-          onDone: (usage) => store.finishAssistant(assistantId, usage),
-          onError: (message) => store.failAssistant(assistantId, message),
+          onDone: (usage) => {
+            settled = true
+            store.finishAssistant(assistantId, usage)
+          },
+          onError: (message) => {
+            settled = true
+            store.failAssistant(assistantId, message)
+          },
         },
         controller.signal,
       )
     } catch (error) {
       // 停止按钮触发的是主动断开：按完成收尾；其余错误在气泡内显示并提供重试
       if (controller.signal.aborted) {
+        settled = true
         store.finishAssistant(assistantId, null)
       } else {
         const message = error instanceof ApiError ? error.message : MESSAGES.chat.streamFailed
         store.failAssistant(assistantId, message)
       }
     } finally {
+      // recheck-m5 缺陷修复（2026-12-07）：@microsoft/fetch-event-source 对外部 abort 是
+      // 「静默 resolve」而不是 reject（其 fetch.js 对 signal 的 abort 调 dispose(); resolve()），
+      // await 在这里正常返回、catch 永不进入——「正在生成」状态没有任何路径复位，界面卡死。
+      // 收尾兜底放到 finally：无论正常结束、出错还是被中断，这里都复位状态；
+      // 被中断时按完成收尾（已生成的部分内容保留在气泡里，不标失败）。
       sendingRef.current = false
+      if (controller.signal.aborted && !settled) {
+        store.finishAssistant(assistantId, null)
+      }
     }
   }, [selectedCategoryIds, store])
 

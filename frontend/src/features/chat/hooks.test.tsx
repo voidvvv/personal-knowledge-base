@@ -58,6 +58,65 @@ describe('useChatSession', () => {
     expect(assistant?.status).toBe('COMPLETE')
   })
 
+  it('stop_midStreamSilentResolve_resetsStreamingAndKeepsPartial', async () => {
+    // 复核缺陷（recheck-m5.md 第三节）的单元锁：@microsoft/fetch-event-source 对外部 abort
+    // 是「静默 resolve」而非 reject（库源码 dispose(); resolve()）——修复前 await 正常返回、
+    // catch 永不进入，isStreaming 没有任何路径复位，界面卡在生成态。
+    // mock 按真库语义：先流出部分内容，stop() 触发 abort 后静默 resolve（不回调 onDone/onError）。
+    streamMock.mockImplementation((...args: unknown[]) => {
+      const signal = args[2] as AbortSignal
+      const handlers = args[1] as { onDelta: (text: string, messageId: string | null) => void }
+      return new Promise<void>((resolve) => {
+        handlers.onDelta('部分回答', null)
+        signal.addEventListener('abort', () => resolve())
+      })
+    })
+    const { result } = renderHook(() => useChatSession(['cat-1']))
+    act(() => {
+      void result.current.send('第一问')
+    })
+    await waitFor(() => expect(useChatStore.getState().isStreaming).toBe(true))
+    await waitFor(() => {
+      const assistant = useChatStore.getState().messages.find((m) => m.role === 'ASSISTANT')
+      expect(assistant?.content).toBe('部分回答')
+    })
+    act(() => {
+      result.current.stop()
+    })
+    // 状态复位：停止后 isStreaming 必须回到 false（修复前永远卡 true）
+    await waitFor(() => expect(useChatStore.getState().isStreaming).toBe(false))
+    const assistant = useChatStore.getState().messages.find((m) => m.role === 'ASSISTANT')
+    // 已生成的部分内容保留，按完成收尾（不标失败、无错误信息）
+    expect(assistant?.status).toBe('COMPLETE')
+    expect(assistant?.content).toBe('部分回答')
+    expect(assistant?.errorMessage).toBeNull()
+
+    // 停止后可以再次发送：新问题走完整流式（流式内容 + done），signal 是新的未中止的
+    streamMock.mockImplementation((...args: unknown[]) => {
+      const handlers = args[1] as {
+        onDelta: (text: string, messageId: string | null) => void
+        onDone: (usage: { promptTokens: number; completionTokens: number } | null) => void
+      }
+      return new Promise<void>((resolve) => {
+        setTimeout(() => {
+          handlers.onDelta('第二问回答', null)
+          handlers.onDone({ promptTokens: 3, completionTokens: 2 })
+          resolve()
+        }, 10)
+      })
+    })
+    await act(async () => {
+      await result.current.send('第二问')
+    })
+    expect(streamMock).toHaveBeenCalledTimes(2)
+    expect((streamMock.mock.calls[1][2] as AbortSignal).aborted).toBe(false)
+    const assistants = useChatStore.getState().messages.filter((m) => m.role === 'ASSISTANT')
+    expect(assistants).toHaveLength(2)
+    expect(assistants[1].content).toBe('第二问回答')
+    expect(assistants[1].status).toBe('COMPLETE')
+    expect(useChatStore.getState().isStreaming).toBe(false)
+  })
+
   it('clearSession_deletesSessionAndResetsStore', async () => {
     useChatStore.setState({ sessionId: '3f2504e0-4f89-11d3-9a0c-0305e82c7777' })
     const { result } = renderHook(() => useChatSession(['cat-1']))

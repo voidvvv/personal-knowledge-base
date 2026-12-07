@@ -93,6 +93,15 @@ test('M5 核心链路（真实密钥）：建库→上传→切片向量→采�
   expect(Number(doc.chunkCount)).toBeGreaterThan(0)
 
   // 4. 详情抽屉：切片列表、切片详情（章节路径 + 全文）、向量维度与前 8 维预览、复制完整向量
+  //    复核批次：抽屉打开期间不得再出现 antd List 弃用告警（List 迁移 Listy 的回归锁——
+  //    该告警正是复核发现的预存在小项，之前没有测试锁，出现 81cb9cd 清理漏网）
+  const antdConsoleIssues: string[] = []
+  const onConsole = (msg: { type(): string; text(): string }): void => {
+    if (msg.type() === 'warning' || msg.type() === 'error') {
+      antdConsoleIssues.push(msg.text())
+    }
+  }
+  page.on('console', onConsole)
   await docRow.getByRole('button', { name: /查\s*看/ }).click()
   const drawer = page.locator('.ant-drawer:visible')
   await expect(drawer.getByText(/#\d+/).first()).toBeVisible({ timeout: 15000 })
@@ -102,7 +111,10 @@ test('M5 核心链路（真实密钥）：建库→上传→切片向量→采�
   await expect(drawer.getByText(/向量维度: 1024/)).toBeVisible({ timeout: 15000 })
   await expect(drawer.getByText(/前 8 维数值预览/)).toBeVisible()
   await expect(drawer.getByRole('button', { name: /复\s*制\s*完\s*整\s*向\s*量/ })).toBeVisible()
-
+  // 复核批次：抽屉窗口捕获的控制台告警不得含 antd List 弃用告警（含则即时失败并给出原文）
+  const listDeprecations = antdConsoleIssues.filter((text) => text.includes('[antd: List]'))
+  expect(listDeprecations, `抽屉打开期间出现 antd List 弃用告警：${listDeprecations.join(' | ')}`).toEqual([])
+  page.off('console', onConsole)
 
   // 7. 测试页：选知识库、提问、流式回答带引用
   await page.goto('/chat')
