@@ -134,6 +134,10 @@ Claude Code 对 `.mcp.json` 里的服务器有批准门槛：
 > 令牌明文会落进 `.mcp.json`（项目根、通常随 git 共享）。提交前想清楚：要么不提交令牌
 > 版本（用 `${VAR}` 引用环境变量，如 `"Bearer ${KB_MCP_TOKEN}"`，Claude Code 支持该写法），
 > 要么干脆用 local/user 作用域，配置留在你自己机器上。
+>
+> 设了 `${VAR}` 引用就必须真的设变量：未设置时 Claude Code 会在 `claude mcp list` 里给
+> 一条变量缺失的警告，然后带着未展开的字面文本（服务端收到 `${KB_MCP_TOKEN}` 字面量）
+> 去请求——结果也是 401。
 
 ### 三·3 无头/自动化场景：会话级加载
 
@@ -169,6 +173,10 @@ CLI 与 IDE 扩展共用同一份配置。
 url = "https://mcp.zhaoruixi.com/mcp"
 bearer_token_env_var = "KB_MCP_TOKEN"
 ```
+
+令牌须先设进环境变量 KB_MCP_TOKEN：值是裸令牌（`kbmcp_…` 开头），**不带 Bearer 前缀**
+——Codex 自己在 Authorization 头里拼上 Bearer。两种常见错法都表现为 401：没设变量
+（请求不带令牌）；把 Bearer 开头的整串设进变量（请求头变成 `Bearer Bearer …`）。
 
 **怎样确认连上**：codex 终端界面（TUI）里输入 `/mcp`，应列出 kb 与其工具。
 
@@ -238,6 +246,7 @@ Team/Enterprise 需 Owner 在 Organization settings > Connectors 先加）：
 - Windsurf 对 `headers` 支持 `${env:VAR}` 与 `${file:<路径>}` 插值；`${file:...}` 可把
   令牌放本机文件里（路径支持 `~`），比环境变量更隐蔽。
 - `${file:...}` 引用的文件读不到时该写法原样保留，连不上时先查文件路径。
+- 令牌须先设进环境变量 KB_MCP_TOKEN：**变量未设置时 `${env:VAR}` 解析为空字符串**，表现为 401，且本地无任何报错。
 
 **怎样确认连上**：Cascade 面板右上角 MCPs 图标 → kb 条目下应列出 3 个工具；之后可在
 对话里直接用。
@@ -282,6 +291,7 @@ opencode mcp add kb --global --url https://mcp.zhaoruixi.com/mcp --header "Autho
 ```
 
 - 引号让 `{env:KB_MCP_TOKEN}` 字面写入配置，由 OpenCode 在连接时解析为环境变量值。
+- 令牌须先设进环境变量 KB_MCP_TOKEN：**变量未设置时 `{env:...}` 解析为空值**，表现为 401，且本地无任何报错。
 
 **写法二：手写 opencode.jsonc**
 
@@ -377,7 +387,7 @@ opencode mcp add kb --global --url https://mcp.zhaoruixi.com/mcp --header "Autho
 - Claude Code：`claude mcp remove kb`；
 - 其他工具：删掉对应配置文件里的条目（Cursor/Windsurf/Gemini CLI/OpenCode）或删除
   连接器（Claude 桌面应用）；
-- 服务端不因你撤掉客户端配置而保留任何状态。整服务下线与卸载见 `docs/03` 第 13.6 节。
+- 撤掉客户端配置不影响服务端；调用日志仍按 30 天的保留期存在服务端（依据 `docs/02` 16.8）。整服务下线与卸载见 `docs/03` 第 13.6 节。
 
 **工具返回「未匹配到知识库」**——不是安装问题：目前线上还没有文档数据（见第五节）。
 先调 `list_knowledge_bases` 确认库在；等主应用入库文档、补上知识库描述后检索才有结果。
@@ -419,5 +429,6 @@ opencode mcp add kb --global --url https://mcp.zhaoruixi.com/mcp --header "Autho
 | OpenCode | opencode.ai/docs/mcp-servers/ | 已按官方文档核实 |
 
 > 核实方式：逐个打开对应官方文档页，确认配置文件位置、远程服务器字段（`url`/`httpUrl`/
-> `bearer_token_env_var` 等）与请求头写法和本文一致后落笔；六个工具全部核实通过，
-> 无「未能核实」条目。Cursor 文档站近期改版，页面经 cursor.com/docs/context/mcp 可达。
+> `bearer_token_env_var` 等）与请求头写法和本文一致后落笔；七个工具全部核实通过
+> （Claude Code 在第三节，其余六个在第四节），无「未能核实」条目。Cursor 文档站近期
+> 改版，页面经 cursor.com/docs/context/mcp 可达。
