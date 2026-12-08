@@ -252,6 +252,8 @@ CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE="postgres://kb_dev:<密
 
 ### MCP 本地测试（M3 交付，2026-12-07）
 
+> 想把 MCP 服务装进 Claude Code 或别的 AI 工具（作为使用者接入线上服务）：见 `mcp/README.md`。
+
 安装、配置、启动、签发本地令牌、停止、清理的完整流程（设计依据 docs/02·16.18，本地一律连 kb-dev-v2，绝不连 Neon）：
 
 ```bash
