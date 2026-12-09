@@ -576,6 +576,25 @@ C 组是全部完成后的收尾，不动线上资源。
 
 与 MCP 访问令牌各管什么（一句话）：主应用登录（Access）管“人用浏览器进主应用”，MCP 访问令牌管“AI 客户端调 MCP 的只读检索”，互不依赖——拿令牌进不了主应用，过了 Access 也拿不到 MCP 令牌（02·20.6 的对比表）。
 
+### 14.5 部署步骤清单
+
+**部署版本范围说明（先读这一段再动手）**：入库巡检的间隔现在是固定 60 秒（源码核对 `app.ingest.inspection-interval-ms`，02·20.8）；按 02·20.8 的估算，60 秒巡检会让数据库常醒，每月约 183 CU-hours，超出 Neon 免费套餐 100 CU-hours 的上限——计算时长被巡检单独耗尽，月底写库全部失败，受影响的是老板正在用的库。02·20.8/20.11 已把间隔改成配置项 `INGEST_INSPECTION_INTERVAL_MS`（默认 900000，15 分钟），但这项代码在备忘批次才合入。项目经理 2026-12-09 裁决取方案（b）：**里程碑二部署的版本=从 main 拉分支，只带这一处改动**——巡检间隔做成配置项、默认值照 02·20.11 的 900000，其余备忘功能一律不进这个版本；这个分支照常评审、老板验收后合入 main，再从 main 打部署 tag 上线。部署当天第 2 步 checkout 的就是这个 tag。
+
+**步骤 1-10**（同事执行，标【老板到场】的除外；命令按 14.2 确认出的发行版调整【示意，以服务器的实际情况为准】）：
+
+| 步 | 做什么 | 怎么确认做对了 |
+| --- | --- | --- |
+| 1 | 确认发行版与端口占用（14.2 第一步）：`cat /etc/os-release`；`ss -tlnp` 看 80/443 的监听者；`docker ps`【示意】 | 发行版与版本、80/443 的监听者、已有的反代各记进部署记录 |
+| 2 | 取代码：部署目录 git clone 仓库【示意】；`git fetch --tags && git checkout <部署 tag>`，tag=14.5 开头版本范围说明里定的部署版本 | `git log -1` 显示部署 tag 的提交；`git status` 干净 |
+| 3 | 写 `.env`（chmod 600）：五个 DB 变量=Neon 直连（非池化）值；`DEEPSEEK_API_KEY`、`ZAI_API_KEY` 老板本人键入；`CORS_ALLOWED_ORIGINS=https://kb.<域名>`；`JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=60.0`（8 GB 共享内存，容器限 3 GB 时堆约 1.8 GB，给服务器上其他服务留余量） | `docker compose config` 不报变量缺失；文件权限 `-rw-------` |
+| 4 | 构建前端：`corepack pnpm install && corepack pnpm build`【示意】，产物 dist/；不注入 `VITE_API_BASE_URL`（同源，02·20.4） | dist/index.html 存在，引用的资源路径相对（同源口径） |
+| 5 | 后端镜像：照附录 C 写 Dockerfile、照附录 G 写 compose；`docker compose build` | build 成功；`docker images` 有新镜像 |
+| 6 | 反向代理站点与接入（14.3 A1-A4 的产物）：反代站点的静态发布与 `/api/` 反代就位；边缘证书与源站证书已配 | 服务器本机 `curl -i https://kb.<域名>/` 经反代返回应用页【示意】；反代配置检查通过（nginx 用 `nginx -t`）|
+| 7 | 安全组与服务器防火墙维持「80/443 归已有服务、SSH 放行」的现状（14.3 A5） | 从老板电脑直连服务器后端端口不通（验收第 2 条的预期；验收在 14.11） |
+| 8 | 启动：`docker compose up -d`；**首次启动会执行 Flyway 迁移（写 Neon），批准与核对流程照 14.6 先行** | `docker compose ps` 显示 backend 运行中；容器日志出现 Spring Boot 启动完成行【示意】 |
+| 9 | 自启与拉起：compose 全部服务写 `restart: unless-stopped`（Docker 官方文档 [CF-D1]）；核对 Docker 服务开机自启（`systemctl is-enabled docker`【示意】，非 enabled 就 `systemctl enable docker`） | 服务器重启后容器自动运行（14.11 第 7 条验）；`docker inspect --format '{{.HostConfig.RestartPolicy.Name}}' <容器名>`【示意】返回 unless-stopped |
+| 10 | 日志与磁盘：compose 的 logging 写 json-file、max-size=10m、max-file=3（Docker 官方文档 [CF-D2]）【示意，以服务器的实际情况为准】；14.7 的每日备份与磁盘检查脚本挂进 crontab | `docker logs <容器名> --tail 50` 有输出；`crontab -l`【示意】列出备份任务；磁盘检查能算出上传目录所在分区的剩余空间 |
+
 ## 待办
 
 - architect / dev 确认后端最终形态：`rag_learning` 目前是纯 Java CLI，转 Spring Boot 后本文档 §4.2 / 附录 B / 附录 C 需复核修订。
