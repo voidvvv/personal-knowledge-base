@@ -927,3 +927,65 @@ DROP TABLE IF EXISTS chat_session_category;
 ```
 
 执行后核对（仅 B 段涉及）：chat_session 表结构与 V1__init.sql 的原始定义一致。
+
+## 附录 G：v3 生产 compose 骨架（京东云服务器）
+
+> 只有一个服务：数据库在 Neon，接入走服务器上已有的反向代理（14.3 路线 A），所以没有 postgres 与 cloudflared 服务（对比附录 B 的 v2 形态）。`${...}` 全部来自部署目录 `.env`（14.5 第 3 步）；跑 Tunnel 备选时另加 cloudflared 服务（照附录 B 的 cloudflared 段）。
+
+```yaml
+services:
+  backend:
+    build: ./backend        # Dockerfile 见附录 C
+    restart: unless-stopped
+    mem_limit: 3g           # 8 GB 共享内存上给其他服务留余量
+    cpus: 2.0               # 4 核共享
+    environment:
+      DB_HOST: ${DB_HOST}
+      DB_PORT: ${DB_PORT}
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY}
+      ZAI_API_KEY: ${ZAI_API_KEY}
+      CORS_ALLOWED_ORIGINS: https://kb.<域名>
+      SPRING_PROFILES_ACTIVE: prod   # 关 springdoc 接口文档（02·20.7 第 5 条）
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=60.0
+    ports:
+      - "127.0.0.1:18080:8080"   # 只绑回环地址【示意，以服务器的实际情况为准】
+    volumes:
+      - ./backend/data:/app/data   # STORAGE_LOCAL_DIR 默认 ./data/uploads；上传文件是私有数据，必须持久化
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+```
+
+## 附录 H：v3 卸载与退回（主应用）
+
+> 接着附录 F 与 13.6 的写法：卸载要拆得干净，但**不删数据**。顺序：先 Cloudflare 侧（下线入口），再服务器侧（停服务、清部署痕迹），数据默认保留。Cloudflare 控制台操作由老板执行【老板到场】。
+
+**Cloudflare 侧**：
+
+| 步 | 操作 | 说明 |
+| --- | --- | --- |
+| 1 | 删 Access 应用：Zero Trust → Applications → 删正式域名的应用（14.4 L2 建的） | 主应用域名回到无登录状态，卸载期间同事先做完服务器侧再删，或删完立即下线站点（下表第 2 步起） |
+| 2 | DNS 页删正式子域的 A 记录（14.3 A1 建的） | 删后 `dig kb.<域名>`【示意】不再解析 |
+| 3 | 若走了 Tunnel 备选：删 Tunnel（Zero Trust → Networks → Tunnels） | 路线 A 为主时跳过 |
+| 4 | 若 14.3 A2 本次改过 SSL 模式：恢复原模式 | 本次没动过就跳过；zone 级设置，恢复避免影响其他站点 |
+| 5 | MCP 允许列表移除正式域名并重部署【批准】 | 14.8 第 1 项加过 `https://kb.<域名>`；卸载主应用后从 `MCP_ALLOWED_ORIGINS` 移除，`pnpm exec wrangler deploy`（老板机器） |
+
+**服务器侧**（同事执行）：
+
+| 步 | 操作 | 说明 |
+| --- | --- | --- |
+| 1 | `docker compose down`（部署目录） | 容器停掉并移除；网络随 compose 删除【示意，以服务器的实际情况为准】 |
+| 2 | 镜像清理：`docker rmi <backend 镜像>`【示意】 | 只删主应用的镜像；共享服务器上不用 `docker system prune`（14.7 同口径） |
+| 3 | cron 清理：`crontab -e` 删每日备份与磁盘检查两行 | `crontab -l`【示意】确认无残留 |
+| 4 | 反代摘除：反代配置里删主应用的站点块，重载反代 | 配置检查通过；其他服务不受影响 |
+
+**不删的**（默认保留；要处置先经老板同意【批准】）：
+
+- Neon 里的数据（老板在用的库）；服务器上本来就没有 postgres，卸载不碰库。
+- 备份：第二目录的历史备份与 R2 副本默认保留；老板决定处置时再删。
+- 上传目录 `./backend/data`：历史文档与图片在里面，默认保留；部署目录删不删由老板定，删时先把上传目录与 `.env` 摘出来。
