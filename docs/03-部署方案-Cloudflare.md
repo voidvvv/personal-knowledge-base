@@ -360,7 +360,7 @@ SELECT label, created_at, revoked_at FROM kb_mcp_token;
 | 7 | 绑定自定义域名 `mcp.<域名>` | 控制台：Workers & Pages → kb-mcp → Settings → Domains & Routes → Add Custom Domain；或 wrangler.jsonc 的 routes 配 `custom_domain: true` 后重新 deploy。部署当天的顺序按 13.8：绑定排在卸载演练之后、探活与验收之前（`wrangler delete` 会连自定义域一并删除，演练后再绑定只需绑一次、证书只等一次） |
 | 8 | 线上 URL | `https://mcp.<域名>/mcp` |
 
-> v3 注记（2026-12-09，第 14 章）：第 5 步的 `MCP_ALLOWED_ORIGINS` 还要加主应用正式域名（14.8 第 1 项）；重部署随里程碑五一起做（14.8 第 4 项的时序说明）。
+> v3 注记（2026-12-09，第 14 章）：第 5 步的 `MCP_ALLOWED_ORIGINS` 还要加主应用正式域名——这步重部署已提前到里程碑二部署日（项目经理 2026-12-09 定，14.8 第 1 项）；关闭查询缓存的 Hyperdrive 配置与读授权仍在里程碑五部署日（14.8 第 2-4 项）。
 
 注：第 5 步的配置项说明见 02 的 16.4 参数表与 16.3（限流变量）；wrangler.jsonc 的 routes 自定义域名写法见 Cloudflare 官方 Custom Domains 文档（02 的 [CF4]）。
 
@@ -651,6 +651,19 @@ C 组是全部完成后的收尾，不动线上资源。
 2. 部署侧排查：`df -h` 看哪个分区满【示意】；`du -x -d 2 -h <挂载点>`【示意】分层定位大头（通常是旧备份与 Docker 的镜像构建缓存）。
 3. 清理顺序：旧备份先核对 R2 副本在，再删本地旧备份（保留策略内不动）；Docker 清理只用 `docker image prune -f`（只删悬空镜像）【示意】——共享服务器上不用 `-a`、不用 `docker system prune`，可能动到服务器上其他服务的镜像。
 4. 清完仍满：报告老板，扩盘或调 `MEMO_IMAGE_MIN_FREE_BYTES`（20.11），由老板定。
+
+### 14.8 MCP 这一边跟着要改的（分两批）
+
+> 时序（项目经理 2026-12-09 定）：第 1 项随**里程碑二部署日**做，老板到场重新部署 MCP——里程碑二验收第 3 条「登录后电脑全功能」里，从正式域名打开应用时 MCP 管理页照常可用才成立；第 2、3、4 项在**里程碑五部署日**做（届时备忘版本已上线、kb_memo 等表已存在，授权与无缓存绑定才有落点）。wrangler 命令的口径照第 13 章：`pnpm exec wrangler ...`，老板机器上执行【老板到场】。
+
+| # | 批次 | 做什么 | 怎么确认做对了 |
+| --- | --- | --- | --- |
+| 1 | 里程碑二部署日 | 允许列表加正式域名：`mcp/wrangler.jsonc` 的 `MCP_ALLOWED_ORIGINS` 加 `https://kb.<域名>`（原有本地两个来源保留）；`pnpm exec wrangler deploy`【批准】 | 重部署后，从正式域名打开应用进 MCP 管理页能连接、看工具清单（14.11 第 3 条的口径） |
+| 2 | 里程碑五部署日 | Hyperdrive 无缓存配置（D38 核对在前）：`pnpm exec wrangler hyperdrive list` 与现有配置详情核对有没有关缓存（老板 2026-12-09 答不知道）；**已关→沿用现配置、只改绑定名；未关→新建 kb-mcp-hd-nocache**（非池化连接串，`--caching-disabled` 旗标 [CF-H1]）；备选 `update --caching-disabled` 与 18.6「另建」不一致，须老板同意改设计才用（默认另建） | hyperdrive list 显示新配置（或详情显示缓存已关）；时效性验收过（第 4 项） |
+| 3 | 里程碑五部署日 | 读授权【批准】：`GRANT SELECT ON kb_memo TO mcp_ro; GRANT SELECT ON kb_memo_image TO mcp_ro;`（02·18.7）；kb_document 的新列与预置「备忘」行自动在既有表级 SELECT 内，核对即可 | 用 mcp_ro 连库各查两张表 LIMIT 1 成功【示意】 |
+| 4 | 里程碑五部署日 | 重部署【老板到场】【批准】：带新绑定 `pnpm exec wrangler deploy`；验收照 13.5 的五步（老板亲自）+ 18.6 的两条时效性验收：改完备忘马上经 MCP 查，结果里没有旧的；令牌作废马上 401 | 两条时效性验收全过并记进验收记录 |
+
+卸载衔接：第 2 项新建的 Hyperdrive 配置在 13.6 的卸载清单里多一条删除（`pnpm exec wrangler hyperdrive delete kb-mcp-hd-nocache`【示意】）；第 3 项的授权在附录 F 回退或 13.6 卸载前撤销（14.6 回退保护同口径）。
 
 ## 待办
 
