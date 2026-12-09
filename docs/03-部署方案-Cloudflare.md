@@ -739,6 +739,22 @@ C 组是全部完成后的收尾，不动线上资源。
 | 3 | 主应用正式子域 | 示意 kb.<域名>；部署当天老板定（14.2 第 6 样东西） |
 | 4 | Hyperdrive 另建 vs 对现有配置 update | 默认按 02·18.6 另建；改用 update 须老板同意改设计（14.8 第 2 项） |
 
+### 14.14 本章出处（外部事实，均 2026-12-09 打开官方页面核实）
+
+| 编号 | 事实 | 来源 |
+| --- | --- | --- |
+| [CF-T1] | Tunnel 控制台创建流程 | https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/get-started/create-remote-tunnel/ |
+| [CF-T2] | cloudflared 安装走 pkg.cloudflare.com 软件源（any 套件 2026-04-30 移除，按发行版套件装） | https://pkg.cloudflare.com/ |
+| [CF-A7] | 新组织不再自动添加 OTP，要显式添加（Integrations→Identity providers→Add new→One-time PIN） | https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/ |
+| [CF-A8] | Access 应用创建与策略（默认拒绝；per-app 身份源选择；instant auth；会话时长在应用配置） | https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/ |
+| [CF-S1] | SSL 模式是 zone 级；Full (strict) 推荐 | https://developers.cloudflare.com/ssl/origin-configuration/ssl-modes/ |
+| [CF-S2] | Origin CA 免费档可用、兼容 Full (strict)、不发送到期通知 | https://developers.cloudflare.com/ssl/origin-configuration/origin-ca/ |
+| [CF-I1] | Cloudflare IP 段官方列表 | https://www.cloudflare.com/ips/ |
+| [CF-H1] | Hyperdrive 查询缓存（默认 60 秒加 15 秒 SWR；写后不清缓存；create --caching-disabled、update --caching-disabled） | https://developers.cloudflare.com/hyperdrive/concepts/query-caching/ |
+| [N3] | Neon 的 pg_dump 用 -Fc 与非池化连接串；pg_dumpall/-C 不支持；pg_restore 带 -O | https://neon.com/docs/import/import-from-postgres |
+| [CF-D1] | Docker 容器重启策略（restart: unless-stopped） | https://docs.docker.com/engine/containers/start-containers-automatically/ |
+| [CF-D2] | Docker 日志 json-file 默认不轮转；log-opts 的 max-size/max-file | https://docs.docker.com/engine/logging/configure/ |
+
 ## 待办
 
 - architect / dev 确认后端最终形态：`rag_learning` 目前是纯 Java CLI，转 Spring Boot 后本文档 §4.2 / 附录 B / 附录 C 需复核修订。
