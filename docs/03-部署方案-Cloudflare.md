@@ -595,6 +595,34 @@ C 组是全部完成后的收尾，不动线上资源。
 | 9 | 自启与拉起：compose 全部服务写 `restart: unless-stopped`（Docker 官方文档 [CF-D1]）；核对 Docker 服务开机自启（`systemctl is-enabled docker`【示意】，非 enabled 就 `systemctl enable docker`） | 服务器重启后容器自动运行（14.11 第 7 条验）；`docker inspect --format '{{.HostConfig.RestartPolicy.Name}}' <容器名>`【示意】返回 unless-stopped |
 | 10 | 日志与磁盘：compose 的 logging 写 json-file、max-size=10m、max-file=3（Docker 官方文档 [CF-D2]）【示意，以服务器的实际情况为准】；14.7 的每日备份与磁盘检查脚本挂进 crontab | `docker logs <容器名> --tail 50` 有输出；`crontab -l`【示意】列出备份任务；磁盘检查能算出上传目录所在分区的剩余空间 |
 
+### 14.6 数据库迁移与回退保护
+
+> 迁移由后端启动时 Flyway 自动执行；线上的库是 Neon（老板正在用的库）。项目硬规矩：开发测试只连本地 kb-dev-v2，在 Neon 上执行迁移要老板单独批准。本节把「第一次启动」按两个版本分开写：里程碑二版本（14.5 开头说明）与备忘版本（里程碑三批次的部署版本，V7/V8/V9 随它上线）。
+
+**两次「第一次启动」**：
+
+| 版本 | 迁移目录状态 | 这次启动做什么 |
+| --- | --- | --- |
+| 里程碑二版本 | V1-V6 已在线上应用过，本版本无新迁移 | Flyway 只校验（validate）不写库；**仍要老板批准后才启动**——首次把生产后端接到老板在用的 Neon，按规矩批准在前，不是「不写库就不用批」 |
+| 备忘版本（里程碑三批次） | V7/V8/V9 未应用 | 应用三个迁移，批准在前（见下） |
+
+**启动之前**（两个版本都做）：
+
+1. **备份**：`pg_dump -Fc`；Neon 官方口径：备份用非池化连接串，`pg_dumpall`/`-C` 不支持 [N3]。命令示意：`pg_dump -Fc -h <Neon 主机> -U <用户> -d <库名> -f backup_<日期>.dump`【示意，以服务器的实际情况为准】；密码与连接信息走环境变量或 `.pgpass`，不进命令行、不进日志（13.2 的口径）；备份文件放服务器备份目录（14.7）或老板电脑，不进仓库目录。
+2. **确认版本**：`psql -c "SELECT version, description, success FROM flyway_schema_history ORDER BY installed_rank"`【示意】。里程碑二版本=到 6、success 全真；备忘版本=到 6，即将应用 7/8/9；有 success=false 的行先处理（思路同附录 F「重装必读」）再启动。
+3. **批准**：把这次启动将执行的迁移编号与内容给老板过目，老板批准后才 `docker compose up -d`【批准】【老板到场】；里程碑二版本无新迁移也要走这一步，理由见上表。
+
+**启动后核对**（备忘版本；里程碑二版本只核对日志无 Migrating 行）：
+
+1. 容器日志出现 `Migrating schema to version 7/8/9` 与 `Successfully applied 3 migrations`【示意，以日志为准】。
+2. flyway_schema_history 到 9、success 全真。
+3. 预置「备忘」知识库行在 kb_category（02·17.2.5 的预置 INSERT）。
+4. `kb_document.ingest_revision` 列在（V7）；`kb_memo_image` 表在（V9）。
+
+**失败处理**：启动后迁移失败，**先 `docker compose stop backend`**——`restart: unless-stopped` 会把退出的容器反复拉起，停掉容器防止反复重启再排查；日志与 flyway_schema_history 的状态记进部署记录；修复后重启前再查一次 flyway_schema_history，有失败行按附录 F「重装必读」同款思路处理（删失败行再重启重放）。
+
+**回退保护**：备忘数据的回退按《02》17.2.5 的三步（备份导出→老板明确确认→执行回退块），库里有备忘时回退块自带的护栏先拒绝；删 Flyway 历史行的写法**以《02》17.2.5 修订后的为准**——原文 `IN ('7','8')` 写于 V9 定稿前，V9 上线后回退还要删历史行 9，否则旧版后端 Flyway 校验失败起不来。回退前先撤销 mcp_ro 对备忘两张表的授权（14.8 第 3 项的 REVOKE）。
+
 ## 待办
 
 - architect / dev 确认后端最终形态：`rag_learning` 目前是纯 Java CLI，转 Spring Boot 后本文档 §4.2 / 附录 B / 附录 C 需复核修订。
