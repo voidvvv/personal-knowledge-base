@@ -510,7 +510,7 @@ C 组是全部完成后的收尾，不动线上资源。
 | 登录 | Cloudflare Access | 套住主应用域名整体；MCP 域名不套（02·20.6 的路径表） |
 | 对外接入 | 只留经 Cloudflare 一条入口 | 域名已备案 → 解析直连+代理（14.3 路线 A）；Tunnel 为备选（14.3 备选段） |
 
-请求路径：浏览器 → Cloudflare 边缘（TLS 与 Access 判定）→ 服务器 443（服务器上已有的反向代理，kb.<域名> 站点）→ 静态文件或 /api/ 反代 → 127.0.0.1:18080（后端容器）。后端端口只绑回环地址，公网侧碰不到；服务器 80/443 归服务器上已有的服务与反向代理管，主应用不占它们。
+请求路径：浏览器 → Cloudflare 边缘（TLS 与 Access 判定）→ 服务器 443（服务器上已有的反向代理，kb.zhaoruixi.com 站点）→ 静态文件或 /api/ 反代 → 127.0.0.1:18080（后端容器）。后端端口只绑回环地址，公网侧碰不到；服务器 80/443 归服务器上已有的服务与反向代理管，主应用不占它们。
 
 ### 14.2 前置条件
 
@@ -535,7 +535,7 @@ C 组是全部完成后的收尾，不动线上资源。
 | 3 | Neon 的主应用连接信息（五个 DB 变量的值；非池化连接串） | .env、备份、迁移核对 |
 | 4 | 两个模型密钥（DEEPSEEK_API_KEY、ZAI_API_KEY），老板本人申请并亲自键入，同事不经手明文 | .env |
 | 5 | 老板的邮箱 | Access 策略里唯一放行的邮箱 |
-| 6 | 主应用的正式子域（示意 kb.<域名>，部署当天老板定） | DNS、反代站点、Access 应用、MCP 允许列表 |
+| 6 | 主应用的正式子域：kb.zhaoruixi.com（老板 2026-12-09 已定） | DNS、反代站点、Access 应用、MCP 允许列表 |
 
 密钥与连接信息在服务器上怎么放：全部进部署目录下的 .env（chmod 600，属主为部署用户）；.gitignore 已覆盖 .env（README“使用托管数据库”节）；连接串不进命令行（13.2 的写法）；密钥只经环境变量进后端进程，启动校验缺密钥拒绝启动（02·10.4）；生产激活 prod profile（14.5 第 6 步）；不进日志（02·10.3）。
 
@@ -547,17 +547,17 @@ C 组是全部完成后的收尾，不动线上资源。
 
 | 顺序 | 谁 | 做什么 | 怎么确认做对了 |
 | --- | --- | --- | --- |
-| A1 | 【老板到场】 | Cloudflare 控制台 → zhaoruixi.com 的 DNS 页 → Add record：类型 A，名称 kb（示意，部署当天老板定），内容=服务器公网 IP，代理状态开（橙色云朵）【示意】 | DNS 页出现记录；`dig kb.<域名> +short` 返回 Cloudflare 边缘 IP 而非服务器 IP【示意】 |
-| A2 | 【老板到场】 | 查当前 SSL/TLS 模式（SSL/TLS → Overview）。已是 Full (strict) 就不动；不是时改之前先确认同一域名（zone）下其他站点回源不受影响（mcp 子域由 Workers 直接响应、没有源站，不受影响），确认不了就用备选：kb.<域名> 单独装公网可信证书、模式不动【示意】 | 控制台显示 Full (strict)，且其他站点与 mcp.zhaoruixi.com 照常 |
-| A3 | 【老板到场】 | 签发源站证书：SSL/T → Origin Server → Origin Certificates → Create Certificate（主机名默认覆盖区域顶点与一级通配，覆盖 kb.<域名>）→ 选有效期 → Create → PEM 证书与私钥交给同事放到服务器上反代的证书目录（权限 600） | 反代配置检查通过（nginx 用 nginx -t）；官方明示 Origin CA 证书不发送到期通知，到期日记进巡检（14.10） |
-| A4 | 同事 | 已有反代加 kb.<域名> 站点：80 跳转 443；443 终结 TLS；发布 dist 目录；/api/ 反代到 127.0.0.1:18080【示意】（配置块见附录 G 的反代段） | 服务器本机 curl 探后端健康接口返回 200（后端起来后）；反代配置检查通过 |
+| A1 | 【老板到场】 | Cloudflare 控制台 → zhaoruixi.com 的 DNS 页 → Add record：类型 A，名称 kb（正式子域 kb.zhaoruixi.com，2026-12-09 已定），内容=服务器公网 IP，代理状态开（橙色云朵）【示意】 | DNS 页出现记录；`dig kb.zhaoruixi.com +short` 返回 Cloudflare 边缘 IP 而非服务器 IP【示意】 |
+| A2 | 【老板到场】 | 查当前 SSL/TLS 模式（SSL/TLS → Overview）。已是 Full (strict) 就不动；不是时改之前先确认同一域名（zone）下其他站点回源不受影响（mcp 子域由 Workers 直接响应、没有源站，不受影响），确认不了就用备选：kb.zhaoruixi.com 单独装公网可信证书、模式不动【示意】 | 控制台显示 Full (strict)，且其他站点与 mcp.zhaoruixi.com 照常 |
+| A3 | 【老板到场】 | 签发源站证书：SSL/T → Origin Server → Origin Certificates → Create Certificate（主机名默认覆盖区域顶点与一级通配，覆盖 kb.zhaoruixi.com）→ 选有效期 → Create → PEM 证书与私钥交给同事放到服务器上反代的证书目录（权限 600） | 反代配置检查通过（nginx 用 nginx -t）；官方明示 Origin CA 证书不发送到期通知，到期日记进巡检（14.10） |
+| A4 | 同事 | 已有反代加 kb.zhaoruixi.com 站点：80 跳转 443；443 终结 TLS；发布 dist 目录；/api/ 反代到 127.0.0.1:18080【示意】（配置块见附录 G 的反代段） | 服务器本机 curl 探后端健康接口返回 200（后端起来后）；反代配置检查通过 |
 | A5 | 同事 | 安全组与服务器防火墙维持“80/443 归已有服务、SSH 放行”的现状，不给主应用新开公网端口 | 从老板电脑直连服务器 8080（或 18080)不通（验收第 2 条的预期） |
 
 **证书怎么办**：边缘证书由 Cloudflare 自动签发（通用 SSL 覆盖一级子域；更深层子域要另购高级证书，官方 Tunnel 文档注明）。源站证书用 Cloudflare Origin CA（免费档可用，兼容 Full (strict)，见 A3；官方明示不发送到期通知，到期日记进巡检）。
 
 **大陆访问链路质量**：大陆用户到 Cloudflare 边缘、服务器到 Neon 美东的链路质量没有核实过，不下结论——列为里程碑一第②项实测（14.12 ②），结论记进验收记录。
 
-**备选：Cloudflare Tunnel（什么情况下才改用它）**：出现任一情况就改走 Tunnel：① 443 的转发能力无法协调（已有服务不能让，反代加不了 kb.<域名> 站点）；② 与服务器上其他服务的端口策略冲突且无法调和；③ 备案状态变化。做法照《02》4.2 的步骤 1-2：Zero Trust → Networks → Tunnels → Create a tunnel（Cloudflared 连接器）→ 服务器装 cloudflared（pkg.cloudflare.com 软件源，any 套件 2026-04-30 移除，按发行版套件装）【示意】→ 控制台发布应用路由（子域 kb + 域名 + 服务 HTTP + URL http://localhost:18080【示意】）→ 服务器防火墙只留 SSH，80/443 不对公网开。改用 Tunnel 时，Access 应用与策略的配置不变（14.4），只换接入链路。
+**备选：Cloudflare Tunnel（什么情况下才改用它）**：出现任一情况就改走 Tunnel：① 443 的转发能力无法协调（已有服务不能让，反代加不了 kb.zhaoruixi.com 站点）；② 与服务器上其他服务的端口策略冲突且无法调和；③ 备案状态变化。做法照《02》4.2 的步骤 1-2：Zero Trust → Networks → Tunnels → Create a tunnel（Cloudflared 连接器）→ 服务器装 cloudflared（pkg.cloudflare.com 软件源，any 套件 2026-04-30 移除，按发行版套件装）【示意】→ 控制台发布应用路由（子域 kb + 域名 + 服务 HTTP + URL http://localhost:18080【示意】）→ 服务器防火墙只留 SSH，80/443 不对公网开。改用 Tunnel 时，Access 应用与策略的配置不变（14.4），只换接入链路。
 
 ### 14.4 登录：Cloudflare Access 放在主应用前面
 
@@ -567,8 +567,8 @@ C 组是全部完成后的收尾，不动线上资源。
 | --- | --- | --- | --- |
 | L1 | 【老板到场】 | 添加 OTP 登录方式：Zero Trust → Integrations → Identity providers → Add new identity provider → One-time PIN | Identity providers 列表里出现 One-time PIN |
 | L2 | 【老板到场】 | 建 Access 应用：Zero Trust → Access controls → Applications → Create new application → Self-hosted and private → Add public hostname：应用名（示意 kb-main）；Domain：子域 kb + zhaoruixi.com（套住整个子域，不按路径分叉，02·20.6 的路径表）；Session Duration：24 小时（默认；可 15 分钟到一个月，官方会话页） | 应用出现在 Applications 列表 |
-| L3 | 【老板到场】 | 建策略：Add policy → 名称（示意 owner-only）→ Action: Allow → Include → Selector: Emails → 值=老板邮箱（唯一放行）。Access 应用默认拒绝，用户必须匹配 Allow 策略才放行（官方口径）；登录方式只选 One-time PIN（应用配置里的身份源选择；单 IdP 可按官方建议开 instant authentication，可选） | 策略出现在应用详情；从老板电脑开 https://kb.<域名> 弹出 OTP 登录页 |
-| L4 | 同事 | 部署侧决定可选加固：**共享反代形态下建议开** ACCESS_JWT_VALIDATION_ENABLED=true（源站 443 是服务器上所有站点共享的，知道服务器 IP 的人可以忽略证书告警直连 kb.<域名> 站点绕过 Access——JWT 校验是独立于网络配置的兜底；02·20.6 第 1 条）。开它要在 .env 加团队域名与 AUD tag（非密钥，Access 应用详情页可见；02·20.11） | 后端启动日志无配置校验报错；带 Access 的 Cookie/头访问接口正常，不带时 401（里程碑一第①项里验） |
+| L3 | 【老板到场】 | 建策略：Add policy → 名称（示意 owner-only）→ Action: Allow → Include → Selector: Emails → 值=老板邮箱（唯一放行）。Access 应用默认拒绝，用户必须匹配 Allow 策略才放行（官方口径）；登录方式只选 One-time PIN（应用配置里的身份源选择；单 IdP 可按官方建议开 instant authentication，可选） | 策略出现在应用详情；从老板电脑开 https://kb.zhaoruixi.com 弹出 OTP 登录页 |
+| L4 | 同事 | 部署侧决定可选加固：**共享反代形态下建议开** ACCESS_JWT_VALIDATION_ENABLED=true（源站 443 是服务器上所有站点共享的，知道服务器 IP 的人可以忽略证书告警直连 kb.zhaoruixi.com 站点绕过 Access——JWT 校验是独立于网络配置的兜底；02·20.6 第 1 条）。开它要在 .env 加团队域名与 AUD tag（非密钥，Access 应用详情页可见；02·20.11） | 后端启动日志无配置校验报错；带 Access 的 Cookie/头访问接口正常，不带时 401（里程碑一第①项里验） |
 | L5 | 同事 | 退出登录：应用侧在顶栏加「退出」入口跳 `<应用域名>/cdn-cgi/access/logout`（可带 returnTo；官方会话页；应用侧改动见 19.4/02·20.6 第 4 条）。部署侧只验证地址可达 | 登录后访问 /cdn-cgi/access/logout 跳回登录入口；再访问主应用重新要求登录 |
 | L6 | 【老板到场】 | 会话时长调整（可选）：24 小时默认够用；要改在应用配置的 Session Duration 改 | 手机杀浏览器重开不再要求登录（14.11 第 4 条验） |
 
@@ -586,10 +586,10 @@ C 组是全部完成后的收尾，不动线上资源。
 | --- | --- | --- |
 | 1 | 确认发行版与端口占用（14.2 第一步）：`cat /etc/os-release`；`ss -tlnp` 看 80/443 的监听者；`docker ps`【示意】 | 发行版与版本、80/443 的监听者、已有的反代各记进部署记录 |
 | 2 | 取代码：部署目录 git clone 仓库【示意】；`git fetch --tags && git checkout <部署 tag>`，tag=14.5 开头版本范围说明里定的部署版本 | `git log -1` 显示部署 tag 的提交；`git status` 干净 |
-| 3 | 写 `.env`（chmod 600）：五个 DB 变量=Neon 直连（非池化）值；`DEEPSEEK_API_KEY`、`ZAI_API_KEY` 老板本人键入；`CORS_ALLOWED_ORIGINS=https://kb.<域名>`；`JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=60.0`（8 GB 共享内存，容器限 3 GB 时堆约 1.8 GB，给服务器上其他服务留余量） | `docker compose config` 不报变量缺失；文件权限 `-rw-------` |
+| 3 | 写 `.env`（chmod 600）：五个 DB 变量=Neon 直连（非池化）值；`DEEPSEEK_API_KEY`、`ZAI_API_KEY` 老板本人键入；`CORS_ALLOWED_ORIGINS=https://kb.zhaoruixi.com`；`JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=60.0`（8 GB 共享内存，容器限 3 GB 时堆约 1.8 GB，给服务器上其他服务留余量） | `docker compose config` 不报变量缺失；文件权限 `-rw-------` |
 | 4 | 构建前端：`corepack pnpm install && corepack pnpm build`【示意】，产物 dist/；不注入 `VITE_API_BASE_URL`（同源，02·20.4） | dist/index.html 存在，引用的资源路径相对（同源口径） |
 | 5 | 后端镜像：照附录 C 写 Dockerfile、照附录 G 写 compose；`docker compose build` | build 成功；`docker images` 有新镜像 |
-| 6 | 反向代理站点与接入（14.3 A1-A4 的产物）：反代站点的静态发布与 `/api/` 反代就位；边缘证书与源站证书已配 | 服务器本机 `curl -i https://kb.<域名>/` 经反代返回应用页【示意】；反代配置检查通过（nginx 用 `nginx -t`）|
+| 6 | 反向代理站点与接入（14.3 A1-A4 的产物）：反代站点的静态发布与 `/api/` 反代就位；边缘证书与源站证书已配 | 服务器本机 `curl -i https://kb.zhaoruixi.com/` 经反代返回应用页【示意】；反代配置检查通过（nginx 用 `nginx -t`）|
 | 7 | 安全组与服务器防火墙维持「80/443 归已有服务、SSH 放行」的现状（14.3 A5） | 从老板电脑直连服务器后端端口不通（验收第 2 条的预期；验收在 14.11） |
 | 8 | 启动：`docker compose up -d`；**首次启动会执行 Flyway 迁移（写 Neon），批准与核对流程照 14.6 先行** | `docker compose ps` 显示 backend 运行中；容器日志出现 Spring Boot 启动完成行【示意】 |
 | 9 | 自启与拉起：compose 全部服务写 `restart: unless-stopped`（Docker 官方文档 [CF-D1]）；核对 Docker 服务开机自启（`systemctl is-enabled docker`【示意】，非 enabled 就 `systemctl enable docker`） | 服务器重启后容器自动运行（14.11 第 7 条验）；`docker inspect --format '{{.HostConfig.RestartPolicy.Name}}' <容器名>`【示意】返回 unless-stopped |
@@ -627,29 +627,30 @@ C 组是全部完成后的收尾，不动线上资源。
 
 > 备份范围两样：上传目录与数据库导出。上传目录：`STORAGE_LOCAL_DIR` 默认 `./data/uploads`，容器内是 /app/data，宿主机挂载 `./backend/data`（14.5 第 3 步的 .env 与附录 G）；文档与备忘图片都在里面。数据库导出同 14.6 第 1 步的 pg_dump。每日一次，14.5 第 10 步挂进 crontab。
 
-**每日备份三件事**（同一台服务器上，顺序执行；脚本示意，以服务器的实际情况为准）：
+**每日备份两件事**（同一台服务器上，顺序执行；脚本示意，以服务器的实际情况为准）：
 
 | # | 做什么 | 怎么确认做对了 |
 | --- | --- | --- |
 | 1 | 数据库导出：14.6 第 1 步的 `pg_dump -Fc` → 备份目录 | 当日 dump 文件生成、大小与前日同量级；`pg_restore --list`【示意】能列出内容 |
 | 2 | 上传目录打包：`tar czf backup_upload_<日期>.tar.gz -C <部署目录> backend/data`【示意】 | 当日 tar 文件生成；`tar tzf <文件>`【示意】能列出文件名（能读通） |
-| 3 | 异地副本到 R2：当日 dump 与 tar 上传到 R2 一份（R2 走 S3 兼容接口，用支持 S3 的客户端；工具与配置【示意，以服务器的实际情况为准】） | R2 控制台（或客户端列表）能看到当日两份文件 |
 
-**R2 异地副本**：免费额度每月 10 GB-月存储、出网免费（官方定价页，2026-12-09 查，转引 02·20.5）；开通时要不要先绑付款方式官方文档没写明，**未能核实**，开通时以控制台为准（02·20.5 同口径）。
+> **v3 修订（2026-12-09 对齐批次）**：原第三件事“异地副本到 R2”这次不做——2026-12-09 定 R2 只是备选，这次不开通。备份只落在服务器本机的备份目录。**没有异地副本的风险**：服务器级的故障（磁盘损坏、机器损毁、部署目录被误删）会把数据与备份一起带走，恢复点随备份一起消失。开通 R2 后，把“异地副本到 R2”加回每日备份的第三件事（原表第三行：当日 dump 与 tar 上传到 R2 一份，走 S3 兼容接口，用支持 S3 的客户端；工具与配置【示意，以服务器的实际情况为准】），开通与否见 14.13。
+>
+> 原第三件事的额度事实备查（官方定价页，2026-12-09 查，转引 02·20.5）：免费额度每月 10 GB-月存储、出网免费；开通时要不要先绑付款方式官方文档没写明，未能核实，开通时以控制台为准。
 
-**保留策略**：第二目录保留最近 14 天【示意，以服务器的实际情况为准】；R2 副本同口径【示意】。清理动作放进每日备份脚本末尾，删前先确认当日两份新文件已生成。
+**保留策略**：备份目录保留最近 14 天【示意，以服务器的实际情况为准】。清理动作放进每日备份脚本末尾，删前先确认当日两份新文件已生成。
 
 **恢复与演练**（14.11 第 9 条的演练按这里做；里程碑二验收时做一次，之后每半年一次【示意，以服务器的实际情况为准】）：
 
 1. 数据库恢复：把备份 dump 恢复进一个全新的本地 postgres 容器（镜像 pgvector/pgvector:pg17，跑完即删；`pg_restore` 带 `-O`，Neon 官方口径 [N3]）；核对 vector 扩展在、行数对得上、抽查一条文档检索有结果（§9 的灾备恢复口径）。
 2. 上传目录恢复：把 tar 解到临时目录核对文件数与总大小，再决定是否解回原路径（真恢复时才解回）。
-3. 演练结论记进部署记录：可用=行数对得上、抽查检索有结果；不可用=从 R2 拉最近一份重试，仍不行报老板。
+3. 演练结论记进部署记录：可用=行数对得上、抽查检索有结果；不可用=报老板（备份与数据在同一台服务器上，没有第二份副本可拉，见上文的 v3 修订）。
 
 **磁盘满的处理顺序**（检查挂进每日 crontab；应用侧先给出明确错误，部署侧负责盯盘与清理）：
 
 1. 应用侧先报：上传目录所在分区可用空间低于 `MEMO_IMAGE_MIN_FREE_BYTES`（默认 1 GB，02·20.11）时，保存或追加图片被拒绝，返回 `STORAGE_FULL`（HTTP 507，02·20.5）——这是老板能看到的信号。
 2. 部署侧排查：`df -h` 看哪个分区满【示意】；`du -x -d 2 -h <挂载点>`【示意】分层定位大头（通常是旧备份与 Docker 的镜像构建缓存）。
-3. 清理顺序：旧备份先核对 R2 副本在，再删本地旧备份（保留策略内不动）；Docker 清理只用 `docker image prune -f`（只删悬空镜像）【示意】——共享服务器上不用 `-a`、不用 `docker system prune`，可能动到服务器上其他服务的镜像。
+3. 清理顺序：删本地旧备份前先确认当日两份新文件已生成（保留策略内不动）；Docker 清理只用 `docker image prune -f`（只删悬空镜像）【示意】——共享服务器上不用 `-a`、不用 `docker system prune`，可能动到服务器上其他服务的镜像。
 4. 清完仍满：报告老板，扩盘或调 `MEMO_IMAGE_MIN_FREE_BYTES`（20.11），由老板定。
 
 ### 14.8 MCP 这一边跟着要改的（分两批）
@@ -658,7 +659,7 @@ C 组是全部完成后的收尾，不动线上资源。
 
 | # | 批次 | 做什么 | 怎么确认做对了 |
 | --- | --- | --- | --- |
-| 1 | 里程碑二部署日 | 允许列表加正式域名：`mcp/wrangler.jsonc` 的 `MCP_ALLOWED_ORIGINS` 加 `https://kb.<域名>`（原有本地两个来源保留）；`pnpm exec wrangler deploy`【批准】 | 重部署后，从正式域名打开应用进 MCP 管理页能连接、看工具清单（14.11 第 3 条的口径） |
+| 1 | 里程碑二部署日 | 允许列表加正式域名：`mcp/wrangler.jsonc` 的 `MCP_ALLOWED_ORIGINS` 加 `https://kb.zhaoruixi.com`（原有本地两个来源保留）；`pnpm exec wrangler deploy`【批准】 | 重部署后，从正式域名打开应用进 MCP 管理页能连接、看工具清单（14.11 第 3 条的口径） |
 | 2 | 里程碑五部署日 | Hyperdrive 无缓存配置（D38 核对在前）：`pnpm exec wrangler hyperdrive list` 与现有配置详情核对有没有关缓存（老板 2026-12-09 答不知道）；**已关→沿用现配置、只改绑定名；未关→新建 kb-mcp-hd-nocache**（非池化连接串，`--caching-disabled` 旗标 [CF-H1]）；备选 `update --caching-disabled` 与 18.6「另建」不一致，须老板同意改设计才用（默认另建） | hyperdrive list 显示新配置（或详情显示缓存已关）；时效性验收过（第 4 项） |
 | 3 | 里程碑五部署日 | 读授权【批准】：`GRANT SELECT ON kb_memo TO mcp_ro; GRANT SELECT ON kb_memo_image TO mcp_ro;`（02·18.7）；kb_document 的新列与预置「备忘」行自动在既有表级 SELECT 内，核对即可 | 用 mcp_ro 连库各查两张表 LIMIT 1 成功【示意】 |
 | 4 | 里程碑五部署日 | 重部署【老板到场】【批准】：带新绑定 `pnpm exec wrangler deploy`；验收照 13.5 的五步（老板亲自）+ 18.6 的两条时效性验收：改完备忘马上经 MCP 查，结果里没有旧的；令牌作废马上 401 | 两条时效性验收全过并记进验收记录 |
@@ -730,14 +731,18 @@ C 组是全部完成后的收尾，不动线上资源。
 
 ### 14.13 要老板拍板的事
 
-> §10 原五项已全部关闭（§10 表后的 v3 回填块）。本节列这次部署仍开着的，部署前逐项定掉；已由项目经理 2026-12-09 裁决的不再列（版本范围取方案 b，见 14.5 开头；MCP 允许列表的时序见 14.8；M1 ③ 临时构建的做法见 14.12 ③）。
+> §10 原五项已全部关闭（§10 表后的 v3 回填块）。部署前没有还开着的拍板项。已定的四件写在下面备查；已由项目经理裁决的（版本范围取方案 b、MCP 允许列表的时序、M1 ③ 临时构建的做法）分别见 14.5 开头、14.8、14.12 ③。
+>
+> 部署当天同事第一步确认发行版（14.2 第一步；非 Debian 系把 apt 换成对应包管理器）。
 
-| # | 事项 | 现状与去向 |
+**已定并写实的四件**：
+
+| 事项 | 定论 | 按此写在哪 |
 | --- | --- | --- |
-| 1 | 服务器发行版与版本 | 同事 14.2 第一步确认；非 Debian 系把 apt 换成对应包管理器 |
-| 2 | R2 是否开通 | 备份异地副本用（14.7）；额度已核实，开通流程**未能核实**，开通以控制台为准 |
-| 3 | 主应用正式子域 | 示意 kb.<域名>；部署当天老板定（14.2 第 6 样东西） |
-| 4 | Hyperdrive 另建 vs 对现有配置 update | 默认按 02·18.6 另建；改用 update 须老板同意改设计（14.8 第 2 项） |
+| 主应用正式子域 | kb.zhaoruixi.com（老板 2026-12-09 定） | 14.2 第 6 样东西、14.3、14.5 第 3 步、14.8 第 1 项 |
+| R2 | 这次不开通；备份=每日数据库导出加上传目录打包，落在本机备份目录，没有异地副本的风险见 14.7 | 14.7 的 v3 修订 |
+| Hyperdrive | 按 02·18.6 另建一个关闭查询缓存的配置，不改现有的那个 | 14.8 第 2 项 |
+| 版本范围 | main 加巡检间隔一处改动（INGEST_INSPECTION_INTERVAL_MS） | 14.5 开头 |
 
 ### 14.14 本章出处（外部事实，均 2026-12-09 打开官方页面核实）
 
@@ -947,7 +952,7 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY}
       ZAI_API_KEY: ${ZAI_API_KEY}
-      CORS_ALLOWED_ORIGINS: https://kb.<域名>
+      CORS_ALLOWED_ORIGINS: https://kb.zhaoruixi.com
       SPRING_PROFILES_ACTIVE: prod   # 关 springdoc 接口文档（02·20.7 第 5 条）
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=60.0
     ports:
@@ -970,10 +975,10 @@ services:
 | 步 | 操作 | 说明 |
 | --- | --- | --- |
 | 1 | 删 Access 应用：Zero Trust → Applications → 删正式域名的应用（14.4 L2 建的） | 主应用域名回到无登录状态，卸载期间同事先做完服务器侧再删，或删完立即下线站点（下表第 2 步起） |
-| 2 | DNS 页删正式子域的 A 记录（14.3 A1 建的） | 删后 `dig kb.<域名>`【示意】不再解析 |
+| 2 | DNS 页删正式子域的 A 记录（14.3 A1 建的） | 删后 `dig kb.zhaoruixi.com`【示意】不再解析 |
 | 3 | 若走了 Tunnel 备选：删 Tunnel（Zero Trust → Networks → Tunnels） | 路线 A 为主时跳过 |
 | 4 | 若 14.3 A2 本次改过 SSL 模式：恢复原模式 | 本次没动过就跳过；zone 级设置，恢复避免影响其他站点 |
-| 5 | MCP 允许列表移除正式域名并重部署【批准】 | 14.8 第 1 项加过 `https://kb.<域名>`；卸载主应用后从 `MCP_ALLOWED_ORIGINS` 移除，`pnpm exec wrangler deploy`（老板机器） |
+| 5 | MCP 允许列表移除正式域名并重部署【批准】 | 14.8 第 1 项加过 `https://kb.zhaoruixi.com`；卸载主应用后从 `MCP_ALLOWED_ORIGINS` 移除，`pnpm exec wrangler deploy`（老板机器） |
 
 **服务器侧**（同事执行）：
 
