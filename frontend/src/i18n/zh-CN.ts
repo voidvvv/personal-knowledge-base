@@ -85,7 +85,8 @@ export const MESSAGES = {
     archiveConfirm: '归档后这条备忘不再参与检索，旧事实不会被自动恢复；确定？',
     restore: '恢复',
     purge: '清除正文',
-    purgeConfirm: '清除正文会删掉切片并清空引用快照正文，不可恢复；确定？',
+    purgeConfirm: '清除正文会删除切片、解析文本、事实值与证据、修订原文，并清空相关引用快照的正文；不可恢复。'
+      + '已生成的聊天回答正文与无关聊天不会被改写。确定？',
     facts: '事实',
     factsTitle: '事实版本与历史',
     revisions: '修订历史',

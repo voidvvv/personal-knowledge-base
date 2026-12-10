@@ -22,6 +22,12 @@ public interface MemoFactRepository {
     List<MemoFact> findByDocument(UUID documentId);
 
     /**
+     * docs/05 §2.4 评审批次：一条备忘在 asOfValid 有效、且在 asOfRecorded 时刻已认可的事实。
+     * 区间与状态按 kb_memo_fact_revision 回放到“当时”，不再直接拿当前（可能已被关闭/撤销）的值。
+     */
+    List<MemoFact> findEffectiveByDocument(UUID documentId, Instant asOfValid, Instant asOfRecorded);
+
+    /**
      * 检索用：给定文档集合在某个时刻的可见事实。
      * 条件：CONFIRMED、valid_from <= asOfValid、valid_until 为空或 > asOfValid、
      * recorded_at <= asOfRecorded（asOfRecorded 为空时用 asOfValid）。

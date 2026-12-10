@@ -26,6 +26,43 @@ public class JdbcClientMemoFactRepository implements MemoFactRepository {
             FROM kb_memo_fact
             """;
 
+    /**
+     * docs/05 §2.4 评审批次：按记录时刻回放事实的区间与状态。
+     *
+     * <p>对每条事实取「记录时刻晚于视角的第一条修订行」，它的 previous_* 就是视角当时
+     * 系统认可的状态（区间、状态、被谁取代）。没有更晚的修订时退化为当前行。
+     * asOfRecorded 为空时不回放，直接使用当前行（旧行为）。
+     */
+    private static final String EFFECTIVE_QUERY = """
+            WITH projected AS (
+                SELECT f.id, f.document_id, f.category_id, f.subject_key, f.attribute_key,
+                       f.value_type, f.value_text, f.recorded_at, f.source_revision,
+                       f.evidence_start, f.evidence_end, f.evidence_text, f.created_at, f.updated_at,
+                       COALESCE(r.previous_valid_from, f.valid_from) AS valid_from,
+                       CASE WHEN r.fact_id IS NULL THEN f.valid_until
+                            ELSE r.previous_valid_until END AS valid_until,
+                       CASE WHEN r.fact_id IS NULL THEN f.status
+                            ELSE r.previous_status END AS status,
+                       CASE WHEN r.fact_id IS NULL THEN f.superseded_by
+                            ELSE r.previous_superseded_by END AS superseded_by
+                FROM kb_memo_fact f
+                LEFT JOIN LATERAL (
+                    SELECT rv.fact_id, rv.previous_valid_from, rv.previous_valid_until,
+                           rv.previous_status, rv.previous_superseded_by
+                    FROM kb_memo_fact_revision rv
+                    WHERE rv.fact_id = f.id
+                      AND CAST(:asOfRecorded AS timestamptz) IS NOT NULL
+                      AND rv.recorded_at > CAST(:asOfRecorded AS timestamptz)
+                    ORDER BY rv.revision_no ASC
+                    LIMIT 1
+                ) r ON TRUE
+            )
+            SELECT id, document_id, category_id, subject_key, attribute_key, value_type, value_text,
+                   valid_from, valid_until, recorded_at, source_revision, evidence_start, evidence_end,
+                   evidence_text, status, superseded_by, created_at, updated_at
+            FROM projected
+            """;
+
     private final JdbcClient jdbcClient;
 
     public JdbcClientMemoFactRepository(JdbcClient jdbcClient) {
@@ -86,6 +123,21 @@ public class JdbcClientMemoFactRepository implements MemoFactRepository {
     }
 
     @Override
+    public List<MemoFact> findEffectiveByDocument(UUID documentId, Instant asOfValid, Instant asOfRecorded) {
+        return jdbcClient.sql(EFFECTIVE_QUERY + """
+                 WHERE document_id = :id AND status = 'CONFIRMED'
+                   AND valid_from <= :asOfValid
+                   AND (valid_until IS NULL OR valid_until > :asOfValid)
+                 ORDER BY valid_from DESC, recorded_at DESC
+                """)
+                .param("id", documentId)
+                .param("asOfValid", asOffsetDateTime(asOfValid))
+                .param("asOfRecorded", asOffsetDateTime(asOfRecorded))
+                .query(this::mapRow)
+                .list();
+    }
+
+    @Override
     public List<MemoFact> findVisibleByDocumentIds(List<UUID> documentIds, Instant asOfValid,
             Instant asOfRecorded) {
         if (documentIds.isEmpty()) {
@@ -110,13 +162,17 @@ public class JdbcClientMemoFactRepository implements MemoFactRepository {
     @Override
     public Optional<MemoFact> findCurrent(UUID categoryId, String subjectKey, String attributeKey,
             Instant asOfValid, Instant asOfRecorded) {
-        return jdbcClient.sql(SELECT_BASE + """
+        return jdbcClient.sql(EFFECTIVE_QUERY + """
                  WHERE category_id = :categoryId AND subject_key = :subjectKey
                    AND attribute_key = :attributeKey
                    AND status = 'CONFIRMED'
                    AND valid_from <= :asOfValid
                    AND (valid_until IS NULL OR valid_until > :asOfValid)
-                   AND (CAST(:asOfRecorded AS timestamptz) IS NULL OR recorded_at <= :asOfRecorded)
+                   AND (CAST(:asOfRecorded AS timestamptz) IS NULL OR recorded_at <= CAST(:asOfRecorded AS timestamptz))
+                   AND EXISTS (
+                       SELECT 1 FROM kb_memo m
+                       WHERE m.document_id = projected.document_id
+                         AND m.archived_at IS NULL)
                  ORDER BY valid_from DESC, recorded_at DESC
                  LIMIT 1
                 """)
@@ -132,7 +188,7 @@ public class JdbcClientMemoFactRepository implements MemoFactRepository {
     @Override
     public List<MemoFact> findHistory(UUID categoryId, String subjectKey, String attributeKey,
             Instant from, Instant until, Instant asOfRecorded) {
-        String sql = SELECT_BASE + """
+        return jdbcClient.sql(EFFECTIVE_QUERY + """
                  WHERE category_id = :categoryId AND subject_key = :subjectKey
                    AND attribute_key = :attributeKey
                    AND status <> 'CANDIDATE'
@@ -140,16 +196,16 @@ public class JdbcClientMemoFactRepository implements MemoFactRepository {
                         OR valid_from < CAST(:untilTime AS timestamptz))
                    AND (CAST(:fromTime AS timestamptz) IS NULL OR valid_until IS NULL
                         OR valid_until > CAST(:fromTime AS timestamptz))
-                   AND (CAST(:recordedAt AS timestamptz) IS NULL OR recorded_at <= CAST(:recordedAt AS timestamptz))
+                   AND (CAST(:asOfRecorded AS timestamptz) IS NULL
+                        OR recorded_at <= CAST(:asOfRecorded AS timestamptz))
                  ORDER BY valid_from DESC, created_at DESC
-                """;
-        return jdbcClient.sql(sql)
+                """)
                 .param("categoryId", categoryId)
                 .param("subjectKey", subjectKey)
                 .param("attributeKey", attributeKey)
                 .param("fromTime", asOffsetDateTime(from))
                 .param("untilTime", asOffsetDateTime(until))
-                .param("recordedAt", asOffsetDateTime(asOfRecorded))
+                .param("asOfRecorded", asOffsetDateTime(asOfRecorded))
                 .query(this::mapRow)
                 .list();
     }
@@ -196,6 +252,9 @@ public class JdbcClientMemoFactRepository implements MemoFactRepository {
 
     @Override
     public void close(UUID factId, Instant newValidUntil, UUID newFactId) {
+        CurrentInterval current = lockCurrentInterval(factId);
+        recordRevision(factId, current, "CLOSE", current.validFrom(), newValidUntil,
+                current.status(), newFactId);
         jdbcClient.sql("""
                 UPDATE kb_memo_fact SET valid_until = :validUntil, superseded_by = :supersededBy,
                     updated_at = now()
@@ -209,6 +268,9 @@ public class JdbcClientMemoFactRepository implements MemoFactRepository {
 
     @Override
     public void confirm(UUID factId) {
+        CurrentInterval current = lockCurrentInterval(factId);
+        recordRevision(factId, current, "CONFIRM", current.validFrom(), current.validUntil(),
+                "CONFIRMED", current.supersededBy());
         jdbcClient.sql("UPDATE kb_memo_fact SET status = 'CONFIRMED', updated_at = now() WHERE id = :id")
                 .param("id", factId)
                 .update();
@@ -216,16 +278,70 @@ public class JdbcClientMemoFactRepository implements MemoFactRepository {
 
     @Override
     public void retract(UUID factId, Instant at) {
+        CurrentInterval current = lockCurrentInterval(factId);
+        // 与旧行为一致：有效期至为空或晚于 at 时收到 at；事实尚未生效时不动区间，只改状态。
+        Instant closedAt = current.validFrom().isBefore(at)
+                && (current.validUntil() == null || current.validUntil().isAfter(at))
+                ? at : current.validUntil();
+        recordRevision(factId, current, "RETRACT", current.validFrom(), closedAt,
+                "RETRACTED", current.supersededBy());
         jdbcClient.sql("""
                 UPDATE kb_memo_fact
                 SET status = 'RETRACTED',
-                    valid_until = CASE WHEN valid_until IS NULL OR valid_until > :at THEN :at ELSE valid_until END,
+                    valid_until = :validUntil,
                     updated_at = now()
                 WHERE id = :id
                 """)
                 .param("id", factId)
-                .param("at", asOffsetDateTime(at))
+                .param("validUntil", asOffsetDateTime(closedAt))
                 .update();
+    }
+
+    /** 写修订行前锁住事实行，读回“变更前”的区间/状态（同一事务内，事务级行锁）。 */
+    private CurrentInterval lockCurrentInterval(UUID factId) {
+        return jdbcClient.sql("""
+                        SELECT document_id, valid_from, valid_until, status, superseded_by
+                        FROM kb_memo_fact WHERE id = :id FOR UPDATE
+                        """)
+                .param("id", factId)
+                .query((rs, rowNum) -> new CurrentInterval(
+                        rs.getObject("document_id", UUID.class),
+                        toInstant(rs, "valid_from"),
+                        toInstant(rs, "valid_until"),
+                        rs.getString("status"),
+                        rs.getObject("superseded_by", UUID.class)))
+                .single();
+    }
+
+    /** docs/05 §2.4 评审批次：保留每条事实区间/状态变更的记录时刻与前值。 */
+    private void recordRevision(UUID factId, CurrentInterval previous, String action,
+            Instant newValidFrom, Instant newValidUntil, String newStatus, UUID newSupersededBy) {
+        jdbcClient.sql("""
+                INSERT INTO kb_memo_fact_revision (id, fact_id, document_id, action,
+                    previous_valid_from, previous_valid_until, previous_status, previous_superseded_by,
+                    new_valid_from, new_valid_until, new_status, new_superseded_by)
+                VALUES (:id, :factId, :documentId, :action,
+                    :previousValidFrom, :previousValidUntil, :previousStatus, :previousSupersededBy,
+                    :newValidFrom, :newValidUntil, :newStatus, :newSupersededBy)
+                """)
+                .param("id", UUID.randomUUID())
+                .param("factId", factId)
+                .param("documentId", previous.documentId())
+                .param("action", action)
+                .param("previousValidFrom", asOffsetDateTime(previous.validFrom()))
+                .param("previousValidUntil", asOffsetDateTime(previous.validUntil()))
+                .param("previousStatus", previous.status())
+                .param("previousSupersededBy", previous.supersededBy())
+                .param("newValidFrom", asOffsetDateTime(newValidFrom))
+                .param("newValidUntil", asOffsetDateTime(newValidUntil))
+                .param("newStatus", newStatus)
+                .param("newSupersededBy", newSupersededBy)
+                .update();
+    }
+
+    /** 事实行在变更前的区间/状态（写修订行用）。 */
+    private record CurrentInterval(UUID documentId, Instant validFrom, Instant validUntil,
+            String status, UUID supersededBy) {
     }
 
     @Override

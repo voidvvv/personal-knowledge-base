@@ -1,6 +1,7 @@
 package com.zhaokx.personalkb.memo;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -59,16 +60,29 @@ class MemoFactApiIntegrationTest extends AbstractIntegrationTest {
     }
 
     private JsonNode current(String subject, String attribute, String asOfValid) throws Exception {
+        return currentAt(subject, attribute, asOfValid, null);
+    }
+
+    private JsonNode currentAt(String subject, String attribute, String asOfValid,
+            String asOfRecorded) throws Exception {
         var builder = get("/api/v1/memo-facts/current").with(nextIp())
                 .param("categoryId", PRESET_ID).param("subjectKey", subject).param("attributeKey", attribute);
         if (asOfValid != null) {
             builder.param("asOfValid", asOfValid);
+        }
+        if (asOfRecorded != null) {
+            builder.param("asOfRecorded", asOfRecorded);
         }
         var result = mockMvc.perform(builder).andReturn();
         return JSON.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
     }
 
     private JsonNode history(String subject, String attribute, String from, String until) throws Exception {
+        return historyAt(subject, attribute, from, until, null);
+    }
+
+    private JsonNode historyAt(String subject, String attribute, String from, String until,
+            String asOfRecorded) throws Exception {
         var builder = get("/api/v1/memo-facts/history").with(nextIp())
                 .param("categoryId", PRESET_ID).param("subjectKey", subject).param("attributeKey", attribute);
         if (from != null) {
@@ -76,6 +90,9 @@ class MemoFactApiIntegrationTest extends AbstractIntegrationTest {
         }
         if (until != null) {
             builder.param("validUntil", until);
+        }
+        if (asOfRecorded != null) {
+            builder.param("asOfRecorded", asOfRecorded);
         }
         return JSON.readTree(mockMvc.perform(builder).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
@@ -205,5 +222,75 @@ class MemoFactApiIntegrationTest extends AbstractIntegrationTest {
                 .query(java.time.OffsetDateTime.class).single()).isNotNull();
         assertThat(current("项目庚", "值班电话", "2026-12-12").path("data").path("valueText").asString())
                 .isEqualTo("13900000006");
+    }
+
+    /** docs/05 §2.1（评审批次）：归档/清除后，现行值查询不再把墓碑备忘里的事实当当前值。 */
+    @Test
+    void archivedOrPurgedMemo_doesNotSurfaceCurrentFact() throws Exception {
+        String memoId = createMemo("项目辛值班电话归档清除");
+        createFact(memoId, "项目辛", "值班电话", "13800000007", "2026-12-10", null, true, 201);
+        assertThat(current("项目辛", "值班电话", "2026-12-11").path("data").path("valueText").asString())
+                .isEqualTo("13800000007");
+
+        // 归档：现行值查询拿不到，但历史仍可回看（审计语义）
+        mockMvc.perform(delete("/api/v1/memos/" + memoId).with(nextIp())).andExpect(status().isOk());
+        assertThat(current("项目辛", "值班电话", "2026-12-11").path("code").asString())
+                .isEqualTo("MEMO_CURRENT_VALUE_MISSING");
+        assertThat(history("项目辛", "值班电话", "2026-12-10", "2026-12-12").path("data")).hasSize(1);
+
+        // 恢复后可见；清除后再次隐藏
+        mockMvc.perform(post("/api/v1/memos/" + memoId + "/restore").with(nextIp()))
+                .andExpect(status().isOk());
+        assertThat(current("项目辛", "值班电话", "2026-12-11").path("data").path("valueText").asString())
+                .isEqualTo("13800000007");
+        mockMvc.perform(post("/api/v1/memos/" + memoId + "/purge").with(nextIp()))
+                .andExpect(status().isOk());
+        assertThat(current("项目辛", "值班电话", "2026-12-11").path("code").asString())
+                .isEqualTo("MEMO_CURRENT_VALUE_MISSING");
+    }
+
+    /**
+     * docs/05 §2.4 评审批次：asOfRecorded 回放当时认可的区间——先确认旧值，再补录过去的更替，
+     * 同一个有效时点、两个记录时点得到不同且正确的值；撤回同样按记录时刻回放。
+     */
+    @Test
+    void asOfRecorded_reconstructsIntervalBeforeBackfilledChangeAndRetraction() throws Exception {
+        String subject = "回溯项目-" + UUID.randomUUID().toString().substring(0, 8);
+        String memoId = createMemo("回溯项目值班电话历史");
+        JsonNode oldFact = createFact(memoId, subject, "值班电话", "13800000010",
+                "2026-01-01", null, true, 201).path("data");
+        java.time.Instant oldRecordedAt = java.time.Instant.parse(oldFact.path("recordedAt").asString());
+        Thread.sleep(50);
+        // 后补录：2026-03-01 起换成新值（记录时刻晚于旧值，业务时间在旧值之后）
+        JsonNode newFact = createFact(memoId, subject, "值班电话", "13900000010",
+                "2026-03-01", null, true, 201).path("data");
+        java.time.Instant newRecordedAt = java.time.Instant.parse(newFact.path("recordedAt").asString());
+        assertThat(newRecordedAt).isAfter(oldRecordedAt);
+        String beforeChange = oldRecordedAt.plusMillis(
+                Math.max(1, java.time.Duration.between(oldRecordedAt, newRecordedAt).toMillis() / 2)).toString();
+
+        // 同一个有效时点 2026-04-01：
+        // 记录时点在补录之前 → 当时认可的旧值（A），且区间仍是开放区间；
+        // 记录时点在补录之后 → 新值（B）。
+        JsonNode before = currentAt(subject, "值班电话", "2026-04-01", beforeChange);
+        assertThat(before.path("data").path("valueText").asString()).isEqualTo("13800000010");
+        JsonNode beforeHistory = historyAt(subject, "值班电话", "2026-04-01", "2026-04-02", beforeChange);
+        assertThat(beforeHistory.path("data")).hasSize(1);
+        assertThat(beforeHistory.path("data").get(0).path("valueText").asString()).isEqualTo("13800000010");
+        assertThat(beforeHistory.path("data").get(0).path("validUntil").isNull()).isTrue();
+
+        JsonNode after = currentAt(subject, "值班电话", "2026-04-01", newRecordedAt.toString());
+        assertThat(after.path("data").path("valueText").asString()).isEqualTo("13900000010");
+
+        // 撤回：撤回前记录视角仍能看到新值；撤回后同一有效时点没有当前值
+        Thread.sleep(50);
+        mockMvc.perform(post("/api/v1/memos/" + memoId + "/facts/"
+                        + newFact.path("id").asString() + "/retract").with(nextIp()))
+                .andExpect(status().isOk());
+        String afterRetract = java.time.Instant.now().plusSeconds(1).toString();
+        assertThat(currentAt(subject, "值班电话", "2026-04-01", newRecordedAt.plusMillis(1).toString())
+                .path("data").path("valueText").asString()).isEqualTo("13900000010");
+        assertThat(currentAt(subject, "值班电话", "2026-04-01", afterRetract)
+                .path("code").asString()).isEqualTo("MEMO_CURRENT_VALUE_MISSING");
     }
 }

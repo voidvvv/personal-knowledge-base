@@ -232,6 +232,34 @@ class MemoRetrievalIntegrationTest extends ChatIntegrationBase {
         }
     }
 
+    /**
+     * docs/05 §8（评审批次）：事件查询时普通文档不能借 `source_type <> 'MEMO'` 绕过 occurred_at 过滤，
+     * 未知事件时间（occurred_at 为空）也不占事件候选配额——候选上限 1 时仍须留给真正的事件备忘。
+     */
+    @Test
+    void eventQuery_excludesNormalDocuments_unknownEventDoesNotTakeCandidateSlot() throws Exception {
+        String eventMemo = createMemo("体检预约发生在十二月十日", categoryId, null, null,
+                Instant.parse("2026-12-10T02:00:00Z"));
+        awaitReady(eventMemo);
+        // 让事件备忘的记录时间更旧：若普通文档绕过事件过滤，记录时间更新的它会先占掉候选上限 1
+        jdbc.sql("UPDATE kb_document SET created_at = now() - interval '1 day' WHERE id = :id")
+                .param("id", UUID.fromString(eventMemo)).update();
+        UUID normalDoc = ChatTestFixtures.seedDocument(jdbc, UUID.fromString(categoryId), "体检手册",
+                new String[][] {{ChatTestFixtures.KEYWORD_MEDICAL, "体检项目包括血常规与胸片。"}});
+        String unknownEvent = createMemo("体检预约没有事件时间", categoryId, null, null);
+        awaitReady(unknownEvent);
+
+        List<RelevantChunk> rows = chunkRepository.searchRelevant(new RetrievalQuery(
+                List.of(UUID.fromString(categoryId)), queryVector("体检预约电话是多少"),
+                1, 0.5, 0.5, null,
+                Instant.parse("2026-12-10T03:00:00Z"), Instant.parse("2026-12-10T03:00:00Z"),
+                null, null, 5, null, null, false, null,
+                Instant.parse("2026-12-10T00:00:00Z"), Instant.parse("2026-12-11T00:00:00Z")));
+        assertThat(rows).extracting(row -> row.chunk().documentId())
+                .containsExactly(UUID.fromString(eventMemo))
+                .doesNotContain(normalDoc, UUID.fromString(unknownEvent));
+    }
+
     // ---------- docs/05 §8：旧回答里引用过、后来失效的事实不能再作为当前证据 ----------
 
     @Test
