@@ -30,6 +30,8 @@ import tools.jackson.databind.ObjectMapper;
  * 「系统提示 → 真实模型 → 四项校验」这段管线，不连数据库、不检检索与提示词装配。
  * 时间词表的门是另一件事（单元测试已盖住）：为了让「项目开始到现在记了哪些事」这类
  * 不在默认词表里的问法也走到模型，这里直接拿测试问题本身当词表放行。
+ * 失败轮次与最终通过轮次的模型原样回答留档在 backend/src/test/resources/timeparse/real-model-samples.md
+ * （提示词再改时拿它对照是往哪个方向坏的）。
  * 密钥只交给进程，不打印、不写进任何文件。
  */
 @EnabledIfEnvironmentVariable(named = "KB_REAL_MODEL_TIMEPARSE", matches = "1")
