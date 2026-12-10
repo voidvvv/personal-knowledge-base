@@ -134,6 +134,42 @@ class CrossSiteWriteFilterTest {
         assertThat(run(configuredFilter, request).getStatus()).isEqualTo(403);
     }
 
+    /**
+     * 局域网验收模式（2026-12-10，评审 F1 补充批；见《02》21.2 v3.2 注记）：
+     * 启动脚本设置 CORS_ALLOWED_ORIGINS 时，值是后端默认放行的两个本机来源原样保留，
+     * 再加上当时的局域网地址这一个来源。注意配置非空会覆盖默认来源，所以默认来源必须在列表里显式保留。
+     */
+    private final CrossSiteWriteFilter lanProfileFilter = new CrossSiteWriteFilter(
+            new CorsProperties(List.of(
+                    "http://localhost:5173",
+                    "http://127.0.0.1:5173",
+                    "http://192.168.1.50:5173")), JSON_MAPPER);
+
+    /** 放行列表里的局域网来源：放行（即使 Sec-Fetch-Site 是 cross-site，与项目经理裁定一致）。 */
+    @Test
+    void postWithConfiguredLanOrigin_passes() throws ServletException, IOException {
+        MockHttpServletRequest request = postRequest();
+        request.addHeader("Origin", "http://192.168.1.50:5173");
+        request.addHeader("Sec-Fetch-Site", "cross-site");
+        assertThat(run(lanProfileFilter, request).getStatus()).isEqualTo(200);
+    }
+
+    /** 不在放行列表里的另一个局域网地址：拒绝（校验对列表外的来源照常工作）。 */
+    @Test
+    void postWithOtherLanOriginNotInList_isRejected() throws ServletException, IOException {
+        MockHttpServletRequest request = postRequest();
+        request.addHeader("Origin", "http://192.168.1.99:5173");
+        assertThat(run(lanProfileFilter, request).getStatus()).isEqualTo(403);
+    }
+
+    /** 同一局域网地址换一个端口：拒绝。 */
+    @Test
+    void postWithConfiguredLanOriginDifferentPort_isRejected() throws ServletException, IOException {
+        MockHttpServletRequest request = postRequest();
+        request.addHeader("Origin", "http://192.168.1.50:5174");
+        assertThat(run(lanProfileFilter, request).getStatus()).isEqualTo(403);
+    }
+
     @Test
     void malformedOriginHeader_isRejected() throws ServletException, IOException {
         MockHttpServletRequest request = postRequest();
