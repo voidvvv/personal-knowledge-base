@@ -321,6 +321,9 @@ public class JdbcDocumentRepository implements DocumentRepository {
             if (query.sourceType() != null) {
                 conditions.add("source_type = :sourceType");
                 params.put("sourceType", query.sourceType().name());
+            } else {
+                // 17.10 第 6 行：文档列表不带来源类型时不含备忘（D33 统计口径）
+                conditions.add("source_type <> 'MEMO'");
             }
             if (query.status() != null) {
                 conditions.add(SUPPORTED_STATUS_COLUMN + " = :status");
