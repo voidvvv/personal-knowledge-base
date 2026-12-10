@@ -2,8 +2,12 @@
 # 用法（仓库根目录）：
 #   powershell -ExecutionPolicy Bypass -File scripts\start.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts\start.ps1 -MockProfile   # 无密钥 mock 模式
+#   powershell -ExecutionPolicy Bypass -File scripts\start.ps1 -LanProfile    # 局域网验收模式：库用本地测试库 kb-dev-v2（5433），
+#                                                                            # 前端监听局域网（vite --host），启动完打印手机访问地址
+# PowerShell 5.1 注意：调用脚本传参时，带值的参数（如 dev-db.ps1 的 up）要加引号（本项目踩过的坑）；-MockProfile / -LanProfile 这类开关参数照写即可。
 param(
-  [switch]$MockProfile
+  [switch]$MockProfile,
+  [switch]$LanProfile
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
@@ -50,6 +54,26 @@ function Resolve-DbHost {
   return (Get-DotEnvValue 'DB_HOST')
 }
 
+# 取电脑当前的局域网 IPv4（-LanProfile 模式打印手机访问地址用）。
+# 主路：建 UDP socket“连接”外部地址（不实际发包），系统按路由表选出将用于外发的网卡，读其本地端点地址——不依赖 ipconfig 的本地化输出；
+# 备路：Get-NetIPAddress 里挑私有网段的 IPv4（排除环回、APIPA）。
+function Test-PrivateIPv4([string]$ip) {
+  if ([string]::IsNullOrWhiteSpace($ip)) { return $false }
+  return ($ip -match '^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)')
+}
+function Get-LanIPv4 {
+  try {
+    $udp = New-Object Net.Sockets.UdpClient -ArgumentList '8.8.8.8', 53
+    try { $ip = $udp.Client.LocalEndPoint.Address.ToString() } finally { $udp.Close() }
+    if (Test-PrivateIPv4 $ip) { return $ip }
+  } catch { }
+  $cand = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+    Where-Object { Test-PrivateIPv4 $_.IPAddress } |
+    Select-Object -ExpandProperty IPAddress -First 1
+  if ($cand) { return [string]$cand }
+  return $null
+}
+
 # 1) 前置检查
 Require-Tool docker "请先安装 Docker Desktop 并启动。"
 Require-Tool java "请安装 JDK 25。"
@@ -75,7 +99,11 @@ if (-not (Test-Path .env)) {
   Write-Error "仓库根目录缺 .env（Docker Compose 用）。请先复制 .env.example 为 .env 并填写数据库账号密码。"
 }
 $dbHost = Resolve-DbHost
-if (Test-LocalDbHost $dbHost) {
+if ($LanProfile) {
+  Write-Host "数据库（局域网验收模式）：启动本地测试库 kb-dev-v2（5433）…"
+  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$repoRoot\scripts\dev-db.ps1" -Mode up
+  if ($LASTEXITCODE -ne 0) { Write-Error "kb-dev-v2 启动失败。" }
+} elseif (Test-LocalDbHost $dbHost) {
   docker compose --env-file .env -f deploy/docker-compose.yml up -d
   if ($LASTEXITCODE -ne 0) { Write-Error "Docker 数据库启动失败。" }
 } else {
@@ -86,6 +114,20 @@ if (Test-LocalDbHost $dbHost) {
 Get-Content .env | ForEach-Object {
   if ($_ -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$') {
     [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2].Trim(), 'Process')
+  }
+}
+if ($LanProfile) {
+  $dbSrc = '.env.dev'
+  if (-not (Test-Path $dbSrc)) { $dbSrc = '.env.dev.example' }
+  Write-Host "局域网验收模式：数据库改连 kb-dev-v2（连接参数取自 $dbSrc）"
+  Get-Content $dbSrc | ForEach-Object {
+    if ($_ -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$') {
+      $k = $Matches[1]
+      $v = $Matches[2].Trim()
+      if (@('DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_PASSWORD') -contains $k) {
+        [Environment]::SetEnvironmentVariable($k, $v, 'Process')
+      }
+    }
   }
 }
 foreach ($name in @('DEEPSEEK_API_KEY', 'ZAI_API_KEY')) {
@@ -137,6 +179,7 @@ $frontendCmd = (
   " if (-not (Test-Path node_modules)) { corepack pnpm install };" +
   " corepack pnpm dev"
 )
+if ($LanProfile) { $frontendCmd += " --host" }
 $frontendArgs = @('-NoExit', '-Command', $frontendCmd)
 Start-Process powershell -ArgumentList $frontendArgs
 Write-Host "前端窗口已打开，等待 dev server…"
@@ -147,4 +190,12 @@ Write-Host '全部就绪：'
 Write-Host '  前端  http://localhost:5173'
 Write-Host '  后端  http://localhost:8080/actuator/health'
 Write-Host '  接口文档  http://localhost:8080/swagger-ui.html'
+if ($LanProfile) {
+  $lanIp = Get-LanIPv4
+  if ($lanIp) {
+    Write-Host "  手机请访问：http://${lanIp}:5173"
+  } else {
+    Write-Host '  手机请访问：http://<电脑的局域网 IPv4>:5173（自动取址失败，用 ipconfig 查）'
+  }
+}
 Write-Host '停止方式：关闭对应 PowerShell 窗口（或在窗口里 Ctrl+C）。数据库用 docker compose -f deploy/docker-compose.yml down 停止。'
