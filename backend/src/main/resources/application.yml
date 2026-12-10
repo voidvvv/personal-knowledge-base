@@ -85,6 +85,8 @@ app:
     session-retention-days: ${CHAT_SESSION_RETENTION_DAYS:30}
   mcp:
     log-retention-days: ${KB_MCP_LOG_RETENTION_DAYS:30}
+  memo:
+    max-content-chars: ${MEMO_MAX_CONTENT_CHARS:4000}
   ingest:
     max-file-size-mb: ${INGEST_MAX_FILE_SIZE_MB:20}
     max-files-per-request: ${INGEST_MAX_FILES_PER_REQUEST:5}
