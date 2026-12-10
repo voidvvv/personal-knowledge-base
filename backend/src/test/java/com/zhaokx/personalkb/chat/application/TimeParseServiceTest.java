@@ -124,7 +124,9 @@ class TimeParseServiceTest {
                 "{\"type\":\"range\",\"from\":null,\"to\":null}",
                 "{\"type\":\"range\",\"from\":\"2026-12-07\",\"to\":\"2026-12-01\"}",
                 "{\"type\":\"point\",\"at\":\"1999-06-15\"}",
-                "{\"type\":\"range\",\"from\":\"2026-12-01\",\"to\":\"1999-12-31\"}").forEach(answer -> {
+                "{\"type\":\"range\",\"from\":\"2026-12-01\",\"to\":\"1999-12-31\"}",
+                "{}",
+                "{\"type\":null,\"at\":\"2026-11-15\"}").forEach(answer -> {
             gateway.answer = answer;
             assertThat(s.parse("上周记了什么", List.of(), NOW))
                     .as("answer=" + answer)

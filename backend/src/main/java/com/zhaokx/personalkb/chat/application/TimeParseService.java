@@ -150,6 +150,11 @@ public class TimeParseService {
             throw new IllegalArgumentException(BAD_JSON_MESSAGE);
         }
         String type = node.path("type").asString(null);
+        if (type == null) {
+            // 真实模型偶发返回没有 type 字段的 JSON（e2e 实测）：switch(null) 会 NPE，
+            // 这里显式按 17.6.6 校验失败处理（与 default 分支同一口径）
+            throw new IllegalArgumentException("时间解析缺 type 字段，当作没有时间意图");
+        }
         return switch (type) {
             case "none" -> Result.NONE;
             case "point" -> validatePoint(node);
