@@ -61,10 +61,9 @@ public class MemoController {
     @PostMapping
     public ResponseEntity<ApiResponse<MemoResponse>> create(
             @RequestBody MemoCreateRequest body, HttpServletRequest request) {
-        UUID id = memoService.create(body.content(), body.categoryId(),
+        MemoView view = memoService.create(body.content(), body.categoryId(),
                 parseKind(body.kind()),
                 parseValidFrom(body.validFrom()), parseValidUntil(body.validUntil()));
-        MemoView view = queryService.detail(id);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.ok(toResponse(view), requestId(request)));
     }

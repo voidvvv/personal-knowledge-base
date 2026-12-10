@@ -52,10 +52,11 @@ public class MemoService {
 
     /**
      * 17.4.1 保存：一个事务里先写文档行（来源 MEMO，状态待处理）再写备忘行；
-     * 返回新备忘的编号。不带知识库时进预置的"备忘"知识库，预置库不在且建不回来时 404。
+     * 返回的备忘对象在事务内装配——入队发生在提交以后，事务内读到的必然是待处理
+     * （2026-12-10 评审批次：消灭「提交后事务外二次查询时异步入库已置为处理中」的竞态窗口）。不带知识库时进预置的"备忘"知识库，预置库不在且建不回来时 404。
      */
     @Transactional
-    public UUID create(String rawContent, UUID categoryIdParam, MemoKind kind,
+    public MemoView create(String rawContent, UUID categoryIdParam, MemoKind kind,
             Instant validFrom, Instant validUntil) {
         String content = contentValidator.requireValidContent(rawContent);
         UUID categoryId = requireCategoryId(categoryIdParam);
@@ -67,7 +68,7 @@ public class MemoService {
         memoRepository.insert(new Memo(id, content, validFrom, validUntil, null, null, kind,
                 MemoOrganizeStatus.NONE, "[]", null, true, null, null));
         enqueueAfterCommit(id);
-        return id;
+        return requireMemoView(id);
     }
 
     /**
