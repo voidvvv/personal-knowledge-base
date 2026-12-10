@@ -78,6 +78,13 @@ public class JdbcClientMemoFactRepository implements MemoFactRepository {
     }
 
     @Override
+    public Instant currentDatabaseTime() {
+        return jdbcClient.sql("SELECT clock_timestamp()")
+                .query((rs, rowNum) -> rs.getObject(1, OffsetDateTime.class).toInstant())
+                .single();
+    }
+
+    @Override
     public void insert(MemoFact fact) {
         jdbcClient.sql("""
                 INSERT INTO kb_memo_fact (id, document_id, category_id, subject_key, attribute_key,
@@ -259,10 +266,10 @@ public class JdbcClientMemoFactRepository implements MemoFactRepository {
     }
 
     @Override
-    public void close(UUID factId, Instant newValidUntil, UUID newFactId) {
+    public void close(UUID factId, Instant newValidUntil, UUID newFactId, Instant recordedAt) {
         CurrentInterval current = lockCurrentInterval(factId);
         recordRevision(factId, current, "CLOSE", current.validFrom(), newValidUntil,
-                current.status(), newFactId);
+                current.status(), newFactId, recordedAt);
         jdbcClient.sql("""
                 UPDATE kb_memo_fact SET valid_until = :validUntil, superseded_by = :supersededBy,
                     updated_at = now()
@@ -275,24 +282,24 @@ public class JdbcClientMemoFactRepository implements MemoFactRepository {
     }
 
     @Override
-    public void confirm(UUID factId) {
+    public void confirm(UUID factId, Instant recordedAt) {
         CurrentInterval current = lockCurrentInterval(factId);
         recordRevision(factId, current, "CONFIRM", current.validFrom(), current.validUntil(),
-                "CONFIRMED", current.supersededBy());
+                "CONFIRMED", current.supersededBy(), recordedAt);
         jdbcClient.sql("UPDATE kb_memo_fact SET status = 'CONFIRMED', updated_at = now() WHERE id = :id")
                 .param("id", factId)
                 .update();
     }
 
     @Override
-    public void retract(UUID factId, Instant at) {
+    public void retract(UUID factId, Instant at, Instant recordedAt) {
         CurrentInterval current = lockCurrentInterval(factId);
         // 与旧行为一致：有效期至为空或晚于 at 时收到 at；事实尚未生效时不动区间，只改状态。
         Instant closedAt = current.validFrom().isBefore(at)
                 && (current.validUntil() == null || current.validUntil().isAfter(at))
                 ? at : current.validUntil();
         recordRevision(factId, current, "RETRACT", current.validFrom(), closedAt,
-                "RETRACTED", current.supersededBy());
+                "RETRACTED", current.supersededBy(), recordedAt);
         jdbcClient.sql("""
                 UPDATE kb_memo_fact
                 SET status = 'RETRACTED',
@@ -321,16 +328,17 @@ public class JdbcClientMemoFactRepository implements MemoFactRepository {
                 .single();
     }
 
-    /** docs/05 §2.4 评审批次：保留每条事实区间/状态变更的记录时刻与前值。 */
+    /** docs/05 §2.4/§2.11：保留每条事实区间/状态变更的记录时刻与前值；同一操作共用 recordedAt。 */
     private void recordRevision(UUID factId, CurrentInterval previous, String action,
-            Instant newValidFrom, Instant newValidUntil, String newStatus, UUID newSupersededBy) {
+            Instant newValidFrom, Instant newValidUntil, String newStatus, UUID newSupersededBy,
+            Instant recordedAt) {
         jdbcClient.sql("""
                 INSERT INTO kb_memo_fact_revision (id, fact_id, document_id, action,
                     previous_valid_from, previous_valid_until, previous_status, previous_superseded_by,
-                    new_valid_from, new_valid_until, new_status, new_superseded_by)
+                    new_valid_from, new_valid_until, new_status, new_superseded_by, recorded_at)
                 VALUES (:id, :factId, :documentId, :action,
                     :previousValidFrom, :previousValidUntil, :previousStatus, :previousSupersededBy,
-                    :newValidFrom, :newValidUntil, :newStatus, :newSupersededBy)
+                    :newValidFrom, :newValidUntil, :newStatus, :newSupersededBy, :recordedAt)
                 """)
                 .param("id", UUID.randomUUID())
                 .param("factId", factId)
@@ -344,6 +352,7 @@ public class JdbcClientMemoFactRepository implements MemoFactRepository {
                 .param("newValidUntil", asOffsetDateTime(newValidUntil))
                 .param("newStatus", newStatus)
                 .param("newSupersededBy", newSupersededBy)
+                .param("recordedAt", asOffsetDateTime(recordedAt))
                 .update();
     }
 

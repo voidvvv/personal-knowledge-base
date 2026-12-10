@@ -58,18 +58,22 @@ public class MemoFactService {
         memoRepository.lockScope(memo.categoryId());
         memo = requireWritableMemo(memoId);
         factRepository.lockScope(memo.categoryId(), subjectKey, attributeKey);
+        // docs/05 §2.11：拿全锁后取一次数据库写入时刻，新事实与本次所有修订共用，
+        // 不再把“事务开始时间(now())”和“锁后 Java 时刻”混在一个操作里。
+        Instant operationTime = factRepository.currentDatabaseTime();
         int revision = memo.version();
         UUID factId = UUID.randomUUID();
         // 先以候选写入（不参与排他约束），关闭旧区间后再确认——否则 superseded_by 外键
         // 会指向还不存在的新版本，且新版本会与旧版本在排他约束上直接冲突。
         MemoFact fact = new MemoFact(factId, memoId, memo.categoryId(), subjectKey, attributeKey, valueType,
-                valueText, validFrom, validUntil, Instant.now(), revision, start, evidenceEnd,
+                valueText, validFrom, validUntil, operationTime, revision, start, evidenceEnd,
                 evidenceText, MemoFactStatus.CANDIDATE, null, null, null);
         insertOrConflict(fact);
         if (confirm) {
-            closeOverlaps(memo.categoryId(), subjectKey, attributeKey, validFrom, validUntil, factId);
+            closeOverlaps(memo.categoryId(), subjectKey, attributeKey, validFrom, validUntil, factId,
+                    operationTime);
             try {
-                factRepository.confirm(factId);
+                factRepository.confirm(factId, operationTime);
             } catch (DataIntegrityViolationException ex) {
                 throw factConflict(ex);
             }
@@ -91,6 +95,7 @@ public class MemoFactService {
         memo = requireWritableMemo(memoId);
         factRepository.lockScope(memo.categoryId(), existing.subjectKey(), existing.attributeKey());
         existing = requireFactOfMemo(memoId, factId);
+        Instant operationTime = factRepository.currentDatabaseTime();
         if (existing.status() == MemoFactStatus.RETRACTED) {
             throw conflict("这条事实已经显式撤销，不能再修改；请新增一条事实");
         }
@@ -103,8 +108,8 @@ public class MemoFactService {
                     evidenceEnd, evidenceText);
             if (confirm) {
                 closeOverlaps(memo.categoryId(), existing.subjectKey(), existing.attributeKey(),
-                        from, validUntil, factId);
-                factRepository.confirm(factId);
+                        from, validUntil, factId, operationTime);
+                factRepository.confirm(factId, operationTime);
             }
             return factRepository.findById(factId).orElseThrow();
         }
@@ -115,13 +120,13 @@ public class MemoFactService {
         }
         UUID newFactId = UUID.randomUUID();
         MemoFact appended = new MemoFact(newFactId, memoId, memo.categoryId(), existing.subjectKey(),
-                existing.attributeKey(), valueType, valueText, from, validUntil, Instant.now(),
+                existing.attributeKey(), valueType, valueText, from, validUntil, operationTime,
                 memo.version(), start, evidenceEnd, evidenceText, MemoFactStatus.CANDIDATE, null,
                 null, null);
         insertOrConflict(appended);
-        factRepository.close(factId, from, newFactId);
+        factRepository.close(factId, from, newFactId, operationTime);
         try {
-            factRepository.confirm(newFactId);
+            factRepository.confirm(newFactId, operationTime);
         } catch (DataIntegrityViolationException ex) {
             throw factConflict(ex);
         }
@@ -136,13 +141,15 @@ public class MemoFactService {
         memo = requireWritableMemo(memoId);
         factRepository.lockScope(memo.categoryId(), existing.subjectKey(), existing.attributeKey());
         existing = requireFactOfMemo(memoId, factId);
+        Instant operationTime = factRepository.currentDatabaseTime();
         if (existing.status() != MemoFactStatus.CANDIDATE) {
             throw conflict("只有候选事实需要确认（当前状态 " + existing.status() + "）");
         }
+        // 候选保留自己的创建时刻；确认与关闭旧区间都用本次操作时刻。
         closeOverlaps(memo.categoryId(), existing.subjectKey(), existing.attributeKey(),
-                existing.validFrom(), existing.validUntil(), factId);
+                existing.validFrom(), existing.validUntil(), factId, operationTime);
         try {
-            factRepository.confirm(factId);
+            factRepository.confirm(factId, operationTime);
         } catch (DataIntegrityViolationException ex) {
             throw factConflict(ex);
         }
@@ -157,10 +164,11 @@ public class MemoFactService {
         memo = requireWritableMemo(memoId);
         factRepository.lockScope(memo.categoryId(), existing.subjectKey(), existing.attributeKey());
         existing = requireFactOfMemo(memoId, factId);
+        Instant operationTime = factRepository.currentDatabaseTime();
         if (existing.status() == MemoFactStatus.RETRACTED) {
             return existing;
         }
-        factRepository.retract(factId, Instant.now());
+        factRepository.retract(factId, operationTime, operationTime);
         return factRepository.findById(factId).orElseThrow();
     }
 
@@ -203,14 +211,14 @@ public class MemoFactService {
      * 「把旧区间截到新起点」表达），返回明确冲突，而不是让数据库报 500。
      */
     private void closeOverlaps(UUID categoryId, String subjectKey, String attributeKey,
-            Instant from, Instant until, UUID newFactId) {
+            Instant from, Instant until, UUID newFactId, Instant operationTime) {
         var overlap = factRepository.findConfirmedOverlapping(categoryId, subjectKey, attributeKey, from, until);
         while (overlap.isPresent()) {
             MemoFact old = overlap.get();
             if (!old.validFrom().isBefore(from)) {
                 throw conflict("同一对象同一属性在这段时间已有确认的事实，无法用追加版本关闭旧区间");
             }
-            factRepository.close(old.id(), from, newFactId);
+            factRepository.close(old.id(), from, newFactId, operationTime);
             overlap = factRepository.findConfirmedOverlapping(categoryId, subjectKey, attributeKey, from, until);
         }
     }

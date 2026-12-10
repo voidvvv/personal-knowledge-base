@@ -14,6 +14,14 @@ public interface MemoFactRepository {
     /** 按「知识库 + 对象 + 属性」串行化事实写入（事务级 advisory lock）。 */
     void lockScope(UUID categoryId, String subjectKey, String attributeKey);
 
+    /**
+     * docs/05 §2.11：拿到全部事务锁之后取一次数据库写入时刻，供同一操作的新事实与
+     * 所有修订行共用。用 clock_timestamp() 而不是 now()（后者是事务开始时间）——
+     * 等过类别锁之后，now() 会把记录时刻提前，造成“旧区间已关闭、新事实还没记录”的空窗。
+     * 精度到 PostgreSQL timestamptz 的微秒；承诺的是应用写入时点，不是物理提交瞬间。
+     */
+    Instant currentDatabaseTime();
+
     void insert(MemoFact fact);
 
     Optional<MemoFact> findById(UUID id);
@@ -53,13 +61,14 @@ public interface MemoFactRepository {
     Optional<MemoFact> findOpenConfirmedBefore(UUID categoryId, String subjectKey, String attributeKey,
             Instant at);
 
-    /** 关闭旧区间：valid_until = newValidUntil，superseded_by = newFactId。 */
-    void close(UUID factId, Instant newValidUntil, UUID newFactId);
+    /** 关闭旧区间：valid_until = newValidUntil，superseded_by = newFactId；recordedAt 为本次操作时刻。 */
+    void close(UUID factId, Instant newValidUntil, UUID newFactId, Instant recordedAt);
 
-    void confirm(UUID factId);
+    /** 确认候选：status=CONFIRMED；recordedAt 为本次操作时刻（不覆盖候选自己的创建时刻）。 */
+    void confirm(UUID factId, Instant recordedAt);
 
-    /** 显式撤销：状态置 RETRACTED；有效期至为空或晚于 at 时收到 at，保留 at 之前的历史。 */
-    void retract(UUID factId, Instant at);
+    /** 显式撤销：状态置 RETRACTED；有效期至为空或晚于 at 时收到 at；recordedAt 为本次操作时刻。 */
+    void retract(UUID factId, Instant at, Instant recordedAt);
 
     /** 候选原地更新（确认后的事实不走这里）。 */
     void updateCandidate(UUID factId, MemoFactValueType valueType, String valueText,
