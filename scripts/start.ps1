@@ -132,6 +132,15 @@ if ($LanProfile) {
       }
     }
   }
+  # F1 评审修改批（2026-12-10）：跨站写校验拒绝局域网来源的写请求（手机保存备忘的 POST 会 403）。
+  # 局域网模式按后端既有 CORS_ALLOWED_ORIGINS 配置放行：本机来源 + 当时的局域网地址。
+  $lanIpPre = Get-LanIPv4
+  if ($lanIpPre) {
+    [Environment]::SetEnvironmentVariable('CORS_ALLOWED_ORIGINS', "http://localhost:5173,http://127.0.0.1:5173,http://${lanIpPre}:5173", 'Process')
+    Write-Host "  跨站写放行来源：CORS_ALLOWED_ORIGINS 含 http://${lanIpPre}:5173"
+  } else {
+    Write-Warning '取局域网地址失败，手机来源的写请求（保存备忘）会被拒绝；重跑脚本或手工设 CORS_ALLOWED_ORIGINS。'
+  }
 }
 foreach ($name in @('DEEPSEEK_API_KEY', 'ZAI_API_KEY')) {
   $current = [Environment]::GetEnvironmentVariable($name, 'Process')
@@ -162,7 +171,8 @@ $backendCmd = (
   " `$env:DB_USER=[Environment]::GetEnvironmentVariable('DB_USER','Process');" +
   " `$env:DB_PASSWORD=[Environment]::GetEnvironmentVariable('DB_PASSWORD','Process');" +
   " `$env:DB_HOST=[Environment]::GetEnvironmentVariable('DB_HOST','Process');" +
-  " `$env:DB_PORT=[Environment]::GetEnvironmentVariable('DB_PORT','Process');"
+  " `$env:DB_PORT=[Environment]::GetEnvironmentVariable('DB_PORT','Process');" +
+  " `$env:CORS_ALLOWED_ORIGINS=[Environment]::GetEnvironmentVariable('CORS_ALLOWED_ORIGINS','Process');"
 )
 if ($MockProfile) {
   # PS 5.1 调 batch（mvnw.cmd）时会把 -Dspring-boot.run.profiles=mock 拆成两半，

@@ -182,6 +182,15 @@ if [ "$LAN_MODE" = "1" ]; then
     v=${v%$'\r'}
     case "$k" in DB_HOST|DB_PORT|DB_NAME|DB_USER|DB_PASSWORD) export "$k=$v" ;; esac
   done < "$db_src"
+  # F1 评审修改批（2026-12-10）：跨站写校验拒绝局域网来源的写请求（手机保存备忘的 POST 会 403）。
+  # 局域网模式按后端既有的 CORS_ALLOWED_ORIGINS 配置放行：本机来源 + 当时的局域网地址。
+  lan_ip_pre=$(detect_lan_ipv4) || lan_ip_pre=
+  if [ -n "$lan_ip_pre" ]; then
+    export CORS_ALLOWED_ORIGINS="http://localhost:5173,http://127.0.0.1:5173,http://${lan_ip_pre}:5173"
+    echo "  跨站写放行来源：CORS_ALLOWED_ORIGINS 含 http://${lan_ip_pre}:5173"
+  else
+    echo "  注意：取局域网地址失败，手机来源的写请求（保存备忘）会被拒绝；重跑脚本或手工设 CORS_ALLOWED_ORIGINS。" >&2
+  fi
 fi
 
 if [ "$MOCK" = "1" ]; then
