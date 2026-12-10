@@ -64,6 +64,8 @@ export interface ScenarioFixture {
   asOf?: string;
   rangeFrom?: string;
   rangeUntil?: string;
+  /** s13 的注记：复用 q5 沿用边缘切片既定相似度（JSON 无注释字段，以 note 字段承载）。 */
+  note?: string;
 }
 export interface SparseVector {
   dims: number[];
