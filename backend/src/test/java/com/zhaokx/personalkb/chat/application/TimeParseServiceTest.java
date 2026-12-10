@@ -273,12 +273,12 @@ class TimeParseServiceTest {
         TimeParseService s = service(gateway, props(true, List.of("周")));
         // 围栏前有开场白
         gateway.answer = "解析结果如下：\n```json\n{\"type\":\"point\",\"at\":\"2026-11-15\"}\n```";
-        assertThat(s.parse("上周记了什么", List.of(), NOW)).isEqualTo(TimeParseService.Result.NONE);
+        assertThat(s.parse("上周记了什么", List.of(), NOW)).isEqualTo(TimeParseService.Result.FAILED);
         // 只有开头的围栏
         gateway.answer = "```json\n{\"type\":\"point\",\"at\":\"2026-11-15\"}";
-        assertThat(s.parse("上周记了什么", List.of(), NOW)).isEqualTo(TimeParseService.Result.NONE);
+        assertThat(s.parse("上周记了什么", List.of(), NOW)).isEqualTo(TimeParseService.Result.FAILED);
         // 围栏后带尾巴文字
         gateway.answer = "```json\n{\"type\":\"point\",\"at\":\"2026-11-15\"}\n```\n以上。";
-        assertThat(s.parse("上周记了什么", List.of(), NOW)).isEqualTo(TimeParseService.Result.NONE);
+        assertThat(s.parse("上周记了什么", List.of(), NOW)).isEqualTo(TimeParseService.Result.FAILED);
     }
 }
