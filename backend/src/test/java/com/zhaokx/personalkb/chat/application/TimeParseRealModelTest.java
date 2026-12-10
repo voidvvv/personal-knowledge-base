@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.zhaokx.personalkb.common.config.DeepSeekProperties;
 import com.zhaokx.personalkb.common.config.RagProperties;
 import com.zhaokx.personalkb.llm.ChatGateway;
-import com.zhaokx.personalkb.llm.ChatRequest;
 import com.zhaokx.personalkb.llm.ChatStreamListener;
 import com.zhaokx.personalkb.llm.ChatUsage;
 import com.zhaokx.personalkb.llm.LlmException;
