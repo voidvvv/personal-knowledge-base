@@ -125,9 +125,17 @@ public class JdbcClientMemoFactRepository implements MemoFactRepository {
     @Override
     public List<MemoFact> findEffectiveByDocument(UUID documentId, Instant asOfValid, Instant asOfRecorded) {
         return jdbcClient.sql(EFFECTIVE_QUERY + """
-                 WHERE document_id = :id AND status = 'CONFIRMED'
-                   AND valid_from <= :asOfValid
-                   AND (valid_until IS NULL OR valid_until > :asOfValid)
+                 WHERE document_id = :id
+                   AND (CAST(:asOfRecorded AS timestamptz) IS NULL
+                        OR recorded_at <= CAST(:asOfRecorded AS timestamptz))
+                   AND (
+                       (CAST(:asOfValid AS timestamptz) IS NOT NULL
+                        AND status = 'CONFIRMED'
+                        AND valid_from <= :asOfValid
+                        AND (valid_until IS NULL OR valid_until > :asOfValid))
+                       OR
+                       (CAST(:asOfValid AS timestamptz) IS NULL AND status <> 'CANDIDATE')
+                   )
                  ORDER BY valid_from DESC, recorded_at DESC
                 """)
                 .param("id", documentId)

@@ -98,6 +98,18 @@ class MemoFactApiIntegrationTest extends AbstractIntegrationTest {
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
     }
 
+    private JsonNode listFacts(String memoId, String asOfValid, String asOfRecorded) throws Exception {
+        var builder = get("/api/v1/memos/" + memoId + "/facts").with(nextIp());
+        if (asOfValid != null) {
+            builder.param("asOfValid", asOfValid);
+        }
+        if (asOfRecorded != null) {
+            builder.param("asOfRecorded", asOfRecorded);
+        }
+        return JSON.readTree(mockMvc.perform(builder).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+    }
+
     @Test
     void candidateNotEffective_untilConfirmed() throws Exception {
         String memoId = createMemo("项目甲值班电话 13800000001");
@@ -247,6 +259,83 @@ class MemoFactApiIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk());
         assertThat(current("项目辛", "值班电话", "2026-12-11").path("code").asString())
                 .isEqualTo("MEMO_CURRENT_VALUE_MISSING");
+    }
+
+    /**
+     * docs/05 §2.9 复审阻塞项 4：list/current/history 的记录时点规则一致。
+     * - 只有 asOfRecorded 时按记录视角筛（创建前为空，创建后可见）；
+     * - 无修订行的 V15 前旧数据也要受 recorded_at 保护；
+     * - 候选在确认前不在记录视角里，确认后可见。
+     */
+    @Test
+    @SuppressWarnings("checkstyle:MethodLength")
+    void recordedTimeView_isConsistentAcrossListCurrentHistory_includingPreV15Data() throws Exception {
+        String memoId = createMemo("回溯口径一致");
+        String subject = "回溯口径-" + UUID.randomUUID().toString().substring(0, 8);
+        JsonNode fact = createFact(memoId, subject, "值班电话", "13800000020",
+                "2026-01-01", null, true, 201).path("data");
+        java.time.Instant recordedAt = java.time.Instant.parse(fact.path("recordedAt").asString());
+        String before = recordedAt.minusSeconds(60).toString();
+        String after = recordedAt.plusSeconds(1).toString();
+
+        assertThat(listFacts(memoId, null, before).path("data")).isEmpty();
+        assertThat(listFacts(memoId, null, after).path("data")).hasSize(1);
+        assertThat(listFacts(memoId, "2026-04-01", null).path("data")).hasSize(1);
+
+        // 无修订行的旧数据：插入一行已确认事实但没有任何 kb_memo_fact_revision。
+        String rawSubject = "旧数据-" + UUID.randomUUID().toString().substring(0, 8);
+        UUID factId = UUID.randomUUID();
+        java.time.Instant rawRecorded = java.time.Instant.parse("2026-06-01T00:00:00Z");
+        jdbcClient.sql("""
+                INSERT INTO kb_memo_fact (id, document_id, category_id, subject_key, attribute_key,
+                    value_type, value_text, valid_from, recorded_at, status)
+                VALUES (:id, :documentId, :categoryId, :subject, '值班电话', 'PHONE', '13600000020',
+                    '2026-05-01T00:00:00Z', :recordedAt, 'CONFIRMED')
+                """)
+                .param("id", factId)
+                .param("documentId", UUID.fromString(memoId))
+                .param("categoryId", UUID.fromString(PRESET_ID))
+                .param("subject", rawSubject)
+                .param("recordedAt", java.time.OffsetDateTime.ofInstant(rawRecorded, java.time.ZoneOffset.UTC))
+                .update();
+        assertThat(containsSubject(listFacts(memoId, null, rawRecorded.minusSeconds(1).toString()).path("data"),
+                rawSubject)).isFalse();
+        assertThat(containsSubject(listFacts(memoId, null, rawRecorded.plusSeconds(1).toString()).path("data"),
+                rawSubject)).isTrue();
+        assertThat(currentAt(rawSubject, "值班电话", "2026-06-15", rawRecorded.minusSeconds(1).toString())
+                .path("code").asString()).isEqualTo("MEMO_CURRENT_VALUE_MISSING");
+        assertThat(currentAt(rawSubject, "值班电话", "2026-06-15", rawRecorded.plusSeconds(1).toString())
+                .path("data").path("valueText").asString()).isEqualTo("13600000020");
+        assertThat(historyAt(rawSubject, "值班电话", "2026-05-01", "2026-07-01",
+                rawRecorded.minusSeconds(1).toString()).path("data")).isEmpty();
+        assertThat(historyAt(rawSubject, "值班电话", "2026-05-01", "2026-07-01",
+                rawRecorded.plusSeconds(1).toString()).path("data")).hasSize(1);
+
+        // 候选在确认前不在记录视角里
+        String candidateSubject = "候选-" + UUID.randomUUID().toString().substring(0, 8);
+        JsonNode candidate = createFact(memoId, candidateSubject, "值班电话", "13900000020",
+                "2026-01-01", null, false, 201).path("data");
+        java.time.Instant candidateRecorded = java.time.Instant.parse(candidate.path("recordedAt").asString());
+        Thread.sleep(30);
+        assertThat(containsSubject(listFacts(memoId, null, candidateRecorded.plusMillis(1).toString()).path("data"),
+                candidateSubject)).isFalse();
+        mockMvc.perform(post("/api/v1/memos/" + memoId + "/facts/"
+                        + candidate.path("id").asString() + "/confirm").with(nextIp()))
+                .andExpect(status().isOk());
+        assertThat(containsSubject(listFacts(memoId, null, candidateRecorded.plusMillis(1).toString()).path("data"),
+                candidateSubject)).isFalse();
+        assertThat(containsSubject(
+                listFacts(memoId, null, java.time.Instant.now().plusSeconds(1).toString()).path("data"),
+                candidateSubject)).isTrue();
+    }
+
+    private static boolean containsSubject(JsonNode rows, String subject) {
+        for (JsonNode row : rows) {
+            if (subject.equals(row.path("subjectKey").asString())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
