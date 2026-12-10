@@ -90,6 +90,12 @@ const EXPECTED_KEYS: Record<string, string[]> = {
   // 候选带一个有文档的库让限额生效——留下记录时间新的 M6（窗口排序 similarity DESC,
   // recorded_at DESC, id ASC 把它排在 rank 1）。变异实测：窗口排序丢 recorded_at 时本行失败。
   s20: [memoDoc(6)],
+  // 业务有效范围（2026-12-10 评审批次）：M13 记录早于查询范围、范围内仍有效 → 返回；
+  // 下界/上界半开区间各一条为空；有效区间与范围完全重合时返回。
+  s21: [memoDoc(13)],
+  s22: [],
+  s23: [memoDoc(13)],
+  s24: [],
 };
 
 /** 断言键：documentId + '#' + headingPath（与 EXPECTED_KEYS 同一算法）。 */
@@ -131,6 +137,9 @@ function scenarioSearchParams(scenario: import('./fixture-db').ScenarioFixture) 
     asOfDayStart: parsed.asOfDayStart,
     rangeFrom: scenario.rangeFrom ? new Date(scenario.rangeFrom) : null,
     rangeUntil: scenario.rangeUntil ? new Date(scenario.rangeUntil) : null,
+    validRangeFrom: scenario.validRangeFrom ? new Date(scenario.validRangeFrom) : null,
+    validRangeUntil: scenario.validRangeUntil ? new Date(scenario.validRangeUntil) : null,
+    historyMode: Boolean(scenario.validRangeFrom || scenario.validRangeUntil),
     topK: 5,
   };
 }

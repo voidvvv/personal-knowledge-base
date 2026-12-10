@@ -183,14 +183,21 @@ export function resolveTime(args: TimeArgs): {
       historyMode: false,
     };
   }
+  // 已部署契约的旧调用：没有 timeField 时，validFrom/validUntil 继续当作记录时间范围用
+  // （e896f82 起的行为，旧客户端不需要知道新参数）。一旦显式给了 timeField，
+  // recorded 范围就只认 recordedFrom/recordedUntil，绝不由 validFrom/validUntil 隐式填充。
+  const legacyRecordedFallback = args.timeField === undefined;
+  const validMode = args.timeField === 'valid';
   return {
     asOf,
     asOfDayStart,
-    rangeFrom: parseTimeParam(args.recordedFrom ?? args.validFrom, 'from'),
-    rangeUntil: parseTimeParam(args.recordedUntil ?? args.validUntil, 'until'),
-    validRangeFrom: args.timeField === 'valid'
+    rangeFrom: parseTimeParam(args.recordedFrom, 'from')
+      ?? (legacyRecordedFallback ? parseTimeParam(args.validFrom, 'from') : null),
+    rangeUntil: parseTimeParam(args.recordedUntil, 'until')
+      ?? (legacyRecordedFallback ? parseTimeParam(args.validUntil, 'until') : null),
+    validRangeFrom: validMode
       ? parseTimeParam(args.validFrom, 'from') : null,
-    validRangeUntil: args.timeField === 'valid'
+    validRangeUntil: validMode
       ? parseTimeParam(args.validUntil, 'until') : null,
     occurredRangeFrom: null,
     occurredRangeUntil: null,

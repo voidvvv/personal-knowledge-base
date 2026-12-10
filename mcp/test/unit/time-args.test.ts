@@ -39,10 +39,33 @@ describe('MCP 工具入口时间参数', () => {
     expect(time.occurredRangeUntil?.toISOString()).toBe('2026-12-12T16:00:00.000Z');
   });
 
-  it('业务有效范围：用 validFrom/validUntil，事件范围保持 null', () => {
+  it('业务有效范围：用 validFrom/validUntil，且不隐式填充记录范围', () => {
     const time = resolveTime({ timeField: 'valid', validFrom: DAY, validUntil: DAY });
     expect(time.validRangeFrom?.toISOString()).toBe('2026-12-09T16:00:00.000Z');
     expect(time.validRangeUntil?.toISOString()).toBe('2026-12-10T16:00:00.000Z');
     expect(time.occurredRangeFrom).toBeNull();
+    // 回归（评审批次）：timeField=valid 时，validFrom/validUntil 只能作为业务有效范围，
+    // 不能顺带当成记录范围去过滤“早于查询范围录入、但范围内仍有效”的备忘。
+    expect(time.rangeFrom).toBeNull();
+    expect(time.rangeUntil).toBeNull();
+  });
+
+  it('timeField=valid 时记录范围只认显式 recordedFrom/recordedUntil', () => {
+    const time = resolveTime({
+      timeField: 'valid', validFrom: '2026-12-01', validUntil: '2026-12-31',
+      recordedFrom: '2026-11-01', recordedUntil: '2026-11-30',
+    });
+    expect(time.rangeFrom?.toISOString()).toBe('2026-10-31T16:00:00.000Z');
+    expect(time.rangeUntil?.toISOString()).toBe('2026-11-30T16:00:00.000Z');
+    expect(time.validRangeFrom?.toISOString()).toBe('2026-11-30T16:00:00.000Z');
+    expect(time.validRangeUntil?.toISOString()).toBe('2026-12-31T16:00:00.000Z');
+  });
+
+  it('旧客户端（未给 timeField）保持已部署语义：validFrom/validUntil 仍可当记录范围', () => {
+    const time = resolveTime({ validFrom: DAY, validUntil: DAY });
+    expect(time.rangeFrom?.toISOString()).toBe('2026-12-09T16:00:00.000Z');
+    expect(time.rangeUntil?.toISOString()).toBe('2026-12-10T16:00:00.000Z');
+    expect(time.validRangeFrom).toBeNull();
+    expect(time.validRangeUntil).toBeNull();
   });
 });

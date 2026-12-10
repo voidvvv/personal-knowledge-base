@@ -65,7 +65,13 @@ class McpContractSnapshotTest {
             // 备忘限额边界上的并列（2026-12-10 评审批次，F2）：M5/M6 对 q8 相似度并列，限额 1，
             // 候选带一个有文档的库让限额生效——留下记录时间新的 M6（窗口排序 similarity DESC,
             // recorded_at DESC, id ASC 把它排在 rank 1）。变异实测：窗口排序丢 recorded_at 时本行失败。
-            Map.entry("s20", List.of(memoDoc(6))));
+            Map.entry("s20", List.of(memoDoc(6))),
+            // 业务有效范围（2026-12-10 评审批次）：M13 记录早于查询范围、范围内仍有效 → 返回；
+            // 下界/上界半开区间各一条为空；有效区间与范围完全重合时返回。
+            Map.entry("s21", List.of(memoDoc(13))),
+            Map.entry("s22", List.of()),
+            Map.entry("s23", List.of(memoDoc(13))),
+            Map.entry("s24", List.of()));
 
     private static String memoDoc(int n) {
         return "44444444-4444-4444-8444-4444444444" + (n < 10 ? "0" + n : String.valueOf(n)) + "#";
@@ -137,7 +143,10 @@ class McpContractSnapshotTest {
                     "db/migration/V9__memo_lifecycle.sql",
                     "db/migration/V10__memo_fact.sql",
                     "db/migration/V11__chat_message_reply_to.sql",
-                    "db/migration/V12__memo_occurred_at.sql")) {
+                    "db/migration/V12__memo_occurred_at.sql",
+                    "db/migration/V13__memo_revision_key.sql",
+                    "db/migration/V14__chunk_ingest_revision.sql",
+                    "db/migration/V15__memo_fact_revision.sql")) {
                 st.execute(readClasspathText(script));
             }
         }
@@ -254,10 +263,17 @@ class McpContractSnapshotTest {
                 ? java.time.Instant.parse(scenario.path("rangeFrom").asString()) : null;
         java.time.Instant rangeUntil = scenario.has("rangeUntil")
                 ? java.time.Instant.parse(scenario.path("rangeUntil").asString()) : null;
+        // docs/05 §2.5（评审批次）：业务有效范围只参与区间求交，不隐式过滤记录时间。
+        java.time.Instant validRangeFrom = scenario.has("validRangeFrom")
+                ? java.time.Instant.parse(scenario.path("validRangeFrom").asString()) : null;
+        java.time.Instant validRangeUntil = scenario.has("validRangeUntil")
+                ? java.time.Instant.parse(scenario.path("validRangeUntil").asString()) : null;
+        boolean historyMode = validRangeFrom != null || validRangeUntil != null;
         return tx.execute(status -> repository.searchRelevant(
                 new RetrievalQuery(toUuids(categoryIds), queryVector,
                         ChatRetrievalService.candidateLimitFor(categoryIds.size(), 10),
-                        0.5, memoMinSimilarity, memoMax, asOf, asOfDayStart, rangeFrom, rangeUntil, 5)));
+                        0.5, memoMinSimilarity, memoMax, asOf, asOfDayStart, rangeFrom, rangeUntil, 5,
+                        validRangeFrom, validRangeUntil, historyMode)));
     }
 
     /** 16.9 契约主用例：16 场景，s1–s6 原样、s7–s16 带来源类型与记录时间，与 TS 侧快照逐条对比。 */

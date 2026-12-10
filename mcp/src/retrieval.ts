@@ -81,18 +81,26 @@ WITH nearest AS MATERIALIZED (
     LEFT JOIN kb_memo m ON m.document_id = d.id
     WHERE k.category_id = ANY(CAST($2 AS uuid[]))
       AND (CAST($10 AS text) IS NULL OR k.embedding_model = CAST($10 AS text))
-      AND (d.source_type <> 'MEMO' OR (
-            m.archived_at IS NULL
-        AND d.published_ingest_revision = d.ingest_revision
-        AND (
-            ((CAST($14 AS timestamptz) IS NOT NULL OR CAST($15 AS timestamptz) IS NOT NULL)
-             AND m.occurred_at IS NOT NULL
-             AND (CAST($15 AS timestamptz) IS NULL OR m.occurred_at < CAST($15 AS timestamptz))
-             AND (CAST($14 AS timestamptz) IS NULL OR m.occurred_at >= CAST($14 AS timestamptz))
-             AND m.superseded_by IS NULL)
-            OR
-            ((CAST($14 AS timestamptz) IS NULL AND CAST($15 AS timestamptz) IS NULL)
-             AND (
+      -- docs/05 §2.3 评审批次：只服务已发布代号对应的切片；编辑/重向量化中的草稿切片切换前不可见。
+      AND k.ingest_revision = d.published_ingest_revision
+      AND (
+        (
+          (CAST($14 AS timestamptz) IS NOT NULL OR CAST($15 AS timestamptz) IS NOT NULL)
+          -- 事件查询只对备忘成立：普通文档没有事件时间，不能靠 OR 分支绕过过滤，
+          -- 也不能先占掉候选名额（未知事件时间不占事件候选配额）。
+          AND d.source_type = 'MEMO'
+          AND m.archived_at IS NULL
+          AND m.occurred_at IS NOT NULL
+          AND (CAST($15 AS timestamptz) IS NULL OR m.occurred_at < CAST($15 AS timestamptz))
+          AND (CAST($14 AS timestamptz) IS NULL OR m.occurred_at >= CAST($14 AS timestamptz))
+          AND m.superseded_by IS NULL
+        )
+        OR
+        (
+          (CAST($14 AS timestamptz) IS NULL AND CAST($15 AS timestamptz) IS NULL)
+          AND (d.source_type <> 'MEMO' OR (
+                m.archived_at IS NULL
+            AND (
                 ((CAST($11 AS timestamptz) IS NOT NULL OR CAST($12 AS timestamptz) IS NOT NULL)
                  AND (CAST($12 AS timestamptz) IS NULL OR m.valid_from IS NULL
                       OR m.valid_from < CAST($12 AS timestamptz))
@@ -105,8 +113,9 @@ WITH nearest AS MATERIALIZED (
                  AND (m.valid_from   IS NULL OR m.valid_from   <= CAST($6 AS timestamptz))
                  AND (m.valid_until IS NULL OR m.valid_until >  CAST($9 AS timestamptz))
                  AND (m.superseded_by IS NULL OR m.superseded_at > CAST($9 AS timestamptz)))
-             ))
-        )))
+            )))
+        )
+      )
       AND (CAST($7 AS timestamptz) IS NULL OR d.created_at >= CAST($7 AS timestamptz))
       AND (CAST($8 AS timestamptz) IS NULL OR d.created_at <  CAST($8 AS timestamptz))
     ORDER BY k.embedding <=> CAST($1 AS vector)
