@@ -559,6 +559,65 @@
           "recordedAt": "2026-06-15T00:00:00.000Z"
         }
       ]
+    },
+    {
+      "id": "s17",
+      "categoryIds": [
+        "44444444-4444-4444-8444-444444444444"
+      ],
+      "chunks": [
+        {
+          "rank": 1,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444410",
+          "documentTitle": "契约夹具备忘M10",
+          "headingPath": "",
+          "content": "供应商 C 的健身卡有效期到 12 月 15 日，过期后要换新卡",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-12-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "s18",
+      "categoryIds": [
+        "44444444-4444-4444-8444-444444444444"
+      ],
+      "chunks": []
+    },
+    {
+      "id": "s19",
+      "categoryIds": [
+        "44444444-4444-4444-8444-444444444444"
+      ],
+      "chunks": [
+        {
+          "rank": 1,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444412",
+          "documentTitle": "契约夹具备忘M12",
+          "headingPath": "",
+          "content": "门店 B 的联系人换成孙八 13600001239",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-12-15T04:00:00.000Z"
+        },
+        {
+          "rank": 2,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444411",
+          "documentTitle": "契约夹具备忘M11",
+          "headingPath": "",
+          "content": "门店 B 的联系人：钱七 13500001238",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-12-10T00:00:00.000Z"
+        }
+      ]
     }
   ]
 }

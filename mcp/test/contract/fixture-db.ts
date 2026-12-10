@@ -61,10 +61,15 @@ export interface ScenarioFixture {
   categoryIds: string[];
   memoMinSimilarity?: number;
   memoMaxInContext?: number;
+  /**
+   * 时间点参数：完整时刻（ISO 世界时）或只写日期 YYYY-MM-DD（日期型，2026-12-10 最后一批新增）。
+   * 日期型的解析规则两侧一致（见 kb-contract.test.ts 的 parseScenarioAsOf 与 Java 侧 searchScenario）：
+   * 按北京时间换算成 asOf=那天 23:59:59、asOfDayStart=那天 00:00:00；带时刻时两者同值。
+   */
   asOf?: string;
   rangeFrom?: string;
   rangeUntil?: string;
-  /** s13 的注记：复用 q5 沿用边缘切片既定相似度（JSON 无注释字段，以 note 字段承载）。 */
+  /** 场景的注记字段（JSON 无注释语法，以 note 承载；如 s13 复用 q5、s17–s19 的日期型说明）。 */
   note?: string;
 }
 export interface SparseVector {
@@ -168,7 +173,8 @@ async function insertFixtureData(client: pg.Client, fixture: ContractFixture): P
       );
     }
     for (const memo of fixture.memos) {
-      // 按夹具数组顺序插入：M1 在 M4 之前，满足 kb_memo 自引用外键（M4.superseded_by → M1）。
+      // 按夹具数组顺序插入：M1 在 M4 之前（M4.superseded_by → M1）、M12 在 M11 之前
+      // （M11.superseded_by → M12），满足 kb_memo 的自引用外键。
       await client.query(
         'INSERT INTO kb_memo (document_id, content, valid_from, valid_until, superseded_by, superseded_at)'
         + ' VALUES ($1, $2, $3, $4, $5, $6)',

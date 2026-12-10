@@ -54,10 +54,17 @@ class McpContractSnapshotTest {
             Map.entry("s13", List.of(kb1Chunk("并发/线程池"), kb1Chunk("并发/重复"), memoDoc(9), kb1Chunk("并发/阈值"))),
             Map.entry("s14", List.of(memoDoc(1))),
             Map.entry("s15", List.of(memoDoc(1))),
-            Map.entry("s16", List.of(memoDoc(9), memoDoc(1), kb1Chunk("并发/线程池"), kb1Chunk("并发/重复"))));
+            Map.entry("s16", List.of(memoDoc(9), memoDoc(1), kb1Chunk("并发/线程池"), kb1Chunk("并发/重复"))),
+            // 日期型时间点场景（2026-12-10 最后一批）：有效期至 15 日的 M10 问「15 日」要返回、
+            // 问「16 日」不返回；15 日被取代的 M11 问「15 日」要返回，取代它的新备忘 M12
+            // 同查询一起返回（17.6.6 写明的后果：两条当天都有效，由提示词按时间取舍；
+            // 并列按记录时间新的在前）。
+            Map.entry("s17", List.of(memoDoc(10))),
+            Map.entry("s18", List.of()),
+            Map.entry("s19", List.of(memoDoc(12), memoDoc(11))));
 
     private static String memoDoc(int n) {
-        return "44444444-4444-4444-8444-44444444440" + n + "#";
+        return "44444444-4444-4444-8444-4444444444" + (n < 10 ? "0" + n : String.valueOf(n)) + "#";
     }
 
     private static String kb1Chunk(String heading) {
@@ -210,14 +217,31 @@ class McpContractSnapshotTest {
         return literal.append(']').toString();
     }
 
-    /** 17.6.7 场景五参数 + 顶层 defaultAsOf 装进检索入参并执行（s7–s16 与 s1–s6 同一条链路）。 */
+    /** 日期型时间点的「只给日期」写法：两侧同一条解析规则（与 TS 侧 parseScenarioAsOf 逐字对应）。 */
+    private static final java.util.regex.Pattern DATE_ONLY =
+            java.util.regex.Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
+
+    /** 17.6.7 场景五参数 + 顶层 defaultAsOf 装进检索入参并执行（s7–s19 与 s1–s6 同一条链路）。 */
     private List<RelevantChunk> searchScenario(JsonNode scenario, List<String> categoryIds, double[] queryVector) {
         double memoMinSimilarity = scenario.has("memoMinSimilarity")
                 ? scenario.path("memoMinSimilarity").asDouble() : 0.5;
         Integer memoMax = scenario.has("memoMaxInContext") && scenario.path("memoMaxInContext").asInt() > 0
                 ? Integer.valueOf(scenario.path("memoMaxInContext").asInt()) : null;
-        java.time.Instant asOf = java.time.Instant.parse(scenario.has("asOf")
-                ? scenario.path("asOf").asString() : fixtureRoot.path("defaultAsOf").asString());
+        String asOfRaw = scenario.has("asOf")
+                ? scenario.path("asOf").asString() : fixtureRoot.path("defaultAsOf").asString();
+        // 日期型时间点（只写 YYYY-MM-DD）按北京时间换算：asOf=那天 23:59:59（起算型比较用）、
+        // asOfDayStart=那天 00:00:00（终止型比较用）；带时刻或缺省时两者同值（行为不变）。
+        java.time.Instant asOf;
+        java.time.Instant asOfDayStart;
+        if (DATE_ONLY.matcher(asOfRaw).matches()) {
+            java.time.LocalDate day = java.time.LocalDate.parse(asOfRaw);
+            java.time.ZoneId beijing = java.time.ZoneId.of("Asia/Shanghai");
+            asOf = day.atTime(23, 59, 59).atZone(beijing).toInstant();
+            asOfDayStart = day.atStartOfDay(beijing).toInstant();
+        } else {
+            asOf = java.time.Instant.parse(asOfRaw);
+            asOfDayStart = asOf;
+        }
         java.time.Instant rangeFrom = scenario.has("rangeFrom")
                 ? java.time.Instant.parse(scenario.path("rangeFrom").asString()) : null;
         java.time.Instant rangeUntil = scenario.has("rangeUntil")
@@ -225,7 +249,7 @@ class McpContractSnapshotTest {
         return tx.execute(status -> repository.searchRelevant(
                 new RetrievalQuery(toUuids(categoryIds), queryVector,
                         ChatRetrievalService.candidateLimitFor(categoryIds.size(), 10),
-                        0.5, memoMinSimilarity, memoMax, asOf, asOf, rangeFrom, rangeUntil, 5)));
+                        0.5, memoMinSimilarity, memoMax, asOf, asOfDayStart, rangeFrom, rangeUntil, 5)));
     }
 
     /** 16.9 契约主用例：16 场景，s1–s6 原样、s7–s16 带来源类型与记录时间，与 TS 侧快照逐条对比。 */

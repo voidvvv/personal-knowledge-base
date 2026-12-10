@@ -65,7 +65,7 @@ const ORIGINAL_SCENARIO_IDS = ['s1', 's2', 's3', 's4', 's5', 's6'];
 
 // 夹具条目速写键：documentId + '#' + headingPath（同一文档多切片时靠 headingPath 区分；
 // 备忘切片 headingPath 为空串，靠 documentId 区分；M1/M7 内容相同，靠 knowledgeBaseId 兜底）。
-const memoDoc = (n: number): string => '44444444-4444-4444-8444-44444444440' + String(n) + '#';
+const memoDoc = (n: number): string => '44444444-4444-4444-8444-4444444444' + String(n).padStart(2, '0') + '#';
 const kb1Chunk = (heading: string): string => '11111111-1111-4111-8111-111111111121#' + heading;
 
 /** s7–s16 的期望（17.6.7 与 18.8 表的“期望”列：返回哪些条、什么顺序）。 */
@@ -80,6 +80,12 @@ const EXPECTED_KEYS: Record<string, string[]> = {
   s14: [memoDoc(1)],
   s15: [memoDoc(1)],
   s16: [memoDoc(9), memoDoc(1), kb1Chunk('并发/线程池'), kb1Chunk('并发/重复')],
+  // 日期型时间点场景（2026-12-10 最后一批，s17–s19）：有效期至 15 日的 M10 问「15 日」要返回、
+  // 问「16 日」不返回；15 日被取代的 M11 问「15 日」要返回，取代它的新备忘 M12 同查询一起返回
+  // （17.6.6 的后果：两条当天都有效，由提示词按时间取舍；并列按记录时间新的在前）。
+  s17: [memoDoc(10)],
+  s18: [],
+  s19: [memoDoc(12), memoDoc(11)],
 };
 
 /** 断言键：documentId + '#' + headingPath（与 EXPECTED_KEYS 同一算法）。 */
@@ -87,8 +93,27 @@ function assertionKey(chunk: import('../../src/retrieval').RetrievedChunk): stri
   return chunk.documentId + '#' + chunk.headingPath;
 }
 
-/** 17.6.7 场景五参数 → 检索入参；缺省：文档/备忘阈值 0.5、限额不限、时刻用夹具 defaultAsOf。 */
+/** 17.6.7 场景五参数 → 检索入参；缺省：文档/备忘阈值 0.5、限额不限、时刻用夹具顶层 defaultAsOf。 */
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * 场景时间点参数 asOf 的「只给日期」写法（YYYY-MM-DD，2026-12-10 最后一批新增）：两侧同一条解析规则——
+ * 按北京时间（固定 Asia/Shanghai，UTC+8 无夏令时）换算，asOf 取当天 23:59:59（起算型比较用），
+ * asOfDayStart 取当天 00:00:00（终止型比较用）；带时刻或缺省（defaultAsOf 是完整时刻）时两者同值。
+ */
+function parseScenarioAsOf(raw: string): { asOf: Date; asOfDayStart: Date } {
+  if (DATE_ONLY.test(raw)) {
+    return {
+      asOf: new Date(raw + 'T23:59:59+08:00'),
+      asOfDayStart: new Date(raw + 'T00:00:00+08:00'),
+    };
+  }
+  const instant = new Date(raw);
+  return { asOf: instant, asOfDayStart: instant };
+}
+
 function scenarioSearchParams(scenario: import('./fixture-db').ScenarioFixture) {
+  const parsed = parseScenarioAsOf(scenario.asOf ?? fixture.defaultAsOf);
   return {
     categoryIds: scenario.categoryIds,
     queryVector: parseVectorFromLiteral(expandToVectorLiteral(
@@ -98,8 +123,8 @@ function scenarioSearchParams(scenario: import('./fixture-db').ScenarioFixture) 
     minSimilarity: 0.5,
     memoMinSimilarity: scenario.memoMinSimilarity ?? 0.5,
     memoMax: scenario.memoMaxInContext && scenario.memoMaxInContext > 0 ? scenario.memoMaxInContext : null,
-    asOf: new Date(scenario.asOf ?? fixture.defaultAsOf),
-    asOfDayStart: new Date(scenario.asOf ?? fixture.defaultAsOf),
+    asOf: parsed.asOf,
+    asOfDayStart: parsed.asOfDayStart,
     rangeFrom: scenario.rangeFrom ? new Date(scenario.rangeFrom) : null,
     rangeUntil: scenario.rangeUntil ? new Date(scenario.rangeUntil) : null,
     topK: 5,
