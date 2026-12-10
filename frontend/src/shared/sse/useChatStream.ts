@@ -1,4 +1,5 @@
 import { fetchEventSource } from '@microsoft/fetch-event-source'
+import { generateId } from '@/shared/id/generateId'
 
 /** 7.7 sources 事件里的引用来源对象。documentExists 仅消息引用携带（F2），实时流缺省视为存在。
  * 16.11：categoryName 为引用所属知识库名称（实时流必带；历史消息引用可能为 null）。
@@ -134,7 +135,7 @@ export async function streamChat(
     headers: {
       'Content-Type': 'application/json',
       Accept: 'text/event-stream',
-      'X-Request-Id': crypto.randomUUID(),
+      'X-Request-Id': generateId(),
     },
     body: JSON.stringify(body),
     openWhenHidden: true,

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import { createSession, deleteSession as apiDeleteSession } from './api'
 import { useChatStore } from './chatStore'
 import { streamChat } from '@/shared/sse/useChatStream'
+import { generateId } from '@/shared/id/generateId'
 import { ApiError } from '@/shared/api/client'
 import { MESSAGES } from '@/i18n/zh-CN'
 
@@ -25,7 +26,7 @@ export function useChatSession(selectedCategoryIds: string[]) {
     sendingRef.current = true
     store.setError(null)
     store.appendUserMessage(question)
-    const assistantId = crypto.randomUUID()
+    const assistantId = generateId()
     store.beginAssistant(assistantId)
     // done/error 事件已收尾的标记：aborted 的兜底收尾只在没有任何事件收尾时补位，
     // 不覆盖已落地的 usage / 错误状态

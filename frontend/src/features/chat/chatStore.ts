@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { generateId } from '@/shared/id/generateId'
 import type { ChatCitation, ChatTimeFilter, ChatUsage } from '@/shared/sse/useChatStream'
 
 /**
@@ -66,7 +67,7 @@ export const useChatStore = create<ChatState>((set) => ({
   appendUserMessage: (content) => set((s) => ({
     ...s,
     messages: [...s.messages, {
-      id: crypto.randomUUID(),
+      id: generateId(),
       role: "USER" as const,
       content,
       status: "COMPLETE" as const,
