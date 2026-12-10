@@ -261,26 +261,45 @@ public class JdbcClientMemoRepository implements MemoRepository {
 
     @Override
     public void markPurged(UUID id, String tombstoneTitle) {
+        // 备忘本体：正文清空；归档墓碑与取代链保留（审计元数据不动）。
         jdbcClient.sql("""
                 UPDATE kb_memo SET archived_at = COALESCE(archived_at, now()), purged_at = now(),
-                    content = '', organize_suggestions = '[]', updated_at = now()
+                    content = '', organize_suggestions = '[]'::jsonb, updated_at = now()
                 WHERE document_id = :id
                 """)
                 .param("id", id)
                 .update();
+        // 解析文本（/documents/{id}/text 与备份读取都从这里来）。
         jdbcClient.sql("UPDATE kb_document_text SET content = '', updated_at = now() WHERE document_id = :id")
                 .param("id", id)
                 .update();
+        // 文档墓碑：标题来自正文前缀，必须一起换掉；同时让已发布代号与入库代号错开，
+        // 既有切片和迟到的后台任务都无法再冒充“当前版本”。状态置 READY 让巡检不再重排。
         jdbcClient.sql("""
-                UPDATE kb_document SET title = :title, char_count = 0, chunk_count = 0, updated_at = now()
+                UPDATE kb_document SET title = :title, char_count = 0, chunk_count = 0,
+                    status = 'READY', processing_attempts = 0, error_code = NULL, error_message = NULL,
+                    ingest_revision = ingest_revision + 1, updated_at = now()
                 WHERE id = :id AND source_type = 'MEMO'
                 """)
                 .param("id", id)
                 .param("title", tombstoneTitle)
                 .update();
-        // 隐私：历史引用快照里的正文一起清掉，避免被清除的内容继续从会话历史露出。
-        jdbcClient.sql("UPDATE chat_citation SET content = '' WHERE document_id = :id")
+        // 事实只清值、证据文本；有效区间、取代关系、证据位置、记录时间与状态保留（审计元数据）。
+        jdbcClient.sql("""
+                UPDATE kb_memo_fact SET value_text = '', evidence_text = NULL, updated_at = now()
+                WHERE document_id = :id
+                """)
                 .param("id", id)
+                .update();
+        // 修订快照只清正文，变更类型/有效期/时间等审计元数据保留。
+        jdbcClient.sql("UPDATE kb_memo_revision SET content = '' WHERE document_id = :id")
+                .param("id", id)
+                .update();
+        // 隐私：历史引用快照里的正文与标题一起清掉，避免被清除的内容继续从会话历史露出。
+        // 只按 document_id 定位受影响的引用，不动任何无关聊天与消息正文。
+        jdbcClient.sql("UPDATE chat_citation SET content = '', document_title = :title WHERE document_id = :id")
+                .param("id", id)
+                .param("title", tombstoneTitle)
                 .update();
     }
 
@@ -307,13 +326,15 @@ public class JdbcClientMemoRepository implements MemoRepository {
     @Override
     public List<MemoRevision> findRevisions(UUID documentId) {
         return jdbcClient.sql("""
-                SELECT id, document_id, version, content, kind, valid_from, valid_until,
+                SELECT id, revision_no, document_id, version, content, kind, valid_from, valid_until,
                        change_type, change_note, created_at
-                FROM kb_memo_revision WHERE document_id = :id ORDER BY version DESC, created_at DESC
+                FROM kb_memo_revision WHERE document_id = :id
+                ORDER BY revision_no DESC
                 """)
                 .param("id", documentId)
                 .query((rs, rowNum) -> new MemoRevision(
                         rs.getObject("id", UUID.class),
+                        rs.getLong("revision_no"),
                         rs.getObject("document_id", UUID.class),
                         rs.getInt("version"),
                         rs.getString("content"),

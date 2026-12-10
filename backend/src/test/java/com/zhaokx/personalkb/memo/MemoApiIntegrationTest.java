@@ -37,6 +37,12 @@ class MemoApiIntegrationTest extends AbstractIntegrationTest {
     @Autowired
     private JdbcClient jdbcClient;
 
+    @Autowired
+    private com.zhaokx.personalkb.document.domain.DocumentRepository documentRepository;
+
+    @Autowired
+    private com.zhaokx.personalkb.document.domain.DocumentTextRepository documentTextRepository;
+
     // ---------- helpers ----------
 
     private RequestPostProcessor nextIp() {
@@ -260,6 +266,45 @@ class MemoApiIntegrationTest extends AbstractIntegrationTest {
                 .contains("VERSION", "CORRECTION");
     }
 
+    /**
+     * docs/05 §2.3（评审批次）：追加业务版本与正文纠错不再争用同一个修订键——
+     * 覆盖追加两次、追加后编辑、编辑后再追加，修订按独立标识有序。
+     */
+    @Test
+    void revisions_appendAndCorrection_doNotCollideOnDocumentVersion() throws Exception {
+        String id = createSimpleMemo("修订键解耦的原始正文");
+        // 追加两次（文档业务版本不变）
+        JsonNode firstAppend = perform(post(BASE + "/" + id + "/versions")
+                .contentType("application/json").content("{\"content\":\"追加版本一\"}"), 201);
+        assertThat(firstAppend.path("data").path("version").asInt()).isZero();
+        perform(post(BASE + "/" + id + "/versions")
+                .contentType("application/json").content("{\"content\":\"追加版本二\"}"), 201);
+        // 追加后编辑：业务版本 0 → 1
+        perform(put(BASE + "/" + id).contentType("application/json")
+                .content("{\"version\":0,\"content\":\"纠错后的正文\"}"), 200);
+        // 编辑后再追加
+        perform(post(BASE + "/" + id + "/versions")
+                .contentType("application/json").content("{\"content\":\"追加版本三\"}"), 201);
+
+        JsonNode revisions = perform(get(BASE + "/" + id + "/revisions"), 200).path("data");
+        assertThat(revisions).hasSize(4);
+        java.util.Set<Long> revisionNos = new java.util.HashSet<>();
+        long previous = Long.MAX_VALUE;
+        for (JsonNode revision : revisions) {
+            long revisionNo = revision.path("revisionNo").asLong();
+            assertThat(revisionNo).isPositive();
+            assertThat(revisionNos.add(revisionNo)).isTrue();
+            assertThat(revisionNo).isLessThan(previous); // 按独立标识倒序
+            previous = revisionNo;
+        }
+        assertThat(revisions).extracting(node -> node.path("changeType").asString())
+                .containsExactly("VERSION", "CORRECTION", "VERSION", "VERSION");
+        // 纠错快照保留纠错前的正文；追加只留说明、不覆盖旧正文
+        assertThat(revisions.get(1).path("content").asString()).isEqualTo("修订键解耦的原始正文");
+        assertThat(revisions.get(1).path("changeNote").asString()).isEqualTo("修改前原文");
+        assertThat(revisions.get(0).path("content").asString()).isEqualTo("纠错后的正文");
+    }
+
     @Test
     void update_clearsKindAndTimes_whenNullPassed() throws Exception {
         String categoryId = createCategory("备忘-清除-" + UUID.randomUUID().toString().substring(0, 8));
@@ -333,6 +378,93 @@ class MemoApiIntegrationTest extends AbstractIntegrationTest {
         // 清除后不能恢复
         assertThat(perform(post(BASE + "/" + id + "/restore"), 409).path("code").asString())
                 .isEqualTo("MEMO_ARCHIVE_CONFLICT");
+    }
+
+    /**
+     * docs/05 §2.1（评审批次）：清除正文覆盖旧修订、事实值/证据、解析文本与标题，
+     * 同时保住更替/审计元数据；后台入库在清除后不能再把内容写回来。
+     */
+    @Test
+    @SuppressWarnings("checkstyle:MethodLength")
+    void purge_coversRevisionsFactsTextAndTitle_andBlocksLateIngestWriteBack() throws Exception {
+        String categoryId = createCategory("备忘-清除范围-" + UUID.randomUUID().toString().substring(0, 8));
+        String id = postMemo("""
+                {"content":"清除前正文A","categoryId":"%s","kind":"FACT"}
+                """.formatted(categoryId), 201).path("data").path("id").asString();
+        // 先编辑：留一条含原文的修订快照
+        perform(put(BASE + "/" + id).contentType("application/json").content("""
+                {"version":0,"content":"清除前正文B","kind":"FACT"}
+                """), 200);
+        // 建一条已确认事实（值 + 证据）
+        String subject = "清除项目-" + UUID.randomUUID().toString().substring(0, 8);
+        JsonNode fact = perform(post(BASE + "/" + id + "/facts").contentType("application/json").content("""
+                {"subjectKey":"%s","attributeKey":"值班电话","valueType":"PHONE","valueText":"13800000009",
+                 "validFrom":"2026-01-01","evidenceText":"原文证据","confirm":true}
+                """.formatted(subject)), 201).path("data");
+        String factId = fact.path("id").asString();
+        UUID docId = UUID.fromString(id);
+        // 模拟后台入库已经写完解析文本、仍持有旧认领
+        jdbcClient.sql("""
+                INSERT INTO kb_document_text (document_id, content) VALUES (:id, '旧正文解析文本')
+                ON CONFLICT (document_id) DO UPDATE SET content = EXCLUDED.content
+                """).param("id", docId).update();
+        jdbcClient.sql("""
+                UPDATE kb_document SET status = 'PROCESSING', processing_attempts = 1
+                WHERE id = :id
+                """).param("id", docId).update();
+        int oldRevision = jdbcClient.sql("SELECT ingest_revision FROM kb_document WHERE id = :id")
+                .param("id", docId).query(Integer.class).single();
+
+        JsonNode purged = perform(post(BASE + "/" + id + "/purge"), 200).path("data");
+        assertThat(purged.path("purgedAt").asString()).isNotEmpty();
+        assertThat(purged.path("content").asString()).isEmpty();
+
+        // 1) 备忘正文、解析文本、标题（标题是正文前缀）都不再露出原文
+        assertThat(jdbcClient.sql("SELECT content FROM kb_memo WHERE document_id = :id")
+                .param("id", docId).query(String.class).single()).isEmpty();
+        assertThat(perform(get("/api/v1/documents/" + id + "/text"), 200)
+                .path("data").path("content").asString()).isEmpty();
+        JsonNode document = perform(get("/api/v1/documents/" + id), 200).path("data");
+        assertThat(document.path("title").asString()).isEqualTo("已清除的备忘");
+        assertThat(document.path("charCount").asLong()).isZero();
+        assertThat(document.path("chunkCount").asLong()).isZero();
+
+        // 2) 旧修订快照只清正文，变更类型等审计字段保留
+        JsonNode revisions = perform(get(BASE + "/" + id + "/revisions"), 200).path("data");
+        assertThat(revisions).hasSize(1);
+        assertThat(revisions.get(0).path("content").asString()).isEmpty();
+        assertThat(revisions.get(0).path("changeType").asString()).isEqualTo("CORRECTION");
+        assertThat(revisions.get(0).path("version").asInt()).isZero();
+
+        // 3) 事实接口直接读回：值/证据为空，状态与有效区间等元数据保留
+        JsonNode facts = perform(get(BASE + "/" + id + "/facts"), 200).path("data");
+        assertThat(facts).hasSize(1);
+        assertThat(facts.get(0).path("valueText").asString()).isEmpty();
+        assertThat(facts.get(0).path("evidenceText").isNull()).isTrue();
+        assertThat(facts.get(0).path("status").asString()).isEqualTo("CONFIRMED");
+        assertThat(facts.get(0).path("validFrom").asString()).isNotEmpty();
+        assertThat(jdbcClient.sql("SELECT recorded_at FROM kb_memo_fact WHERE id = :id")
+                .param("id", UUID.fromString(factId)).query(java.time.OffsetDateTime.class).single()).isNotNull();
+
+        // 4) 与清除并发的迟到写入：解析文本 upsert 被跳过，旧的 markReady 被拒
+        documentTextRepository.upsert(docId, "迟到的旧正文不该写回来");
+        assertThat(jdbcClient.sql("SELECT content FROM kb_document_text WHERE document_id = :id")
+                .param("id", docId).query(String.class).single()).isEmpty();
+        assertThat(documentRepository.markReady(docId, 1, oldRevision, 12, 1, "stub-embedding", 1024))
+                .isFalse();
+        assertThat(jdbcClient.sql("SELECT status FROM kb_document WHERE id = :id")
+                .param("id", docId).query(String.class).single()).isEqualTo("READY");
+    }
+
+    @Test
+    void purge_isIdempotent_andKeepsScopeMetadata() throws Exception {
+        String id = createSimpleMemo("重复清除也不该出错");
+        perform(post(BASE + "/" + id + "/purge"), 200);
+        JsonNode again = perform(post(BASE + "/" + id + "/purge"), 200).path("data");
+        assertThat(again.path("content").asString()).isEmpty();
+        assertThat(again.path("purgedAt").asString()).isNotEmpty();
+        // 取代链字段仍在查询里可见（未动），正文为空
+        assertThat(again.path("supersededBy").isNull()).isTrue();
     }
 
     @Test

@@ -98,10 +98,11 @@ public class MemoService {
         if (!updated) {
             throw new ApiException(ErrorCode.MEMO_VERSION_CONFLICT, "这条备忘已经在别处改过，请刷新后再改");
         }
-        memoRepository.insertRevision(new MemoRevision(UUID.randomUUID(), id, current.version(),
+        memoRepository.insertRevision(new MemoRevision(UUID.randomUUID(), 0L, id, current.version(),
                 current.content(), current.kind(), current.validFrom(), current.validUntil(),
                 MemoChangeType.CORRECTION.name(), "修改前原文", Instant.now()));
-        chunkRepository.deleteByDocument(id);
+        // docs/05 §2.3 评审批次：不在这里删旧切片。旧切片属于最后已发布版本，继续服务到
+        // 新切片在后台入库里原子切换（published_ingest_revision）；失败时旧版本仍可检索。
         memoRepository.updateBody(id, content, kind, validFrom, validUntil, occurredAt);
         enqueueAfterCommit(id);
         return requireMemoView(id);
@@ -126,7 +127,7 @@ public class MemoService {
                 null, null, null, null, 0, 0, null, null, 0, 0, null, null, null));
         memoRepository.insert(new Memo(newId, content, validFrom, validUntil, occurredAt, null, null, kind,
                 MemoOrganizeStatus.NONE, "[]", null, true, null, null));
-        memoRepository.insertRevision(new MemoRevision(UUID.randomUUID(), id, current.version(),
+        memoRepository.insertRevision(new MemoRevision(UUID.randomUUID(), 0L, id, current.version(),
                 current.content(), current.kind(), current.validFrom(), current.validUntil(),
                 MemoChangeType.VERSION.name(), "追加业务版本 " + newId, Instant.now()));
         enqueueAfterCommit(newId);
@@ -172,8 +173,10 @@ public class MemoService {
     public MemoView purge(UUID id) {
         MemoView current = requireMemoView(id);
         memoRepository.lockScope(current.categoryId());
-        chunkRepository.deleteByDocument(id);
+        // 先锁文档行并推进入库代号（markPurged 里做），再删切片：与后台入库的最后写入串行化，
+        // 避免“先删切片、后台又插入”的窗口。两步在同一事务里，对读取方仍是原子生效。
         memoRepository.markPurged(id, PURGED_TITLE);
+        chunkRepository.deleteByDocument(id);
         return requireMemoView(id);
     }
 

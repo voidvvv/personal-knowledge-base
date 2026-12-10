@@ -56,6 +56,8 @@ export type MemoFact = z.infer<typeof memoFactSchema>
 
 export const memoRevisionSchema = z.object({
   id: z.uuid(),
+  /** docs/05 §2.3 评审批次：修订自身的独立标识（不是业务版本号）。 */
+  revisionNo: z.number().int(),
   documentId: z.uuid(),
   version: z.number().int(),
   content: z.string(),
