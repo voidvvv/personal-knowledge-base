@@ -236,29 +236,19 @@ class MemoFactApiIntegrationTest extends AbstractIntegrationTest {
                 .isEqualTo("13900000006");
     }
 
-    /** docs/05 §2.1（评审批次）：归档/清除后，现行值查询不再把墓碑备忘里的事实当当前值。 */
+    /** docs/05 §2.1（评审批次）：删除后，现行值查询不再返回已删除备忘的事实。 */
     @Test
-    void archivedOrPurgedMemo_doesNotSurfaceCurrentFact() throws Exception {
-        String memoId = createMemo("项目辛值班电话归档清除");
+    void deletedMemo_doesNotSurfaceCurrentFact() throws Exception {
+        String memoId = createMemo("项目辛值班电话删除");
         createFact(memoId, "项目辛", "值班电话", "13800000007", "2026-12-10", null, true, 201);
         assertThat(current("项目辛", "值班电话", "2026-12-11").path("data").path("valueText").asString())
                 .isEqualTo("13800000007");
 
-        // 归档：现行值查询拿不到，但历史仍可回看（审计语义）
+        // 已删除事实的值和证据也不从历史查询返回。
         mockMvc.perform(delete("/api/v1/memos/" + memoId).with(nextIp())).andExpect(status().isOk());
         assertThat(current("项目辛", "值班电话", "2026-12-11").path("code").asString())
                 .isEqualTo("MEMO_CURRENT_VALUE_MISSING");
-        assertThat(history("项目辛", "值班电话", "2026-12-10", "2026-12-12").path("data")).hasSize(1);
-
-        // 恢复后可见；清除后再次隐藏
-        mockMvc.perform(post("/api/v1/memos/" + memoId + "/restore").with(nextIp()))
-                .andExpect(status().isOk());
-        assertThat(current("项目辛", "值班电话", "2026-12-11").path("data").path("valueText").asString())
-                .isEqualTo("13800000007");
-        mockMvc.perform(post("/api/v1/memos/" + memoId + "/purge").with(nextIp()))
-                .andExpect(status().isOk());
-        assertThat(current("项目辛", "值班电话", "2026-12-11").path("code").asString())
-                .isEqualTo("MEMO_CURRENT_VALUE_MISSING");
+        assertThat(history("项目辛", "值班电话", "2026-12-10", "2026-12-12").path("data")).isEmpty();
     }
 
     /**

@@ -56,7 +56,7 @@ public class MemoFactService {
         // docs/05 §2.9 复审阻塞项 1：先拿与 purge/归档相同的事务级生命周期锁，锁后重读备忘，
         // 再拿事实键锁。锁顺序固定为「生命周期锁 → 事实键锁」，避免 purge 清空后事实又写回。
         memoRepository.lockScope(memo.categoryId());
-        memo = requireWritableMemo(memoId);
+        memo = requireMemo(memoId);
         factRepository.lockScope(memo.categoryId(), subjectKey, attributeKey);
         // docs/05 §2.11：拿全锁后取一次数据库写入时刻，新事实与本次所有修订共用，
         // 不再把“事务开始时间(now())”和“锁后 Java 时刻”混在一个操作里。
@@ -92,7 +92,7 @@ public class MemoFactService {
 
         // 生命周期锁 → 事实键锁 → 锁后重读状态与区间，与 purge/归档完全同一把锁。
         memoRepository.lockScope(memo.categoryId());
-        memo = requireWritableMemo(memoId);
+        memo = requireMemo(memoId);
         factRepository.lockScope(memo.categoryId(), existing.subjectKey(), existing.attributeKey());
         existing = requireFactOfMemo(memoId, factId);
         Instant operationTime = factRepository.currentDatabaseTime();
@@ -138,7 +138,7 @@ public class MemoFactService {
         MemoView memo = requireMemo(memoId);
         MemoFact existing = requireFactOfMemo(memoId, factId);
         memoRepository.lockScope(memo.categoryId());
-        memo = requireWritableMemo(memoId);
+        memo = requireMemo(memoId);
         factRepository.lockScope(memo.categoryId(), existing.subjectKey(), existing.attributeKey());
         existing = requireFactOfMemo(memoId, factId);
         Instant operationTime = factRepository.currentDatabaseTime();
@@ -161,7 +161,7 @@ public class MemoFactService {
         MemoView memo = requireMemo(memoId);
         MemoFact existing = requireFactOfMemo(memoId, factId);
         memoRepository.lockScope(memo.categoryId());
-        memo = requireWritableMemo(memoId);
+        memo = requireMemo(memoId);
         factRepository.lockScope(memo.categoryId(), existing.subjectKey(), existing.attributeKey());
         existing = requireFactOfMemo(memoId, factId);
         Instant operationTime = factRepository.currentDatabaseTime();
@@ -240,14 +240,6 @@ public class MemoFactService {
     private MemoView requireMemo(UUID memoId) {
         return memoRepository.findViewByDocumentId(memoId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "备忘不存在"));
-    }
-
-    private MemoView requireWritableMemo(UUID memoId) {
-        MemoView memo = requireMemo(memoId);
-        if (memo.isArchived() || memo.isPurged()) {
-            throw new ApiException(ErrorCode.MEMO_ARCHIVE_CONFLICT, "这条备忘已归档或已清除正文，不能写事实");
-        }
-        return memo;
     }
 
     private MemoFact requireFactOfMemo(UUID memoId, UUID factId) {

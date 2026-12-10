@@ -75,11 +75,12 @@ class MemoFactCrossDocumentBoundaryIntegrationTest extends AbstractIntegrationTe
         assertThat(facts(docA)).extracting(ContextFact::factId).doesNotContain(factA);
     }
 
-    @Test
-    void successorTombstoneDoesNotResurrectOldValue() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void deletedSuccessorPreservesPreviousPublicationResult(boolean published) {
         UUID category = createCategory("跨界版本-墓碑");
         UUID docA = seedMemoDocument(category, 2, 2);
-        UUID docB = seedMemoDocument(category, 0, null);
+        UUID docB = seedMemoDocument(category, 0, published ? 0 : null);
         UUID factA = insertFact(docA, category, "值班电话", "13800000003",
                 Instant.parse("2026-01-01T00:00:00Z"), Instant.parse("2026-12-31T00:00:00Z"), 2);
         confirmFact(factA);
@@ -88,11 +89,16 @@ class MemoFactCrossDocumentBoundaryIntegrationTest extends AbstractIntegrationTe
         closeFact(factA, docA, Instant.parse("2026-06-01T00:00:00Z"),
                 Instant.parse("2026-12-31T00:00:00Z"), factB, Instant.parse("2026-06-02T00:00:00Z"));
         confirmFact(factB);
-        jdbcClient.sql("UPDATE kb_memo SET archived_at = now() WHERE document_id = :id")
-                .param("id", docB).update();
-
-        // 后继备忘被归档/清除后关闭仍生效，不复活旧值
-        assertThat(facts(docA)).extracting(ContextFact::factId).doesNotContain(factA);
+        List<ContextFact> before = facts(docA);
+        assertThat(jdbcClient.sql("SELECT delete_memo_document(:id)")
+                .param("id", docB).query(Boolean.class).single()).isTrue();
+        assertThat(facts(docA)).isEqualTo(before);
+        if (published) {
+            assertThat(before).isEmpty();
+        } else {
+            assertThat(before).singleElement().extracting(ContextFact::validUntil)
+                    .isEqualTo(Instant.parse("2026-12-31T00:00:00Z"));
+        }
     }
 
     @Test

@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.zhaokx.personalkb.AbstractIntegrationTest;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -242,69 +243,10 @@ class MemoApiIntegrationTest extends AbstractIntegrationTest {
         assertThat(response.path("code").asString()).isEqualTo("VALIDATION_FAILED");
     }
 
-    @Test
-    void update_keepsRevisionSnapshot_andAppendVersionDoesNotOverwriteOld() throws Exception {
-        String id = createSimpleMemo("原始版本正文");
-        perform(put(BASE + "/" + id).contentType("application/json")
-                .content("{\"version\":0,\"content\":\"纠错后的正文\"}"), 200);
-        JsonNode revisions = perform(get(BASE + "/" + id + "/revisions"), 200).path("data");
-        assertThat(revisions).hasSize(1);
-        assertThat(revisions.get(0).path("version").asInt()).isZero();
-        assertThat(revisions.get(0).path("content").asString()).isEqualTo("原始版本正文");
-        assertThat(revisions.get(0).path("changeType").asString()).isEqualTo("CORRECTION");
-
-        // 追加业务版本：新建一条，不覆盖旧条，旧条仍然有效
-        JsonNode appended = perform(post(BASE + "/" + id + "/versions")
-                .contentType("application/json")
-                .content("{\"content\":\"第二版业务内容\"}"), 201).path("data");
-        String newId = appended.path("id").asString();
-        assertThat(newId).isNotEqualTo(id);
-        assertThat(getMemo(id).path("data").path("content").asString()).isEqualTo("纠错后的正文");
-        assertThat(getMemo(id).path("data").path("validity").asString()).isEqualTo("VALID");
-        JsonNode versionNotes = perform(get(BASE + "/" + id + "/revisions"), 200).path("data");
-        assertThat(versionNotes).extracting(node -> node.path("changeType").asString())
-                .contains("VERSION", "CORRECTION");
-    }
-
     /**
      * docs/05 §2.3（评审批次）：追加业务版本与正文纠错不再争用同一个修订键——
      * 覆盖追加两次、追加后编辑、编辑后再追加，修订按独立标识有序。
      */
-    @Test
-    void revisions_appendAndCorrection_doNotCollideOnDocumentVersion() throws Exception {
-        String id = createSimpleMemo("修订键解耦的原始正文");
-        // 追加两次（文档业务版本不变）
-        JsonNode firstAppend = perform(post(BASE + "/" + id + "/versions")
-                .contentType("application/json").content("{\"content\":\"追加版本一\"}"), 201);
-        assertThat(firstAppend.path("data").path("version").asInt()).isZero();
-        perform(post(BASE + "/" + id + "/versions")
-                .contentType("application/json").content("{\"content\":\"追加版本二\"}"), 201);
-        // 追加后编辑：业务版本 0 → 1
-        perform(put(BASE + "/" + id).contentType("application/json")
-                .content("{\"version\":0,\"content\":\"纠错后的正文\"}"), 200);
-        // 编辑后再追加
-        perform(post(BASE + "/" + id + "/versions")
-                .contentType("application/json").content("{\"content\":\"追加版本三\"}"), 201);
-
-        JsonNode revisions = perform(get(BASE + "/" + id + "/revisions"), 200).path("data");
-        assertThat(revisions).hasSize(4);
-        java.util.Set<Long> revisionNos = new java.util.HashSet<>();
-        long previous = Long.MAX_VALUE;
-        for (JsonNode revision : revisions) {
-            long revisionNo = revision.path("revisionNo").asLong();
-            assertThat(revisionNo).isPositive();
-            assertThat(revisionNos.add(revisionNo)).isTrue();
-            assertThat(revisionNo).isLessThan(previous); // 按独立标识倒序
-            previous = revisionNo;
-        }
-        assertThat(revisions).extracting(node -> node.path("changeType").asString())
-                .containsExactly("VERSION", "CORRECTION", "VERSION", "VERSION");
-        // 纠错快照保留纠错前的正文；追加只留说明、不覆盖旧正文
-        assertThat(revisions.get(1).path("content").asString()).isEqualTo("修订键解耦的原始正文");
-        assertThat(revisions.get(1).path("changeNote").asString()).isEqualTo("修改前原文");
-        assertThat(revisions.get(0).path("content").asString()).isEqualTo("纠错后的正文");
-    }
-
     @Test
     void update_clearsKindAndTimes_whenNullPassed() throws Exception {
         String categoryId = createCategory("备忘-清除-" + UUID.randomUUID().toString().substring(0, 8));
@@ -339,16 +281,17 @@ class MemoApiIntegrationTest extends AbstractIntegrationTest {
     // ---------- 17.4.2 删除、有效期、失效、取代 ----------
 
     @Test
-    void delete_whileProcessing_archivesAndHidesFromList() throws Exception {
+    void deleteWhileProcessing_removesMemoAndOldRoutes() throws Exception {
         String id = createSimpleMemo("处理中也能删");
         setDocumentStatus(id, "PROCESSING");
-        JsonNode response = perform(delete(BASE + "/" + id), 200);
-        assertThat(response.path("data").isNull()).isTrue();
-        // docs/05 §2.1：删除改为归档，详情仍可看，只是不在默认列表里
-        JsonNode detail = getMemo(id);
-        assertThat(detail.path("data").path("archivedAt").asString()).isNotEmpty();
+        perform(get(BASE + "/" + id + "/revisions"), 404);
+        for (String route : List.of("versions", "restore", "purge")) {
+            perform(post(BASE + "/" + id + "/" + route), 404);
+        }
+        assertThat(perform(delete(BASE + "/" + id), 200).path("data").isNull()).isTrue();
+        perform(get(BASE + "/" + id), 404);
+        perform(delete(BASE + "/" + id), 404);
         assertThat(idsOf(listMemos(Map.of()))).doesNotContain(id);
-        assertThat(idsOf(listMemos(Map.of("includeArchived", "true")))).contains(id);
     }
 
     @Test
@@ -366,32 +309,13 @@ class MemoApiIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void purge_clearsContentAndCitationText() throws Exception {
-        String id = createSimpleMemo("需要彻底清除的敏感内容");
-        jdbcClient.sql("UPDATE kb_document SET status = 'READY' WHERE id = :id")
-                .param("id", UUID.fromString(id)).update();
-        JsonNode purged = perform(post(BASE + "/" + id + "/purge"), 200).path("data");
-        assertThat(purged.path("purgedAt").asString()).isNotEmpty();
-        assertThat(purged.path("content").asString()).isEmpty();
-        assertThat(jdbcClient.sql("SELECT content FROM kb_memo WHERE document_id = :id")
-                .param("id", UUID.fromString(id)).query(String.class).single()).isEmpty();
-        // 清除后不能恢复
-        assertThat(perform(post(BASE + "/" + id + "/restore"), 409).path("code").asString())
-                .isEqualTo("MEMO_ARCHIVE_CONFLICT");
-    }
-
-    /**
-     * docs/05 §2.1（评审批次）：清除正文覆盖旧修订、事实值/证据、解析文本与标题，
-     * 同时保住更替/审计元数据；后台入库在清除后不能再把内容写回来。
-     */
-    @Test
     @SuppressWarnings("checkstyle:MethodLength")
-    void purge_coversRevisionsFactsTextAndTitle_andBlocksLateIngestWriteBack() throws Exception {
+    void delete_removesTextAndFactPayloadAndBlocksLateIngestWriteBack() throws Exception {
         String categoryId = createCategory("备忘-清除范围-" + UUID.randomUUID().toString().substring(0, 8));
         String id = postMemo("""
                 {"content":"清除前正文A","categoryId":"%s","kind":"FACT"}
                 """.formatted(categoryId), 201).path("data").path("id").asString();
-        // 先编辑：留一条含原文的修订快照
+        // 先编辑，模拟正文已经更换
         perform(put(BASE + "/" + id).contentType("application/json").content("""
                 {"version":0,"content":"清除前正文B","kind":"FACT"}
                 """), 200);
@@ -415,67 +339,21 @@ class MemoApiIntegrationTest extends AbstractIntegrationTest {
         int oldRevision = jdbcClient.sql("SELECT ingest_revision FROM kb_document WHERE id = :id")
                 .param("id", docId).query(Integer.class).single();
 
-        JsonNode purged = perform(post(BASE + "/" + id + "/purge"), 200).path("data");
-        assertThat(purged.path("purgedAt").asString()).isNotEmpty();
-        assertThat(purged.path("content").asString()).isEmpty();
+        perform(delete(BASE + "/" + id), 200);
+        perform(get(BASE + "/" + id), 404);
+        perform(get("/api/v1/documents/" + id + "/text"), 404);
+        perform(get(BASE + "/" + id + "/facts"), 404);
 
-        // 1) 备忘正文、解析文本、标题（标题是正文前缀）都不再露出原文
-        assertThat(jdbcClient.sql("SELECT content FROM kb_memo WHERE document_id = :id")
-                .param("id", docId).query(String.class).single()).isEmpty();
-        assertThat(perform(get("/api/v1/documents/" + id + "/text"), 200)
-                .path("data").path("content").asString()).isEmpty();
-        JsonNode document = perform(get("/api/v1/documents/" + id), 200).path("data");
-        assertThat(document.path("title").asString()).isEqualTo("已清除的备忘");
-        assertThat(document.path("charCount").asLong()).isZero();
-        assertThat(document.path("chunkCount").asLong()).isZero();
-
-        // 2) 旧修订快照只清正文，变更类型等审计字段保留
-        JsonNode revisions = perform(get(BASE + "/" + id + "/revisions"), 200).path("data");
-        assertThat(revisions).hasSize(1);
-        assertThat(revisions.get(0).path("content").asString()).isEmpty();
-        assertThat(revisions.get(0).path("changeType").asString()).isEqualTo("CORRECTION");
-        assertThat(revisions.get(0).path("version").asInt()).isZero();
-
-        // 3) 事实接口直接读回：值/证据为空，状态与有效区间等元数据保留
-        JsonNode facts = perform(get(BASE + "/" + id + "/facts"), 200).path("data");
-        assertThat(facts).hasSize(1);
-        assertThat(facts.get(0).path("valueText").asString()).isEmpty();
-        assertThat(facts.get(0).path("evidenceText").isNull()).isTrue();
-        assertThat(facts.get(0).path("status").asString()).isEqualTo("CONFIRMED");
-        assertThat(facts.get(0).path("validFrom").asString()).isNotEmpty();
-        assertThat(jdbcClient.sql("SELECT recorded_at FROM kb_memo_fact WHERE id = :id")
-                .param("id", UUID.fromString(factId)).query(java.time.OffsetDateTime.class).single()).isNotNull();
-
-        // 4) 与清除并发的迟到写入：受认领检查保护的解析文本写被跳过，旧的 markReady 被拒
+        assertThat(jdbcClient.sql("SELECT status FROM kb_deleted_memo_fact WHERE fact_id = :id")
+                .param("id", UUID.fromString(factId)).query(String.class).single()).isEqualTo("CONFIRMED");
+        assertThat(jdbcClient.sql("SELECT count(*) FROM kb_memo_fact_revision WHERE fact_id = :id")
+                .param("id", UUID.fromString(factId)).query(Long.class).single()).isEqualTo(1);
         assertThat(documentTextRepository.upsertForClaim(
                 new com.zhaokx.personalkb.document.domain.DocumentRepository.Claim(docId, 1, oldRevision),
                 "迟到的旧正文不该写回来")).isFalse();
-        assertThat(jdbcClient.sql("SELECT content FROM kb_document_text WHERE document_id = :id")
-                .param("id", docId).query(String.class).single()).isEmpty();
+        assertThat(documentTextRepository.findContentByDocumentId(docId)).isEmpty();
         assertThat(documentRepository.markReady(docId, 1, oldRevision, 12, 1, "stub-embedding", 1024))
                 .isFalse();
-        assertThat(jdbcClient.sql("SELECT status FROM kb_document WHERE id = :id")
-                .param("id", docId).query(String.class).single()).isEqualTo("READY");
-    }
-
-    @Test
-    void purge_isIdempotent_andKeepsScopeMetadata() throws Exception {
-        String id = createSimpleMemo("重复清除也不该出错");
-        perform(post(BASE + "/" + id + "/purge"), 200);
-        JsonNode again = perform(post(BASE + "/" + id + "/purge"), 200).path("data");
-        assertThat(again.path("content").asString()).isEmpty();
-        assertThat(again.path("purgedAt").asString()).isNotEmpty();
-        // 取代链字段仍在查询里可见（未动），正文为空
-        assertThat(again.path("supersededBy").isNull()).isTrue();
-    }
-
-    @Test
-    void restore_archivedMemo_makesItVisibleAgain() throws Exception {
-        String id = createSimpleMemo("先归档再恢复");
-        perform(delete(BASE + "/" + id), 200);
-        JsonNode restored = perform(post(BASE + "/" + id + "/restore"), 200).path("data");
-        assertThat(restored.path("archivedAt").asString()).isEmpty();
-        assertThat(idsOf(listMemos(Map.of()))).contains(id);
     }
 
     @Test

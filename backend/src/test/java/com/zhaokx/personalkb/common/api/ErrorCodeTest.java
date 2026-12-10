@@ -30,7 +30,6 @@ class ErrorCodeTest {
         m.put("MEMO_VERSION_CONFLICT", 409);
         m.put("MEMO_SUPERSEDE_CONFLICT", 409);
         m.put("MEMO_SUGGESTION_CONFLICT", 409);
-        m.put("MEMO_ARCHIVE_CONFLICT", 409);
         m.put("MEMO_SUPERSEDE_CYCLE", 409);
         m.put("MEMO_FACT_CONFLICT", 409);
         m.put("MEMO_CURRENT_VALUE_MISSING", 404);

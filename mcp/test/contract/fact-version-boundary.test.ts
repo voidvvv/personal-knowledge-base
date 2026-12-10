@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import { createDbClient, type DbClient } from '../../src/db';
-import { searchChunksInCategories } from '../../src/retrieval';
+import { findMemoFacts, searchChunksInCategories } from '../../src/retrieval';
 import {
   assertLocalhostGuard,
   createFixtureDatabase,
@@ -117,5 +117,28 @@ describe('MCP 事实证据按已发布版本划界', () => {
     const independent = facts.find((fact) => fact.factId === INDEPENDENT_FACT)!;
     expect(independent.sourceRevision).toBe(0);
     expect(facts.some((fact) => fact.factId === OLD_FACT)).toBe(false);
+  });
+
+  it.each([true, false])('删除后继保持发布边界，已发布=%s', async (published) => {
+    const successor = fixture.memos.find((memo) => memo.documentId !== MEMO_DOC
+      && memo.categoryId === MEMO_CATEGORY)!.documentId;
+    const params = { documentIds: [MEMO_DOC], asOf: new Date('2026-12-10T00:00:00Z') };
+    await client.query('BEGIN');
+    try {
+      await client.query('UPDATE kb_document SET published_version = $1 WHERE id = $2',
+        [published ? 1 : null, successor]);
+      await client.query('UPDATE kb_memo_fact SET document_id = $1 WHERE id = $2', [successor, NEW_FACT]);
+      await client.query(
+        "UPDATE kb_memo_fact_revision SET previous_valid_until = '2026-12-31T00:00:00Z' WHERE fact_id = $1",
+        [OLD_FACT],
+      );
+      const before = await findMemoFacts(client, params);
+      expect(before.find((fact) => fact.factId === OLD_FACT)?.validUntil)
+        .toBe(published ? undefined : '2026-12-31T00:00:00.000Z');
+      await client.query('SELECT delete_memo_document($1)', [successor]);
+      expect(await findMemoFacts(client, params)).toEqual(before);
+    } finally {
+      await client.query('ROLLBACK');
+    }
   });
 });

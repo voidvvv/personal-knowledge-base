@@ -27,22 +27,10 @@ public record MemoView(
         String errorMessage,
         long chunkCount,
         MemoOrganizeStatus organizeStatus,
-        String organizeSuggestions,
-        Instant archivedAt,
-        Instant purgedAt) {
+        String organizeSuggestions) {
 
     /** 17.3：被取代即 superseded_by 不为空。 */
     public boolean isSuperseded() {
         return supersededBy != null;
-    }
-
-    /** docs/05 §2.1：归档（软删除）后不进列表与检索，但仍可看详情、可显式恢复。 */
-    public boolean isArchived() {
-        return archivedAt != null;
-    }
-
-    /** docs/05 §2.1：清除正文后的墓碑行；正文为空，不再参与任何检索。 */
-    public boolean isPurged() {
-        return purgedAt != null;
     }
 }

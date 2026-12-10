@@ -20,7 +20,6 @@ public enum ErrorCode {
     MEMO_SUPERSEDE_CONFLICT(409),
     MEMO_SUGGESTION_CONFLICT(409),
     /** docs/05 §2.1–§2.4：归档/清除正文冲突、传递成环、事实单值区间冲突、当前值缺失。 */
-    MEMO_ARCHIVE_CONFLICT(409),
     MEMO_SUPERSEDE_CYCLE(409),
     MEMO_FACT_CONFLICT(409),
     MEMO_CURRENT_VALUE_MISSING(404),

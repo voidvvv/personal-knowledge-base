@@ -1,7 +1,6 @@
 import { z } from 'zod'
 import { pageSchema } from '@/shared/api/schemas'
 
-/** 17.4 备忘对象（docs/05 §2.1 增补 archivedAt/purgedAt）。 */
 export const memoSchema = z.object({
   id: z.uuid(),
   categoryId: z.uuid(),
@@ -24,8 +23,6 @@ export const memoSchema = z.object({
   chunkCount: z.number(),
   organizeStatus: z.string(),
   suggestions: z.unknown(),
-  archivedAt: z.string().nullable(),
-  purgedAt: z.string().nullable(),
 })
 
 export type Memo = z.infer<typeof memoSchema>
@@ -53,20 +50,3 @@ export const memoFactSchema = z.object({
 })
 
 export type MemoFact = z.infer<typeof memoFactSchema>
-
-export const memoRevisionSchema = z.object({
-  id: z.uuid(),
-  /** docs/05 §2.3 评审批次：修订自身的独立标识（不是业务版本号）。 */
-  revisionNo: z.number().int(),
-  documentId: z.uuid(),
-  version: z.number().int(),
-  content: z.string(),
-  kind: z.string().nullable(),
-  validFrom: z.string().nullable(),
-  validUntil: z.string().nullable(),
-  changeType: z.string(),
-  changeNote: z.string().nullable(),
-  createdAt: z.string(),
-})
-
-export type MemoRevision = z.infer<typeof memoRevisionSchema>

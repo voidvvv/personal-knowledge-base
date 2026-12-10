@@ -8,11 +8,8 @@ import {
   useMemos,
   useUpdateMemo,
   useCreateMemo,
-  useArchiveMemo,
-  useRestoreMemo,
-  usePurgeMemo,
+  useDeleteMemo,
   useFacts,
-  useRevisions,
   useCurrentFact,
   useFactHistory,
   useCreateFact,
@@ -23,11 +20,8 @@ vi.mock('@/features/memo/hooks', () => ({
   useMemos: vi.fn(),
   useUpdateMemo: vi.fn(),
   useCreateMemo: vi.fn(),
-  useArchiveMemo: vi.fn(),
-  useRestoreMemo: vi.fn(),
-  usePurgeMemo: vi.fn(),
+  useDeleteMemo: vi.fn(),
   useFacts: vi.fn(),
-  useRevisions: vi.fn(),
   useCurrentFact: vi.fn(),
   useFactHistory: vi.fn(),
   useCreateFact: vi.fn(),
@@ -59,8 +53,6 @@ const memo = {
   chunkCount: 1,
   organizeStatus: 'NONE',
   suggestions: [],
-  archivedAt: null,
-  purgedAt: null,
 }
 
 function mutation() {
@@ -83,13 +75,10 @@ describe('MemosPage 修改', () => {
     } as never)
     vi.mocked(useUpdateMemo).mockReturnValue({ mutate: updateMutate } as never)
     vi.mocked(useCreateMemo).mockReturnValue(mutation() as never)
-    vi.mocked(useArchiveMemo).mockReturnValue(mutation() as never)
-    vi.mocked(useRestoreMemo).mockReturnValue(mutation() as never)
-    vi.mocked(usePurgeMemo).mockReturnValue(mutation() as never)
+    vi.mocked(useDeleteMemo).mockReturnValue(mutation() as never)
     vi.mocked(useCreateFact).mockReturnValue(mutation() as never)
     vi.mocked(useConfirmFact).mockReturnValue(mutation() as never)
     vi.mocked(useFacts).mockReturnValue({ data: [] } as never)
-    vi.mocked(useRevisions).mockReturnValue({ data: [] } as never)
     vi.mocked(useCurrentFact).mockReturnValue({ data: undefined, error: null } as never)
     vi.mocked(useFactHistory).mockReturnValue({ data: [] } as never)
   })
@@ -115,5 +104,18 @@ describe('MemosPage 修改', () => {
       validFrom: '2026-11-30T16:00:00Z',
       validUntil: '2026-12-31T15:59:59Z',
     })
+  })
+
+  it('确认后从唯一的删除入口提交备忘编号', async () => {
+    const user = userEvent.setup()
+    const deleteMutate = vi.fn()
+    vi.mocked(useDeleteMemo).mockReturnValue({ mutate: deleteMutate } as never)
+    renderWithProviders(<MemosPage />)
+
+    const deleteButton = screen.getByRole('button', { name: /删\s*除/ })
+    await user.click(deleteButton)
+    expect(deleteMutate).not.toHaveBeenCalled()
+    await user.click(await screen.findByRole('button', { name: /确\s*认/ }))
+    expect(deleteMutate).toHaveBeenCalledExactlyOnceWith(memo.id)
   })
 })

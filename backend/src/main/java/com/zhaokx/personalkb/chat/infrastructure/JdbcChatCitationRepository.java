@@ -3,6 +3,9 @@ package com.zhaokx.personalkb.chat.infrastructure;
 import com.zhaokx.personalkb.chat.domain.ChatCitation;
 import com.zhaokx.personalkb.chat.domain.ChatCitationRepository;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.HashSet;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -19,8 +22,7 @@ public class JdbcChatCitationRepository implements ChatCitationRepository {
             FROM chat_citation
             """;
 
-    /** 与备忘清除正文后的墓碑标题一致（docs/05 §2.1）；引用快照只在这个隐私动作下改写。 */
-    private static final String PURGED_DOCUMENT_TITLE = "已清除的备忘";
+    private static final String DELETED_DOCUMENT_TITLE = "已删除的备忘";
 
     private final JdbcClient jdbcClient;
 
@@ -30,11 +32,9 @@ public class JdbcChatCitationRepository implements ChatCitationRepository {
 
     @Override
     public void insertAll(List<ChatCitation> citations) {
-        // docs/05 §2.1：聊天落库与清除正文并发时不能把已清除的内容写回引用快照。
-        // 先对涉及的备忘行拿共享锁（与 purge 的 UPDATE 串行化），再决定这一行写真实快照还是空墓碑。
-        java.util.Map<UUID, Boolean> purgedByDocument = lockAndReadPurgedFlags(citations);
+        Set<UUID> deletedIds = lockAndFindDeletedMemos(citations);
         for (ChatCitation citation : citations) {
-            boolean purged = Boolean.TRUE.equals(purgedByDocument.get(citation.documentId()));
+            boolean deleted = deletedIds.contains(citation.documentId());
             jdbcClient.sql("""
                     INSERT INTO chat_citation (message_id, rank, chunk_id, document_id, document_title,
                         category_name, chunk_index, content, similarity, source_type, recorded_at)
@@ -45,10 +45,10 @@ public class JdbcChatCitationRepository implements ChatCitationRepository {
                     .param("rank", citation.rank())
                     .param("chunkId", citation.chunkId())
                     .param("documentId", citation.documentId())
-                    .param("documentTitle", purged ? PURGED_DOCUMENT_TITLE : citation.documentTitle())
+                    .param("documentTitle", deleted ? DELETED_DOCUMENT_TITLE : citation.documentTitle())
                     .param("categoryName", citation.categoryName())
                     .param("chunkIndex", citation.chunkIndex())
-                    .param("content", purged ? "" : citation.content())
+                    .param("content", deleted ? "" : citation.content())
                     .param("similarity", citation.similarity())
                     .param("sourceType", citation.sourceType())
                     .param("recordedAt", citation.recordedAt() == null ? null : java.sql.Timestamp.from(citation.recordedAt()))
@@ -56,32 +56,29 @@ public class JdbcChatCitationRepository implements ChatCitationRepository {
         }
     }
 
-    /**
-     * 锁住本次落库涉及的备忘行并读出清除标记。没有备忘行的文档（普通文档）不在结果里，按未清除处理。
-     * FOR SHARE 与 purge 的 UPDATE 是同一行上的冲突锁：谁先拿到，另一方等它提交后再按最新状态继续。
-     */
-    private java.util.Map<UUID, Boolean> lockAndReadPurgedFlags(List<ChatCitation> citations) {
-        java.util.Set<UUID> documentIds = new java.util.LinkedHashSet<>();
+    private Set<UUID> lockAndFindDeletedMemos(List<ChatCitation> citations) {
+        Set<UUID> documentIds = new TreeSet<>();
         for (ChatCitation citation : citations) {
             if (citation.documentId() != null) {
                 documentIds.add(citation.documentId());
             }
         }
         if (documentIds.isEmpty()) {
-            return java.util.Map.of();
+            return new HashSet<>();
         }
-        return jdbcClient.sql("""
-                        SELECT document_id, (purged_at IS NOT NULL) AS purged
-                        FROM kb_memo WHERE document_id IN (:documentIds)
-                        FOR SHARE
+        // Delete locks the same owner rows before changing any citation. Read the
+        // deletion markers in a new statement after any wait on those rows.
+        jdbcClient.sql("""
+                        SELECT id FROM kb_document
+                        WHERE id IN (:ids) AND source_type = 'MEMO' ORDER BY id FOR SHARE
                         """)
-                .param("documentIds", documentIds)
-                .query((rs, rowNum) -> java.util.Map.entry(
-                        rs.getObject("document_id", UUID.class), rs.getBoolean("purged")))
-                .list()
-                .stream()
-                .collect(java.util.stream.Collectors.toMap(java.util.Map.Entry::getKey,
-                        java.util.Map.Entry::getValue));
+                .param("ids", documentIds)
+                .query(UUID.class)
+                .list();
+        return new HashSet<>(jdbcClient.sql("SELECT document_id FROM kb_deleted_memo WHERE document_id IN (:ids)")
+                .param("ids", documentIds)
+                .query(UUID.class)
+                .list());
     }
 
     @Override

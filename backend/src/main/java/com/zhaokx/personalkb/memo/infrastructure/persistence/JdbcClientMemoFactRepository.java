@@ -186,8 +186,7 @@ public class JdbcClientMemoFactRepository implements MemoFactRepository {
                    AND (CAST(:asOfRecorded AS timestamptz) IS NULL OR recorded_at <= CAST(:asOfRecorded AS timestamptz))
                    AND EXISTS (
                        SELECT 1 FROM kb_memo m
-                       WHERE m.document_id = projected.document_id
-                         AND m.archived_at IS NULL)
+                       WHERE m.document_id = projected.document_id)
                  ORDER BY valid_from DESC, recorded_at DESC
                  LIMIT 1
                 """)

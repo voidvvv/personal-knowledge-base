@@ -4,17 +4,14 @@ import com.zhaokx.personalkb.common.api.ApiException;
 import com.zhaokx.personalkb.common.api.ErrorCode;
 import com.zhaokx.personalkb.common.config.MemoProperties;
 import com.zhaokx.personalkb.document.application.IngestionWorker;
-import com.zhaokx.personalkb.document.domain.ChunkRepository;
 import com.zhaokx.personalkb.document.domain.Document;
 import com.zhaokx.personalkb.document.domain.DocumentRepository;
 import com.zhaokx.personalkb.document.domain.DocumentStatus;
 import com.zhaokx.personalkb.document.domain.SourceType;
 import com.zhaokx.personalkb.memo.domain.Memo;
-import com.zhaokx.personalkb.memo.domain.MemoChangeType;
 import com.zhaokx.personalkb.memo.domain.MemoKind;
 import com.zhaokx.personalkb.memo.domain.MemoOrganizeStatus;
 import com.zhaokx.personalkb.memo.domain.MemoRepository;
-import com.zhaokx.personalkb.memo.domain.MemoRevision;
 import com.zhaokx.personalkb.memo.domain.MemoView;
 import com.zhaokx.personalkb.memo.infrastructure.persistence.JdbcClientMemoRepository;
 import java.time.Instant;
@@ -39,19 +36,16 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 public class MemoService {
 
     private static final Logger log = LoggerFactory.getLogger(MemoService.class);
-    private static final String PURGED_TITLE = "已清除的备忘";
 
     private final MemoRepository memoRepository;
     private final DocumentRepository documentRepository;
-    private final ChunkRepository chunkRepository;
     private final MemoContentValidator contentValidator;
     private final IngestionWorker worker;
 
     public MemoService(MemoRepository memoRepository, DocumentRepository documentRepository,
-            ChunkRepository chunkRepository, MemoProperties memoProperties, IngestionWorker worker) {
+            MemoProperties memoProperties, IngestionWorker worker) {
         this.memoRepository = memoRepository;
         this.documentRepository = documentRepository;
-        this.chunkRepository = chunkRepository;
         this.contentValidator = new MemoContentValidator(memoProperties);
         this.worker = worker;
     }
@@ -80,7 +74,7 @@ public class MemoService {
     /**
      * 17.5.2 修改（docs/05 §2.3）：一个事务里做四件事——条件更新文档行（版本号不符时 409）、
      * 把修改前的原文写成修订快照、删掉全部旧切片、写入新正文；提交以后交给后台入库。
-     * 全量替换，属于「纠错」；要追加业务版本请走 {@link #appendVersion}。
+     * 全量替换正文，旧切片继续服务到新内容发布。
      */
     @Transactional
     public MemoView update(UUID id, Integer expectedVersion, String rawContent, MemoKind kind,
@@ -91,16 +85,13 @@ public class MemoService {
         }
         String content = contentValidator.requireValidContent(rawContent);
         MemoContentValidator.requireValidFromBeforeValidUntil(validFrom, validUntil);
-        MemoView current = requireMutableMemo(id);
+        MemoView current = requireMemoView(id);
         memoRepository.lockScope(current.categoryId());
-        current = requireMutableMemo(id);
+        requireMemoView(id);
         boolean updated = memoRepository.updateDocumentRowForMemoEdit(id, MemoTitle.of(content), expectedVersion);
         if (!updated) {
             throw new ApiException(ErrorCode.MEMO_VERSION_CONFLICT, "这条备忘已经在别处改过，请刷新后再改");
         }
-        memoRepository.insertRevision(new MemoRevision(UUID.randomUUID(), 0L, id, current.version(),
-                current.content(), current.kind(), current.validFrom(), current.validUntil(),
-                MemoChangeType.CORRECTION.name(), "修改前原文", Instant.now()));
         // docs/05 §2.3 评审批次：不在这里删旧切片。旧切片属于最后已发布版本，继续服务到
         // 新切片在后台入库里原子切换（published_ingest_revision）；失败时旧版本仍可检索。
         memoRepository.updateBody(id, content, kind, validFrom, validUntil, occurredAt);
@@ -108,82 +99,18 @@ public class MemoService {
         return requireMemoView(id);
     }
 
-    /**
-     * docs/05 §2.3：追加业务版本——不覆盖原文，新建一条同知识库备忘，并在旧条上留一条
-     * VERSION 修订说明。旧条是否被取代、何时失效仍由用户显式操作（或有效区间）决定，
-     * 避免新条还没入库就把旧条藏起来。
-     */
     @Transactional
-    public MemoView appendVersion(UUID id, String rawContent, MemoKind kind,
-            Instant validFrom, Instant validUntil, Instant occurredAt) {
-        String content = contentValidator.requireValidContent(rawContent);
-        MemoContentValidator.requireValidFromBeforeValidUntil(validFrom, validUntil);
-        MemoView current = requireMutableMemo(id);
-        memoRepository.lockScope(current.categoryId());
-        current = requireMutableMemo(id);
-        UUID newId = UUID.randomUUID();
-        documentRepository.insert(new Document(newId, current.categoryId(), SourceType.MEMO,
-                MemoTitle.of(content), DocumentStatus.PENDING, null, null, null, null, null, null,
-                null, null, null, null, 0, 0, null, null, 0, 0, null, null, null));
-        memoRepository.insert(new Memo(newId, content, validFrom, validUntil, occurredAt, null, null, kind,
-                MemoOrganizeStatus.NONE, "[]", null, true, null, null));
-        memoRepository.insertRevision(new MemoRevision(UUID.randomUUID(), 0L, id, current.version(),
-                current.content(), current.kind(), current.validFrom(), current.validUntil(),
-                MemoChangeType.VERSION.name(), "追加业务版本 " + newId, Instant.now()));
-        enqueueAfterCommit(newId);
-        return requireMemoView(newId);
-    }
-
-    /** docs/05 §2.3：按版本倒序回看纠错前的原文快照。 */
-    @Transactional(readOnly = true)
-    public List<MemoRevision> revisions(UUID id) {
-        requireMemoView(id);
-        return memoRepository.findRevisions(id);
-    }
-
-    /**
-     * 17.4.2 / docs/05 §2.1 删除：默认改为归档（软删除）。不删行、不动取代关系，
-     * 被它取代的旧备忘**保持失效**，不会因为删掉新证据而悄悄复活；要恢复旧值必须显式撤销取代。
-     */
-    @Transactional
-    public void archive(UUID id) {
-        MemoView current = requireMemoView(id);
-        memoRepository.lockScope(current.categoryId());
-        memoRepository.archive(id);
-    }
-
-    /** docs/05 §2.1 恢复：清归档标记；被取代的旧备忘仍需显式撤销取代。 */
-    @Transactional
-    public MemoView restore(UUID id) {
-        MemoView current = requireMemoView(id);
-        if (current.isPurged()) {
-            throw new ApiException(ErrorCode.MEMO_ARCHIVE_CONFLICT,
-                    "这条备忘的正文已经被显式清除，不能恢复");
+    public void delete(UUID id) {
+        MemoView memo = requireMemoView(id);
+        memoRepository.lockScope(memo.categoryId());
+        if (!memoRepository.deleteMemoDocument(id)) {
+            throw new ApiException(ErrorCode.NOT_FOUND, "备忘不存在");
         }
-        memoRepository.lockScope(current.categoryId());
-        memoRepository.restore(id);
-        return requireMemoView(id);
     }
 
-    /**
-     * docs/05 §2.1 清除正文：显式隐私动作。删切片、清正文与引用快照正文，保留归档墓碑行与取代链。
-     * 清除后任何检索都不会再命中这条备忘。
-     */
-    @Transactional
-    public MemoView purge(UUID id) {
-        MemoView current = requireMemoView(id);
-        memoRepository.lockScope(current.categoryId());
-        // 先锁文档行并推进入库代号（markPurged 里做），再删切片：与后台入库的最后写入串行化，
-        // 避免“先删切片、后台又插入”的窗口。两步在同一事务里，对读取方仍是原子生效。
-        memoRepository.markPurged(id, PURGED_TITLE);
-        chunkRepository.deleteByDocument(id);
-        return requireMemoView(id);
-    }
-
-    /** 17.4.2 设或清除有效期：两条一起全量替换；不触发重新向量化，对下一次检索立即生效。 */
     @Transactional
     public MemoView updateValidity(UUID id, Instant validFrom, Instant validUntil) {
-        MemoView current = requireMutableMemo(id);
+        MemoView current = requireMemoView(id);
         memoRepository.lockScope(current.categoryId());
         MemoContentValidator.requireValidFromBeforeValidUntil(validFrom, validUntil);
         memoRepository.updateValidity(id, validFrom, validUntil);
@@ -196,9 +123,9 @@ public class MemoService {
      */
     @Transactional
     public MemoView invalidate(UUID id) {
-        MemoView current = requireMutableMemo(id);
+        MemoView current = requireMemoView(id);
         memoRepository.lockScope(current.categoryId());
-        current = requireMutableMemo(id);
+        current = requireMemoView(id);
         Instant now = Instant.now();
         Instant clearedValidFrom = current.validFrom() != null && current.validFrom().isAfter(now)
                 ? null : current.validFrom();
@@ -208,7 +135,7 @@ public class MemoService {
 
     /**
      * 17.4.2 取代（docs/05 §2.2）：路径里的 {id} 是被取代的旧备忘。在范围锁内复查：
-     * 旧条可改挂；目标同库、当前可用于检索（READY、未归档、未被取代、此刻有效）；
+     * 旧条可改挂；目标同库、当前可用于检索（READY、未被取代、此刻有效）；
      * 不形成自环或传递环；通过以后写入取代关系，取代发生的时间取服务器现在。
      */
     @Transactional
@@ -224,10 +151,6 @@ public class MemoService {
         if (id.equals(byMemoId)) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "请求参数不合法",
                     List.of(new com.zhaokx.personalkb.common.api.FieldError("byMemoId", "两条不能是同一条备忘")));
-        }
-        if (oldMemo.isArchived() || oldMemo.isPurged()) {
-            throw new ApiException(ErrorCode.MEMO_SUPERSEDE_CONFLICT,
-                    "这条备忘已归档或已清除正文，不能设置取代");
         }
         if (!oldMemo.categoryId().equals(newMemo.categoryId())) {
             throw new ApiException(ErrorCode.MEMO_SUPERSEDE_CONFLICT,
@@ -258,10 +181,6 @@ public class MemoService {
     /** docs/05 §2.2：目标必须当前可用于检索；不满足时返回明确冲突，而不是先隐藏旧值。 */
     private void requireRetrievableTarget(MemoView target) {
         Instant now = Instant.now();
-        if (target.isArchived() || target.isPurged()) {
-            throw new ApiException(ErrorCode.MEMO_SUPERSEDE_CONFLICT,
-                    "目标备忘已归档或已清除正文，当前不可用于检索");
-        }
         if (target.isSuperseded()) {
             throw new ApiException(ErrorCode.MEMO_SUPERSEDE_CONFLICT,
                     "目标备忘已经被另一条取代，当前不可用于检索");
@@ -301,16 +220,6 @@ public class MemoService {
     }
 
     /** 编辑类操作：归档或清除正文的条目先拒绝，避免在墓碑上继续写。 */
-    private MemoView requireMutableMemo(UUID id) {
-        MemoView view = requireMemoView(id);
-        if (view.isPurged()) {
-            throw new ApiException(ErrorCode.MEMO_ARCHIVE_CONFLICT, "这条备忘的正文已经被显式清除，不能继续修改");
-        }
-        if (view.isArchived()) {
-            throw new ApiException(ErrorCode.MEMO_ARCHIVE_CONFLICT, "这条备忘已归档，请先恢复再修改");
-        }
-        return view;
-    }
 
     private void enqueueAfterCommit(UUID documentId) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {

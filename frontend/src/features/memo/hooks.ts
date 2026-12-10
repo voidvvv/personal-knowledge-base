@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  archiveMemo,
+  deleteMemo,
   confirmFact,
   createFact,
   createMemo,
@@ -8,9 +8,6 @@ import {
   fetchFactHistory,
   fetchFacts,
   fetchMemos,
-  fetchRevisions,
-  purgeMemo,
-  restoreMemo,
   updateMemo,
   type FactInput,
   type FactQuery,
@@ -54,26 +51,10 @@ export function useUpdateMemo() {
   })
 }
 
-export function useArchiveMemo() {
+export function useDeleteMemo() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: archiveMemo,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [MEMOS_KEY] }),
-  })
-}
-
-export function useRestoreMemo() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: restoreMemo,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [MEMOS_KEY] }),
-  })
-}
-
-export function usePurgeMemo() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: purgeMemo,
+    mutationFn: deleteMemo,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [MEMOS_KEY] }),
   })
 }
@@ -82,14 +63,6 @@ export function useFacts(memoId: string | null, asOfValid?: string) {
   return useQuery({
     queryKey: ['memo-facts', memoId, asOfValid ?? ''],
     queryFn: () => fetchFacts(memoId as string, asOfValid),
-    enabled: memoId !== null,
-  })
-}
-
-export function useRevisions(memoId: string | null) {
-  return useQuery({
-    queryKey: ['memo-revisions', memoId],
-    queryFn: () => fetchRevisions(memoId as string),
     enabled: memoId !== null,
   })
 }

@@ -4,7 +4,6 @@ import com.zhaokx.personalkb.memo.domain.Memo;
 import com.zhaokx.personalkb.memo.domain.MemoKind;
 import com.zhaokx.personalkb.memo.domain.MemoQuery;
 import com.zhaokx.personalkb.memo.domain.MemoRepository;
-import com.zhaokx.personalkb.memo.domain.MemoRevision;
 import com.zhaokx.personalkb.memo.domain.MemoSort;
 import com.zhaokx.personalkb.memo.domain.MemoView;
 import com.zhaokx.personalkb.memo.domain.MemoValidity;
@@ -38,8 +37,7 @@ public class JdbcClientMemoRepository implements MemoRepository {
                    d.version, m.kind, m.valid_from, m.valid_until, m.occurred_at,
                    m.superseded_by, m.superseded_at,
                    d.status AS processing_status, d.error_code, d.error_message,
-                   d.chunk_count, m.organize_status, m.organize_suggestions::text AS organize_suggestions,
-                   m.archived_at, m.purged_at
+                   d.chunk_count, m.organize_status, m.organize_suggestions::text AS organize_suggestions
             FROM kb_memo m
             JOIN kb_document d ON d.id = m.document_id
             JOIN kb_category c ON c.id = d.category_id
@@ -133,21 +131,10 @@ public class JdbcClientMemoRepository implements MemoRepository {
 
     @Override
     public boolean deleteMemoDocument(UUID id) {
-        int affected = jdbcClient.sql("DELETE FROM kb_document WHERE id = :id AND source_type = 'MEMO'")
+        return jdbcClient.sql("SELECT delete_memo_document(:id)")
                 .param("id", id)
-                .update();
-        return affected == 1;
-    }
-
-    @Override
-    public int clearSupersededPointingTo(UUID deletedMemoId) {
-        return jdbcClient.sql("""
-                UPDATE kb_memo
-                SET superseded_by = NULL, superseded_at = NULL
-                WHERE superseded_by = :deletedId
-                """)
-                .param("deletedId", deletedMemoId)
-                .update();
+                .query(Boolean.class)
+                .single();
     }
 
     @Override
@@ -235,11 +222,15 @@ public class JdbcClientMemoRepository implements MemoRepository {
     @Override
     public boolean supersedeChainContains(UUID startId, UUID needle) {
         Boolean found = jdbcClient.sql("""
-                WITH RECURSIVE chain AS (
-                    SELECT document_id, superseded_by FROM kb_memo WHERE document_id = :startId
+                WITH RECURSIVE edges AS (
+                    SELECT document_id, superseded_by FROM kb_memo
+                    UNION ALL
+                    SELECT document_id, superseded_by FROM kb_deleted_memo
+                ), chain AS (
+                    SELECT document_id, superseded_by FROM edges WHERE document_id = :startId
                     UNION
                     SELECT m.document_id, m.superseded_by
-                    FROM kb_memo m JOIN chain c ON m.document_id = c.superseded_by
+                    FROM edges m JOIN chain c ON m.document_id = c.superseded_by
                 )
                 SELECT EXISTS (SELECT 1 FROM chain WHERE document_id = :needle)
                 """)
@@ -248,117 +239,6 @@ public class JdbcClientMemoRepository implements MemoRepository {
                 .query(Boolean.class)
                 .single();
         return Boolean.TRUE.equals(found);
-    }
-
-    @Override
-    public void archive(UUID id) {
-        jdbcClient.sql("""
-                UPDATE kb_memo SET archived_at = COALESCE(archived_at, now()), updated_at = now()
-                WHERE document_id = :id
-                """)
-                .param("id", id)
-                .update();
-    }
-
-    @Override
-    public void restore(UUID id) {
-        jdbcClient.sql("""
-                UPDATE kb_memo SET archived_at = NULL, updated_at = now()
-                WHERE document_id = :id AND purged_at IS NULL
-                """)
-                .param("id", id)
-                .update();
-    }
-
-    @Override
-    public void markPurged(UUID id, String tombstoneTitle) {
-        // 锁顺序（与后台入库的最终事务一致）：先锁文档所有者行，再清关联表。
-        // 后台入库先 heartbeat 锁文档行、再写解析文本/切片；这里先拿文档行，两边不会成环。
-        // 文档墓碑：标题来自正文前缀，必须一起换掉；同时让已发布代号与入库代号错开，
-        // 既有切片和迟到的后台任务都无法再冒充“当前版本”。状态置 READY 让巡检不再重排。
-        jdbcClient.sql("""
-                UPDATE kb_document SET title = :title, published_title = :title,
-                    char_count = 0, chunk_count = 0,
-                    status = 'READY', processing_attempts = 0, error_code = NULL, error_message = NULL,
-                    ingest_revision = ingest_revision + 1, updated_at = now()
-                WHERE id = :id AND source_type = 'MEMO'
-                """)
-                .param("id", id)
-                .param("title", tombstoneTitle)
-                .update();
-        // 备忘本体：正文清空；归档墓碑与取代链保留（审计元数据不动）。
-        jdbcClient.sql("""
-                UPDATE kb_memo SET archived_at = COALESCE(archived_at, now()), purged_at = now(),
-                    content = '', organize_suggestions = '[]'::jsonb, updated_at = now()
-                WHERE document_id = :id
-                """)
-                .param("id", id)
-                .update();
-        // 解析文本（/documents/{id}/text 与备份读取都从这里来）。
-        jdbcClient.sql("UPDATE kb_document_text SET content = '', updated_at = now() WHERE document_id = :id")
-                .param("id", id)
-                .update();
-        // 事实只清值、证据文本；有效区间、取代关系、证据位置、记录时间与状态保留（审计元数据）。
-        jdbcClient.sql("""
-                UPDATE kb_memo_fact SET value_text = '', evidence_text = NULL, updated_at = now()
-                WHERE document_id = :id
-                """)
-                .param("id", id)
-                .update();
-        // 修订快照只清正文，变更类型/有效期/时间等审计元数据保留。
-        jdbcClient.sql("UPDATE kb_memo_revision SET content = '' WHERE document_id = :id")
-                .param("id", id)
-                .update();
-        // 隐私：历史引用快照里的正文与标题一起清掉，避免被清除的内容继续从会话历史露出。
-        // 只按 document_id 定位受影响的引用，不动任何无关聊天与消息正文。
-        jdbcClient.sql("UPDATE chat_citation SET content = '', document_title = :title WHERE document_id = :id")
-                .param("id", id)
-                .param("title", tombstoneTitle)
-                .update();
-    }
-
-    @Override
-    public void insertRevision(MemoRevision revision) {
-        jdbcClient.sql("""
-                INSERT INTO kb_memo_revision (id, document_id, version, content, kind,
-                    valid_from, valid_until, change_type, change_note)
-                VALUES (:id, :documentId, :version, :content, :kind,
-                    :validFrom, :validUntil, :changeType, :changeNote)
-                """)
-                .param("id", revision.id())
-                .param("documentId", revision.documentId())
-                .param("version", revision.version())
-                .param("content", revision.content())
-                .param("kind", revision.kind() == null ? null : revision.kind().name())
-                .param("validFrom", asOffsetDateTime(revision.validFrom()))
-                .param("validUntil", asOffsetDateTime(revision.validUntil()))
-                .param("changeType", revision.changeType())
-                .param("changeNote", revision.changeNote())
-                .update();
-    }
-
-    @Override
-    public List<MemoRevision> findRevisions(UUID documentId) {
-        return jdbcClient.sql("""
-                SELECT id, revision_no, document_id, version, content, kind, valid_from, valid_until,
-                       change_type, change_note, created_at
-                FROM kb_memo_revision WHERE document_id = :id
-                ORDER BY revision_no DESC
-                """)
-                .param("id", documentId)
-                .query((rs, rowNum) -> new MemoRevision(
-                        rs.getObject("id", UUID.class),
-                        rs.getLong("revision_no"),
-                        rs.getObject("document_id", UUID.class),
-                        rs.getInt("version"),
-                        rs.getString("content"),
-                        rs.getString("kind") == null ? null : MemoKind.valueOf(rs.getString("kind")),
-                        toInstant(rs.getTimestamp("valid_from")),
-                        toInstant(rs.getTimestamp("valid_until")),
-                        rs.getString("change_type"),
-                        rs.getString("change_note"),
-                        toInstant(rs.getTimestamp("created_at"))))
-                .list();
     }
 
     @Override
@@ -407,9 +287,6 @@ public class JdbcClientMemoRepository implements MemoRepository {
             if (categoryId != null) {
                 conditions.add("d.category_id = :categoryId");
                 params.put("categoryId", categoryId);
-            }
-            if (!query.includeArchived()) {
-                conditions.add("m.archived_at IS NULL");
             }
             if (query.contentPattern() != null) {
                 conditions.add("m.content ILIKE :contentPattern");

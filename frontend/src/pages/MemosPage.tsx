@@ -8,7 +8,7 @@ import { useCategories } from '@/features/category/hooks'
 import { ApiError } from '@/shared/api/client'
 import type { Memo, MemoFact } from '@/features/memo/schemas'
 import {
-  useArchiveMemo,
+  useDeleteMemo,
   useConfirmFact,
   useCreateFact,
   useCreateMemo,
@@ -16,9 +16,6 @@ import {
   useFactHistory,
   useFacts,
   useMemos,
-  usePurgeMemo,
-  useRestoreMemo,
-  useRevisions,
   useUpdateMemo,
 } from '@/features/memo/hooks'
 import type { FactQuery } from '@/features/memo/api'
@@ -33,34 +30,29 @@ function factInterval(fact: MemoFact): string {
   return `${from} → ${to}`
 }
 
-/** 常规备忘界面（docs/05 §2）：保存、修改、归档/恢复/清除、事实与历史查询的最小闭环。 */
+/** 常规备忘界面（docs/05 §2）：保存、修改、删除、事实与历史查询的最小闭环。 */
 export default function MemosPage() {
   const categoriesQuery = useCategories({ limit: 100 })
   const [categoryId, setCategoryId] = useState<string | undefined>()
-  const [includeArchived, setIncludeArchived] = useState(false)
   const [newContent, setNewContent] = useState('')
   const [newOccurredAt, setNewOccurredAt] = useState('')
   const [editing, setEditing] = useState<Memo | null>(null)
   const [editContent, setEditContent] = useState('')
   const [editOccurredAt, setEditOccurredAt] = useState('')
   const [factsFor, setFactsFor] = useState<Memo | null>(null)
-  const [revisionsFor, setRevisionsFor] = useState<Memo | null>(null)
   const [factSubject, setFactSubject] = useState('')
   const [factAttribute, setFactAttribute] = useState('值班电话')
   const [factValue, setFactValue] = useState('')
   const [factFrom, setFactFrom] = useState('')
   const [lookup, setLookup] = useState<FactQuery | null>(null)
 
-  const memosQuery = useMemos({ categoryId, includeArchived })
+  const memosQuery = useMemos({ categoryId })
   const factsQuery = useFacts(factsFor?.id ?? null)
-  const revisionsQuery = useRevisions(revisionsFor?.id ?? null)
   const currentQuery = useCurrentFact(lookup)
   const historyQuery = useFactHistory(lookup)
   const createMemo = useCreateMemo()
   const updateMemo = useUpdateMemo()
-  const archiveMemo = useArchiveMemo()
-  const restoreMemo = useRestoreMemo()
-  const purgeMemo = usePurgeMemo()
+  const deleteMemo = useDeleteMemo()
   const createFact = useCreateFact()
   const confirmFact = useConfirmFact()
 
@@ -82,15 +74,6 @@ export default function MemosPage() {
           value={effectiveCategoryId}
           onChange={setCategoryId}
           options={categories.map((item) => ({ value: item.id, label: item.name }))}
-        />
-        <Select
-          style={{ width: 180 }}
-          value={includeArchived ? 'all' : 'visible'}
-          onChange={(value) => setIncludeArchived(value === 'all')}
-          options={[
-            { value: 'visible', label: MESSAGES.memo.onlyVisible },
-            { value: 'all', label: MESSAGES.memo.includeArchived },
-          ]}
         />
       </Space>
 
@@ -136,13 +119,6 @@ export default function MemosPage() {
           {
             title: MESSAGES.memo.columns.content,
             dataIndex: 'content',
-            render: (_value, memo) => (
-              <Space direction="vertical" size={0}>
-                <Typography.Text>{memo.content === '' ? MESSAGES.memo.purged : memo.content}</Typography.Text>
-                {memo.archivedAt !== null && <SoftBadge tone="neutral" text={MESSAGES.memo.archived} />}
-                {memo.purgedAt !== null && <SoftBadge tone="danger" text={MESSAGES.memo.purged} />}
-              </Space>
-            ),
           },
           {
             title: MESSAGES.memo.columns.validity,
@@ -158,24 +134,23 @@ export default function MemosPage() {
           { title: MESSAGES.memo.columns.version, dataIndex: 'version', width: 80 },
           {
             title: MESSAGES.memo.columns.actions,
-            width: 420,
+            width: 240,
             render: (_value, memo) => (
               <Space wrap>
-                <Button size="small" disabled={memo.purgedAt !== null} onClick={() => {
+                <Button size="small" onClick={() => {
                   setEditing(memo)
                   setEditContent(memo.content)
                   setEditOccurredAt(memo.occurredAt ?? '')
                 }}>{MESSAGES.memo.edit}</Button>
-                <Popconfirm title={MESSAGES.memo.archiveConfirm} onConfirm={() => archiveMemo.mutate(memo.id)}>
-                  <Button size="small" disabled={memo.archivedAt !== null}>{MESSAGES.memo.archive}</Button>
-                </Popconfirm>
-                <Button size="small" disabled={memo.archivedAt === null || memo.purgedAt !== null}
-                  onClick={() => restoreMemo.mutate(memo.id)}>{MESSAGES.memo.restore}</Button>
-                <Popconfirm title={MESSAGES.memo.purgeConfirm} onConfirm={() => purgeMemo.mutate(memo.id)}>
-                  <Button size="small" danger disabled={memo.purgedAt !== null}>{MESSAGES.memo.purge}</Button>
+                <Popconfirm
+                  title={MESSAGES.memo.deleteConfirm}
+                  okText={MESSAGES.memo.confirm}
+                  cancelText={MESSAGES.common.cancel}
+                  onConfirm={() => deleteMemo.mutate(memo.id)}
+                >
+                  <Button size="small" danger>{MESSAGES.memo.delete}</Button>
                 </Popconfirm>
                 <Button size="small" onClick={() => setFactsFor(memo)}>{MESSAGES.memo.facts}</Button>
-                <Button size="small" onClick={() => setRevisionsFor(memo)}>{MESSAGES.memo.revisions}</Button>
               </Space>
             ),
           },
@@ -266,15 +241,6 @@ export default function MemosPage() {
               description={`${factInterval(fact)} · ${fact.status}`} />
           ))}
         </Space>
-      </Drawer>
-
-      <Drawer open={revisionsFor !== null} title={MESSAGES.memo.revisionsTitle} onClose={() => setRevisionsFor(null)} width={520}>
-        {(revisionsQuery.data ?? []).length === 0 && <Empty />}
-        {(revisionsQuery.data ?? []).map((revision) => (
-          <Alert key={revision.id} style={{ marginBottom: 8 }}
-            message={`v${revision.version} · ${revision.changeType}`}
-            description={revision.content} />
-        ))}
       </Drawer>
     </div>
   )

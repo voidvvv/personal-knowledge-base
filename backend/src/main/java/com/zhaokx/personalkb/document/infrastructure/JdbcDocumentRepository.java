@@ -182,8 +182,6 @@ public class JdbcDocumentRepository implements DocumentRepository {
                     processed_at = now(), updated_at = now()
                 WHERE id = :id AND status = 'PROCESSING' AND processing_attempts = :expectedAttempts
                   AND ingest_revision = :expectedRevision
-                  AND NOT EXISTS (
-                      SELECT 1 FROM kb_memo m WHERE m.document_id = :id AND m.purged_at IS NOT NULL)
                 """)
                 .param("id", id)
                 .param("expectedAttempts", expectedAttempts)

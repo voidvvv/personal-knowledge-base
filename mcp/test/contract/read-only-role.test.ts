@@ -17,7 +17,7 @@ import {
  *
  * 目的不是复用所有者连接“看起来能查”，而是核对部署脚本的两件事：
  * 1) 只读角色拿到 kb_category/kb_document/kb_chunk/kb_category_embedding/kb_mcp_token/
- *    kb_memo/kb_memo_fact/kb_memo_fact_revision 的 SELECT 与 kb_mcp_call_log 的 INSERT/SELECT 后，
+ *    kb_memo/kb_memo_fact/kb_memo_fact_revision/kb_deleted_memo_fact 的 SELECT 与 kb_mcp_call_log 的 INSERT/SELECT 后，
  *    复用生产检索 SQL（含 JOIN kb_memo、事实查询与 V15 区间快照）能命中备忘；
  * 2) 该角色没有任何 UPDATE 权限——确认“只读”不是口头约定。
  *
@@ -53,7 +53,7 @@ beforeAll(async () => {
   await fixtureAdmin.query(`GRANT USAGE ON SCHEMA public TO ${ROLE}`);
   await fixtureAdmin.query(
     'GRANT SELECT ON kb_category, kb_document, kb_chunk, kb_category_embedding, kb_mcp_token,'
-    + ` kb_memo, kb_memo_fact, kb_memo_fact_revision TO ${ROLE}`);
+    + ` kb_memo, kb_memo_fact, kb_memo_fact_revision, kb_deleted_memo_fact TO ${ROLE}`);
   await fixtureAdmin.query(`GRANT INSERT, SELECT ON kb_mcp_call_log TO ${ROLE}`);
 
   const roleUrl = new URL(fixtureDbUrl(DB_NAME));
@@ -83,11 +83,11 @@ describe('MCP 最小权限只读角色', () => {
               has_table_privilege('${ROLE}', quote_ident(t.table_name), 'SELECT') AS can_select,
               has_table_privilege('${ROLE}', quote_ident(t.table_name), 'UPDATE') AS can_update
        FROM (VALUES ('kb_category'), ('kb_document'), ('kb_chunk'), ('kb_category_embedding'),
-                    ('kb_mcp_token'), ('kb_memo'), ('kb_memo_fact'), ('kb_memo_fact_revision'))
+                    ('kb_mcp_token'), ('kb_memo'), ('kb_memo_fact'), ('kb_memo_fact_revision'), ('kb_deleted_memo_fact'))
            AS t(table_name)`,
     );
     const rows = privilegeResult.rows;
-    expect(rows).toHaveLength(8);
+    expect(rows).toHaveLength(9);
     for (const row of rows) {
       expect(row.can_select, `${row.table_name} 应有 SELECT`).toBe(true);
       expect(row.can_update, `${row.table_name} 不应有 UPDATE`).toBe(false);

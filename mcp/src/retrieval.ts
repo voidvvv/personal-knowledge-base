@@ -94,7 +94,6 @@ WITH nearest AS MATERIALIZED (
           -- 事件查询只对备忘成立：普通文档没有事件时间，不能靠 OR 分支绕过过滤，
           -- 也不能先占掉候选名额（未知事件时间不占事件候选配额）。
           AND d.source_type = 'MEMO'
-          AND m.archived_at IS NULL
           AND (CASE WHEN d.published_version IS NOT NULL
                     THEN d.published_memo_occurred_at ELSE m.occurred_at END) IS NOT NULL
           AND (CAST($15 AS timestamptz) IS NULL
@@ -111,8 +110,7 @@ WITH nearest AS MATERIALIZED (
         (
           (CAST($14 AS timestamptz) IS NULL AND CAST($15 AS timestamptz) IS NULL)
           AND (d.source_type <> 'MEMO' OR (
-                m.archived_at IS NULL
-            AND (
+                (
                 ((CAST($11 AS timestamptz) IS NOT NULL OR CAST($12 AS timestamptz) IS NOT NULL)
                  AND (CAST($12 AS timestamptz) IS NULL
                       OR (CASE WHEN d.published_version IS NOT NULL
@@ -462,15 +460,15 @@ WITH base AS (
          f.evidence_start, f.evidence_end, f.evidence_text,
          COALESCE(d.published_version, d.version) AS own_published_version,
          CASE
+             WHEN deleted.fact_id IS NOT NULL THEN deleted.replacement_effective
              WHEN nf.id IS NULL THEN TRUE
-             WHEN nm.archived_at IS NOT NULL OR nm.purged_at IS NOT NULL THEN TRUE
              WHEN nd.published_version IS NOT NULL
                   AND nf.source_revision <= nd.published_version THEN TRUE
              ELSE FALSE
          END AS successor_effective,
          CASE
-             WHEN nf.id IS NULL THEN f.valid_until
-             WHEN nm.archived_at IS NOT NULL OR nm.purged_at IS NOT NULL THEN f.valid_until
+             WHEN deleted.replacement_effective THEN f.valid_until
+             WHEN nf.id IS NULL AND deleted.fact_id IS NULL THEN f.valid_until
              WHEN nd.published_version IS NOT NULL
                   AND nf.source_revision <= nd.published_version THEN f.valid_until
              WHEN close_rev.fact_id IS NOT NULL THEN close_rev.previous_valid_until
@@ -480,7 +478,7 @@ WITH base AS (
   JOIN kb_document d ON d.id = f.document_id
   LEFT JOIN kb_memo_fact nf ON nf.id = f.superseded_by
   LEFT JOIN kb_document nd ON nd.id = nf.document_id
-  LEFT JOIN kb_memo nm ON nm.document_id = nd.id
+  LEFT JOIN kb_deleted_memo_fact deleted ON deleted.fact_id = f.superseded_by
   LEFT JOIN LATERAL (
       SELECT rv.fact_id, rv.previous_valid_until
       FROM kb_memo_fact_revision rv

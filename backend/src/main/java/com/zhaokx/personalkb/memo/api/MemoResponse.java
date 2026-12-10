@@ -30,9 +30,7 @@ public record MemoResponse(
         String errorMessage,
         long chunkCount,
         String organizeStatus,
-        tools.jackson.databind.JsonNode suggestions,
-        Instant archivedAt,
-        Instant purgedAt) {
+        tools.jackson.databind.JsonNode suggestions) {
 
     public static MemoResponse from(MemoView view, Instant now, tools.jackson.databind.JsonNode suggestions) {
         String validity = MemoValidity.compute(view.isSuperseded(), view.validFrom(),
@@ -57,8 +55,6 @@ public record MemoResponse(
                 view.errorMessage(),
                 view.chunkCount(),
                 view.organizeStatus() == null ? "NONE" : view.organizeStatus().name(),
-                suggestions,
-                view.archivedAt(),
-                view.purgedAt());
+                suggestions);
     }
 }

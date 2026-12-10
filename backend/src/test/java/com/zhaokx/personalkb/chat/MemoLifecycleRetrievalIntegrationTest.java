@@ -2,7 +2,10 @@ package com.zhaokx.personalkb.chat;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -29,6 +32,9 @@ import tools.jackson.databind.json.JsonMapper;
 class MemoLifecycleRetrievalIntegrationTest extends ChatIntegrationBase {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    @Autowired
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     @Autowired
     private com.zhaokx.personalkb.chat.application.ChatRetrievalService retrievalService;
@@ -59,10 +65,10 @@ class MemoLifecycleRetrievalIntegrationTest extends ChatIntegrationBase {
 
     @Test
     @SuppressWarnings("checkstyle:MethodLength")
-    void purge_afterEditFactAndCitation_clearsSnapshots_lateChatWriteBackStaysBlank() throws Exception {
+    void delete_clearsSavedCitationWithoutChangingAnswer() throws Exception {
         String memoId = createMemo("体检预约电话 13800000000 王工");
         awaitReady(memoId);
-        // 先编辑：留原文修订快照
+        // 先编辑并发布新版
         mockMvc.perform(put("/api/v1/memos/" + memoId).with(nextIp())
                         .contentType("application/json")
                         .content("{\"version\":0,\"content\":\"体检预约电话 13800000000 李工\"}"))
@@ -96,7 +102,7 @@ class MemoLifecycleRetrievalIntegrationTest extends ChatIntegrationBase {
                         "无关体检备忘 13911111111", "M4测试库", 0, "", "无关体检备忘 13911111111", 1, 0.9f,
                         SourceType.MEMO, Instant.now())));
 
-        mockMvc.perform(post("/api/v1/memos/" + memoId + "/purge").with(nextIp()))
+        mockMvc.perform(delete("/api/v1/memos/" + memoId).with(nextIp()))
                 .andExpect(status().isOk());
 
         // 1) 旧引用快照正文与标题清空；无关聊天原样保留
@@ -104,35 +110,89 @@ class MemoLifecycleRetrievalIntegrationTest extends ChatIntegrationBase {
                         "SELECT content, document_title FROM chat_citation WHERE document_id = :id")
                 .param("id", memoDocId).query().singleRow();
         assertThat(purgedCitation.get("content")).isEqualTo("");
-        assertThat(purgedCitation.get("document_title")).isEqualTo("已清除的备忘");
+        assertThat(purgedCitation.get("document_title")).isEqualTo("已删除的备忘");
         assertThat(jdbc.sql("SELECT content FROM chat_citation WHERE document_id = :id")
                 .param("id", unrelatedId).query(String.class).single()).isEqualTo("无关体检备忘 13911111111");
 
-        // 2) 清除后仍在收尾的聊天落库（模拟回答晚于清除提交）不能再写回正文
-        chatMessageStore.saveCompleteAnswer(UUID.randomUUID(), UUID.fromString(sessionId), null,
-                "迟到的回答", "mock-chat", null, List.of(new RetrievedChunk(UUID.randomUUID(), memoDocId,
-                        "体检预约电话 13800000000 李工", "M4测试库", 0, "",
-                        "体检预约电话 13800000000 李工", 1, 0.9f, SourceType.MEMO, Instant.now())));
-        assertThat(jdbc.sql("SELECT count(*) FROM chat_citation WHERE document_id = :id")
-                .param("id", memoDocId).query(Long.class).single()).isEqualTo(2);
-        assertThat(jdbc.sql("""
-                        SELECT count(*) FROM chat_citation
-                        WHERE document_id = :id AND (content <> '' OR document_title <> '已清除的备忘')
-                        """).param("id", memoDocId).query(Long.class).single()).isZero();
-
-        // 3) 检索不再命中；修订与事实读回也不再有正文/证据
+        mockMvc.perform(get("/api/v1/chat/sessions/" + sessionId + "/messages").with(nextIp()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[?(@.content == '值班电话是 13800000000[1]')]"
+                        + ".citations[0].content").value(org.hamcrest.Matchers.hasItem("")));
         assertThat(retrieve(List.of(categoryId), "体检预约电话是多少"))
-                .extracting(RetrievedChunk::documentId)
-                .doesNotContain(memoDocId);
-        assertThat(jdbc.sql("SELECT content FROM kb_memo_revision WHERE document_id = :id")
-                .param("id", memoDocId).query(String.class).single()).isEmpty();
-        java.util.Map<String, Object> fact = jdbc.sql(
-                        "SELECT value_text, evidence_text FROM kb_memo_fact WHERE document_id = :id")
-                .param("id", memoDocId).query().singleRow();
-        assertThat(fact.get("value_text")).isEqualTo("");
-        assertThat(fact.get("evidence_text")).isNull();
-        assertThat(jdbc.sql("SELECT content FROM kb_document_text WHERE document_id = :id")
-                .param("id", memoDocId).query(String.class).optional().orElse("")).isEmpty();
+                .extracting(RetrievedChunk::documentId).doesNotContain(memoDocId);
+        assertThat(jdbc.sql("SELECT count(*) FROM kb_memo_fact WHERE document_id = :id")
+                .param("id", memoDocId).query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("SELECT count(*) FROM kb_document_text WHERE document_id = :id")
+                .param("id", memoDocId).query(Long.class).single()).isZero();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void deleteAndCitationWrite_areSerializedInEitherOrder(boolean citationFirst) throws Exception {
+        UUID memoId = UUID.randomUUID();
+        jdbc.sql("""
+                INSERT INTO kb_document (id, category_id, source_type, status, title)
+                VALUES (:id, :category, 'MEMO', 'READY', '并发引用回归专用标题')
+                """).param("id", memoId).param("category", UUID.fromString(categoryId)).update();
+        jdbc.sql("INSERT INTO kb_memo (document_id, content) VALUES (:id, '并发引用回归专用正文')")
+                .param("id", memoId).update();
+        UUID messageId = UUID.randomUUID();
+        Runnable save = () -> chatMessageStore.saveCompleteAnswer(messageId, UUID.fromString(sessionId), null,
+                "旧回答正文", "mock-chat", null, List.of(new RetrievedChunk(UUID.randomUUID(), memoId,
+                        "并发引用回归专用标题", "M4测试库", 0, "", "并发引用回归专用正文",
+                        1, 0.9f, SourceType.MEMO, Instant.now())));
+        Runnable remove = () -> {
+            try {
+                mockMvc.perform(delete("/api/v1/memos/" + memoId).with(nextIp())).andExpect(status().isOk());
+            } catch (Exception ex) {
+                throw new IllegalStateException(ex);
+            }
+        };
+        var transaction = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        var contenderPid = new java.util.concurrent.CompletableFuture<Integer>();
+        try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            var contender = transaction.execute(owner -> {
+                (citationFirst ? save : remove).run();
+                var pending = executor.submit(() -> transaction.executeWithoutResult(status -> {
+                    contenderPid.complete(jdbc.sql("SELECT pg_backend_pid()").query(Integer.class).single());
+                    (citationFirst ? remove : save).run();
+                }));
+                awaitPostgresLock(contenderPid, pending);
+                return pending;
+            });
+            contender.get(10, java.util.concurrent.TimeUnit.SECONDS);
+        }
+        assertThat(jdbc.sql("SELECT content FROM chat_citation WHERE message_id = :id")
+                .param("id", messageId).query(String.class).single()).isEmpty();
+        assertThat(jdbc.sql("SELECT document_title FROM chat_citation WHERE message_id = :id")
+                .param("id", messageId).query(String.class).single()).isEqualTo("已删除的备忘");
+        assertThat(jdbc.sql("SELECT content FROM chat_message WHERE id = :id")
+                .param("id", messageId).query(String.class).single()).isEqualTo("旧回答正文");
+    }
+
+    private void awaitPostgresLock(java.util.concurrent.CompletableFuture<Integer> contenderPid,
+            java.util.concurrent.Future<?> pending) {
+        try {
+            int pid = contenderPid.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+            while (System.nanoTime() < deadline) {
+                if (pending.isDone()) {
+                    pending.get();
+                    throw new AssertionError("并发事务在持锁事务提交之前已完成");
+                }
+                if (jdbc.sql("SELECT cardinality(pg_blocking_pids(:pid)) > 0").param("pid", pid)
+                        .query(Boolean.class).single()) {
+                    return;
+                }
+                Thread.sleep(20);
+            }
+            throw new AssertionError("待执行事务没有等待持锁事务");
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(ex);
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException ex) {
+            throw new AssertionError(ex);
+        }
     }
 
     // ---------- docs/05 §2.9：编辑/重向量化期间保住最后已发布版本 ----------

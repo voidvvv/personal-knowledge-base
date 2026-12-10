@@ -77,7 +77,6 @@ public class MemoController {
             @RequestParam(required = false) String validity,
             @RequestParam(required = false) String processingStatus,
             @RequestParam(required = false) Boolean pendingSuggestion,
-            @RequestParam(required = false) Boolean includeArchived,
             @RequestParam(required = false) String sort,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int limit,
@@ -87,8 +86,7 @@ public class MemoController {
         MemoQuery query = new MemoQuery(categoryId, contentPattern(keyword),
                 parseEnum(validity, MemoValidity.class, "validity"),
                 parseEnum(processingStatus, DocumentStatus.class, "processingStatus"),
-                Boolean.TRUE.equals(pendingSuggestion),
-                Boolean.TRUE.equals(includeArchived));
+                Boolean.TRUE.equals(pendingSuggestion));
         PageResponse<MemoView> data = queryService.list(query, memoSort, page, limit);
         Instant now = Instant.now();
         List<MemoResponse> responses = data.items().stream()
@@ -114,44 +112,10 @@ public class MemoController {
         return ApiResponse.ok(toResponse(view), requestId(request));
     }
 
-    /** 17.4.2 / docs/05 §2.1 删除：默认归档（软删除），旧备忘保持失效；成功返回 200，data 为 null。 */
     @DeleteMapping("/{id}")
     public ApiResponse<Void> delete(@PathVariable UUID id, HttpServletRequest request) {
-        memoService.archive(id);
+        memoService.delete(id);
         return ApiResponse.ok(null, requestId(request));
-    }
-
-    /** docs/05 §2.1 恢复归档：显式动作，被取代的旧备忘仍需另走撤销取代。 */
-    @PostMapping("/{id}/restore")
-    public ApiResponse<MemoResponse> restore(@PathVariable UUID id, HttpServletRequest request) {
-        return ApiResponse.ok(toResponse(memoService.restore(id)), requestId(request));
-    }
-
-    /** docs/05 §2.1 清除正文：显式隐私动作，清除后检索永远不再命中。 */
-    @PostMapping("/{id}/purge")
-    public ApiResponse<MemoResponse> purge(@PathVariable UUID id, HttpServletRequest request) {
-        return ApiResponse.ok(toResponse(memoService.purge(id)), requestId(request));
-    }
-
-    /** docs/05 §2.3 修订历史：按版本倒序回看纠错前的原文。 */
-    @GetMapping("/{id}/revisions")
-    public ApiResponse<List<MemoRevisionResponse>> revisions(@PathVariable UUID id,
-            HttpServletRequest request) {
-        List<MemoRevisionResponse> revisions = memoService.revisions(id).stream()
-                .map(MemoRevisionResponse::from)
-                .toList();
-        return ApiResponse.ok(revisions, requestId(request));
-    }
-
-    /** docs/05 §2.3 追加业务版本：新建一条同库备忘，不覆盖原文；是否取代由用户显式操作。 */
-    @PostMapping("/{id}/versions")
-    public ResponseEntity<ApiResponse<MemoResponse>> appendVersion(@PathVariable UUID id,
-            @RequestBody MemoCreateRequest body, HttpServletRequest request) {
-        MemoView view = memoService.appendVersion(id, body.content(), parseKind(body.kind()),
-                parseValidFrom(body.validFrom()), parseValidUntil(body.validUntil()),
-                parseOccurredAt(body.occurredAt()));
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.ok(toResponse(view), requestId(request)));
     }
 
     /** 17.4.2 设或清除有效期：两条一起全量替换。 */

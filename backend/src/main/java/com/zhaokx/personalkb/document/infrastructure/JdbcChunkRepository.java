@@ -197,7 +197,7 @@ public class JdbcChunkRepository implements ChunkRepository {
      * docs/05 §2.12：检索证据的版本边界。旧事实 f 的后继 nf 可能来自另一条备忘 nd，
      * 不能把 nf.source_revision 与 f 所属文档的 published_version 比较（各备忘版本序号独立）。
      * 后继关闭是否生效按“后继自己的文档”判断：
-     *   * 后继文档归档/清除（墓碑）：关闭生效，旧值不复活；
+     *   * 后继已删除：按删除时是否发布决定关闭是否生效；
      *   * 后继文档未发布（published_version 为空）：关闭暂不生效；
      *   * 后继事实的 source_revision <= 后继文档 published_version：关闭生效。
      * 关闭暂不生效时，有效期限恢复成 V15 CLOSE 修订里的 previous_valid_until，绝不把
@@ -210,15 +210,15 @@ public class JdbcChunkRepository implements ChunkRepository {
                        f.evidence_start, f.evidence_end, f.evidence_text,
                        COALESCE(d.published_version, d.version) AS own_published_version,
                        CASE
+                           WHEN deleted.fact_id IS NOT NULL THEN deleted.replacement_effective
                            WHEN nf.id IS NULL THEN TRUE
-                           WHEN nm.archived_at IS NOT NULL OR nm.purged_at IS NOT NULL THEN TRUE
                            WHEN nd.published_version IS NOT NULL
                                 AND nf.source_revision <= nd.published_version THEN TRUE
                            ELSE FALSE
                        END AS successor_effective,
                        CASE
-                           WHEN nf.id IS NULL THEN f.valid_until
-                           WHEN nm.archived_at IS NOT NULL OR nm.purged_at IS NOT NULL THEN f.valid_until
+                           WHEN deleted.replacement_effective THEN f.valid_until
+                           WHEN nf.id IS NULL AND deleted.fact_id IS NULL THEN f.valid_until
                            WHEN nd.published_version IS NOT NULL
                                 AND nf.source_revision <= nd.published_version THEN f.valid_until
                            WHEN close_rev.fact_id IS NOT NULL THEN close_rev.previous_valid_until
@@ -228,7 +228,7 @@ public class JdbcChunkRepository implements ChunkRepository {
                 JOIN kb_document d ON d.id = f.document_id
                 LEFT JOIN kb_memo_fact nf ON nf.id = f.superseded_by
                 LEFT JOIN kb_document nd ON nd.id = nf.document_id
-                LEFT JOIN kb_memo nm ON nm.document_id = nd.id
+                LEFT JOIN kb_deleted_memo_fact deleted ON deleted.fact_id = f.superseded_by
                 LEFT JOIN LATERAL (
                     SELECT rv.fact_id, rv.previous_valid_until
                     FROM kb_memo_fact_revision rv
@@ -361,8 +361,6 @@ public class JdbcChunkRepository implements ChunkRepository {
     private static final String MEMO_ALWAYS_FILTER = """
 
                   AND k.ingest_revision = d.published_ingest_revision
-                  AND (d.source_type <> 'MEMO' OR (
-                        m.archived_at IS NULL))
                   """;
 
     /** 17.6.2 会话检索 SQL（16.9 约定表形状）。 */
@@ -401,7 +399,6 @@ public class JdbcChunkRepository implements ChunkRepository {
                                   -- 事件查询只对备忘成立：普通文档没有事件时间，不能靠 OR 分支绕过过滤，
                                   -- 也不能先占掉候选名额（未知事件时间不占事件候选配额）。
                                   AND d.source_type = 'MEMO'
-                                  AND m.archived_at IS NULL
                                   AND (CASE WHEN d.published_version IS NOT NULL
                                             THEN d.published_memo_occurred_at ELSE m.occurred_at END) IS NOT NULL
                                   AND (CAST(:occurredUntil AS timestamptz) IS NULL
@@ -419,8 +416,7 @@ public class JdbcChunkRepository implements ChunkRepository {
                                   (CAST(:occurredFrom AS timestamptz) IS NULL
                                     AND CAST(:occurredUntil AS timestamptz) IS NULL)
                                   AND (d.source_type <> 'MEMO' OR (
-                                        m.archived_at IS NULL
-                                    AND (
+                                        (
                                         ((CAST(:validRangeFrom AS timestamptz) IS NOT NULL
                                           OR CAST(:validRangeUntil AS timestamptz) IS NOT NULL)
                                          AND (CAST(:validRangeUntil AS timestamptz) IS NULL

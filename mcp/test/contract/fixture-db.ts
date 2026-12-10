@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import pg from 'pg';
 
-export const FIXTURE_DB_NAME = 'mcp_contract_fixture';
+export const FIXTURE_DB_NAME = `mcp_contract_fixture_${process.pid}`;
 
 export function testDbUrl(): string {
   return process.env.KB_MCP_TEST_DB_URL ?? 'postgres://kb_dev:kb-dev-v2-local@localhost:5433/postgres';
@@ -112,8 +112,10 @@ async function withAdminClient(work: (client: pg.Client) => Promise<void>): Prom
   }
 }
 
-/** 建夹具库：DROP IF EXISTS（FORCE）→ CREATE → vector 扩展 → V1–V14 迁移 → 夹具数据。 */
-export async function createFixtureDatabase(fixture: ContractFixture, dbName = FIXTURE_DB_NAME): Promise<void> {
+/** 建夹具库：DROP IF EXISTS（FORCE）→ CREATE → vector 扩展 → 全部迁移 → 夹具数据。 */
+export async function createFixtureDatabase(
+  fixture: ContractFixture, dbName = FIXTURE_DB_NAME, targetVersion = Number.POSITIVE_INFINITY,
+): Promise<void> {
   await withAdminClient(async (admin) => {
     await admin.query('DROP DATABASE IF EXISTS ' + dbName + ' WITH (FORCE)');
     await admin.query('CREATE DATABASE ' + dbName);
@@ -122,7 +124,7 @@ export async function createFixtureDatabase(fixture: ContractFixture, dbName = F
   await client.connect();
   try {
     await client.query('CREATE EXTENSION IF NOT EXISTS vector');
-    await applyMigrations(client);
+    await applyMigrations(client, 0, targetVersion);
     await insertFixtureData(client, fixture);
   } finally {
     await client.end();
@@ -135,11 +137,12 @@ export function fixtureDbUrl(dbName = FIXTURE_DB_NAME): string {
   return url.toString();
 }
 
-/** 应用主应用迁移 V1–V11，按版本号数值排序（V10/V11 不能排到 V1 前面）。 */
-async function applyMigrations(client: pg.Client): Promise<void> {
+/** 按版本号数值排序，支持从旧版本夹具升级。 */
+export async function applyMigrations(client: pg.Client, currentVersion: number, targetVersion: number): Promise<void> {
   const migrationsDir = path.join(fixturesDir(), '..', '..', '..', 'backend', 'src', 'main', 'resources', 'db', 'migration');
   const files = readdirSync(migrationsDir)
-    .filter((name) => /^V\d+__.*\.sql$/.test(name))
+    .filter((name) => /^V\d+__.*\.sql$/.test(name)
+      && migrationVersion(name) > currentVersion && migrationVersion(name) <= targetVersion)
     .sort((left, right) => migrationVersion(left) - migrationVersion(right));
   for (const name of files) {
     await client.query(readFileSync(path.join(migrationsDir, name), 'utf8'));

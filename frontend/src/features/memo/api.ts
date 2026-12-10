@@ -4,18 +4,15 @@ import type { Page } from '@/shared/api/schemas'
 import {
   memoFactSchema,
   memoPageSchema,
-  memoRevisionSchema,
   memoSchema,
   type Memo,
   type MemoFact,
-  type MemoRevision,
 } from './schemas'
 
 const API_PREFIX = '/memos'
 
 export interface MemoListParams {
   categoryId?: string
-  includeArchived?: boolean
   page?: number
   limit?: number
 }
@@ -34,7 +31,6 @@ export interface FactInput {
 export async function fetchMemos(params: MemoListParams = {}): Promise<Page<Memo>> {
   const search = new URLSearchParams()
   if (params.categoryId) search.set('categoryId', params.categoryId)
-  if (params.includeArchived) search.set('includeArchived', 'true')
   search.set('page', String(params.page ?? 1))
   search.set('limit', String(params.limit ?? 50))
   return request(memoPageSchema, `${API_PREFIX}?${search.toString()}`)
@@ -70,20 +66,8 @@ export async function updateMemo(id: string, input: {
   })
 }
 
-export async function archiveMemo(id: string): Promise<void> {
+export async function deleteMemo(id: string): Promise<void> {
   await request(z.unknown(), `${API_PREFIX}/${id}`, { method: 'DELETE' })
-}
-
-export async function restoreMemo(id: string): Promise<Memo> {
-  return request(memoSchema, `${API_PREFIX}/${id}/restore`, { method: 'POST' })
-}
-
-export async function purgeMemo(id: string): Promise<Memo> {
-  return request(memoSchema, `${API_PREFIX}/${id}/purge`, { method: 'POST' })
-}
-
-export async function fetchRevisions(id: string): Promise<MemoRevision[]> {
-  return request(z.array(memoRevisionSchema), `${API_PREFIX}/${id}/revisions`)
 }
 
 export async function fetchFacts(id: string, asOfValid?: string): Promise<MemoFact[]> {

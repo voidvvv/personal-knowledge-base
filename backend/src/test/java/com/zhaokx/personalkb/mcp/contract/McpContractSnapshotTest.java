@@ -152,7 +152,8 @@ class McpContractSnapshotTest {
                     "db/migration/V13__memo_revision_key.sql",
                     "db/migration/V14__chunk_ingest_revision.sql",
                     "db/migration/V15__memo_fact_revision.sql",
-                    "db/migration/V16__published_metadata.sql")) {
+                    "db/migration/V16__published_metadata.sql",
+                    "db/migration/V17__memo_hard_delete.sql")) {
                 st.execute(readClasspathText(script));
             }
         }

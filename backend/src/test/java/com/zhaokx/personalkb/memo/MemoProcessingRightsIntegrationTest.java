@@ -62,7 +62,7 @@ class MemoProcessingRightsIntegrationTest extends AbstractIntegrationTest {
 
     /**
      * docs/05 §2.9 复审阻塞项 1：备忘解析文本只能由当前认领写。
-     * 覆盖旧 claim 迟到、新 claim 发布，以及“首次插入”与 purge 的先后关系。
+     * 覆盖旧 claim 迟到、新 claim 发布，以及“首次插入”与 delete 的先后关系。
      */
     @Test
     void memoParsedText_onlyWritesUnderCurrentClaim_andPurgeBeatsFirstInsert() {
@@ -81,12 +81,12 @@ class MemoProcessingRightsIntegrationTest extends AbstractIntegrationTest {
         assertThat(documentTextRepository.upsertForClaim(newClaim, "正文二")).isTrue();
         assertThat(textOf(id)).isEqualTo("正文二");
 
-        // 首次插入对 purge：删掉文本行再让旧 claim 首次写，purge 先提交后不能留下新行
+        // 首次插入对 delete：删掉文本行再让旧 claim 首次写，delete 先提交后不能留下新行
         jdbcClient.sql("DELETE FROM kb_document_text WHERE document_id = :id").param("id", id).update();
         jdbcClient.sql("UPDATE kb_document SET status = 'PENDING', processing_attempts = 0 WHERE id = :id")
                 .param("id", id).update();
         DocumentRepository.Claim firstClaim = documentRepository.claimPending(id).orElseThrow();
-        memoRepository.markPurged(id, "已清除的备忘");
+        assertThat(memoRepository.deleteMemoDocument(id)).isTrue();
         assertThat(documentTextRepository.upsertForClaim(firstClaim, "清除后的首插")).isFalse();
         assertThat(documentTextRepository.findContentByDocumentId(id)).isEmpty();
     }

@@ -67,10 +67,10 @@ class FlywayMigrationTest extends AbstractIntegrationTest {
     /** docs/05 §3：V9 归档/修订、V10 事实版本与排他约束、V11 聊天轮次显式关联。 */
     @Test
     @SuppressWarnings("checkstyle:MethodLength")
-    void lifecycleFactReplyMigration_appliesV9V10V11() {
+    void hardDeleteMigration_preservesPublishedMetadataAndFactHistory() {
         List<String> memoColumns = jdbcTemplate.queryForList(
                 "SELECT column_name FROM information_schema.columns WHERE table_name = 'kb_memo'", String.class);
-        assertThat(memoColumns).contains("archived_at", "purged_at", "occurred_at");
+        assertThat(memoColumns).contains("occurred_at").doesNotContain("archived_at", "purged_at");
         List<String> documentColumns = jdbcTemplate.queryForList(
                 "SELECT column_name FROM information_schema.columns WHERE table_name = 'kb_document'",
                 String.class);
@@ -81,24 +81,12 @@ class FlywayMigrationTest extends AbstractIntegrationTest {
         assertThat(messageColumns).contains("reply_to_message_id");
         List<String> tables = jdbcTemplate.queryForList(
                 "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'", String.class);
-        assertThat(tables).contains("kb_memo_revision", "kb_memo_fact");
+        assertThat(tables).contains("kb_deleted_memo", "kb_deleted_memo_fact", "kb_memo_fact")
+                .doesNotContain("kb_memo_revision");
         String exclusion = jdbcTemplate.queryForObject(
                 "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ex_memo_fact_single_value'",
                 String.class);
         assertThat(exclusion).contains("EXCLUDE").contains("CONFIRMED");
-
-        // docs/05 §2.3 评审批次（V13）：修订行改用独立标识，业务版本唯一键被撤掉。
-        List<String> revisionColumns = jdbcTemplate.queryForList(
-                "SELECT column_name FROM information_schema.columns WHERE table_name = 'kb_memo_revision'",
-                String.class);
-        assertThat(revisionColumns).contains("revision_no");
-        List<String> revisionIndexes = jdbcTemplate.queryForList(
-                "SELECT indexname FROM pg_indexes WHERE tablename = 'kb_memo_revision'", String.class);
-        assertThat(revisionIndexes).contains("uk_memo_revision_document_revision_no");
-        Integer oldUnique = jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM pg_constraint WHERE conname = 'uk_memo_revision_document_version'",
-                Integer.class);
-        assertThat(oldUnique).isZero();
 
         // docs/05 §2.3 评审批次（V14）：切片带入库代号，检索只服务已发布代号。
         List<String> chunkColumns = jdbcTemplate.queryForList(
