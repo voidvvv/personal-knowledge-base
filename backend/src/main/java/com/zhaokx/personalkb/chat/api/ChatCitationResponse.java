@@ -16,7 +16,9 @@ public record ChatCitationResponse(
         int chunkIndex,
         String content,
         float similarity,
-        boolean documentExists) {
+        boolean documentExists,
+        String sourceType,
+        java.time.Instant recordedAt) {
 
     /** 消息引用：documentExists 按 kb_document 当前行是否还存在计算（F2）。 */
     public static ChatCitationResponse from(
@@ -31,6 +33,8 @@ public record ChatCitationResponse(
                 citation.chunkIndex(),
                 citation.content(),
                 citation.similarity(),
-                documentExists);
+                documentExists,
+                citation.sourceType(),
+                citation.recordedAt());
     }
 }
