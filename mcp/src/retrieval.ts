@@ -156,10 +156,10 @@ export async function searchChunksInCategories(client: DbClient, params: SearchP
         params.memoMinSimilarity,
         params.memoMax,
         params.asOf,
-        asOfDayStart,
         params.rangeFrom,
         params.rangeUntil,
         params.topK,
+        asOfDayStart,
       ]);
       return dedupAndRank(rows.map(mapChunkRow));
     });
