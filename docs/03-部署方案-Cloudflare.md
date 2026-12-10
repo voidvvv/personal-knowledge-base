@@ -780,7 +780,7 @@ C 组是全部完成后的收尾，不动线上资源。
 
 1. **先开 Docker Desktop**，等它完全启动（托盘图标稳定）。Docker Desktop 没开时，后面每一步启动脚本都会报错退出（不是静默失败）。
 2. 起本地测试库：仓库根目录执行 `sh scripts/dev-db.sh up`（容器 kb-dev-v2，端口 5433）。已在运行会直接提示无需重复启动。
-3. 启动应用：按日常方式执行 `sh scripts/start.sh`（或 `--mock` 无密钥模式）。它按 `.env` 的 DB_HOST 自行起库或跳过，再起后端（8080）与前端（5173）。验收连 5433 的具体接线（改 `.env` 还是加启动参数）由开发批次写实；前端要监听局域网：`frontend/vite.config.ts` 的 `server` 段加 `host: true`，或启动时加 `--host`（《02》21.2）。
+3. 启动应用（局域网验收模式）：Git Bash 依次执行 `sh scripts/dev-db.sh up`、`sh scripts/start.sh --lan`；PowerShell 依次执行 `powershell -ExecutionPolicy Bypass -File scripts\dev-db.ps1 up`、`powershell -ExecutionPolicy Bypass -File scripts\start.ps1 -LanProfile`（PS 5.1 调脚本传参的引号注意见脚本用法注释）。启动完屏幕上会打印「手机请访问：http://<电脑局域网地址>:5173」，地址每次启动现取。验收连 5433 的具体接线已由开发批次写实为启动脚本的局域网验收模式（start.sh `--lan` / start.ps1 `-LanProfile`）——脚本先起 kb-dev-v2（5433）、数据库连接指向它、前端以 `--host` 监听局域网（《02》21.2）。（v3.2 注记（2026-12-10）：日常默认模式照旧：`sh scripts/start.sh`（或 `--mock` 无密钥模式）按 .env 的 DB_HOST 自行起库或跳过，再起后端（8080）与前端（5173）。）
 4. （一次性）防火墙规则，老板批准后执行：Windows 安全中心 → 防火墙和网络保护 → 高级设置 → 入站规则 → 新建规则 → 端口 → TCP 5173 → 允许连接 → 勾选当前网络档（专用；公用档要覆盖时老板定）→ 命名（如 `kb-局域网验收-5173`）。
 5. （一次性）确认网络档：PowerShell 执行 `Get-NetConnectionProfile`，`NetworkCategory` 不是 Private 时，老板批准后执行 `Set-NetConnectionProfile` 切成 Private（《02》21.4）。
 6. 看电脑当时的局域网地址：`ipconfig`，找 WLAN 或以太网适配器的 IPv4 地址（形如 `192.168.x.x`）。地址会变（DHCP），每次验收先看一眼。
