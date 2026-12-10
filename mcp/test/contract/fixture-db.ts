@@ -30,12 +30,40 @@ export function loadFixture(): ContractFixture {
 export interface ContractFixture {
   version: number;
   vectorDims: number;
+  /** 场景未给时间点参数时的判断时刻（17.6.7：结果不依赖跑测试那天的时钟）。 */
+  defaultAsOf: string;
   note: string;
   categories: { id: string; name: string; description: string; descVec: SparseVector }[];
-  documents: { id: string; categoryId: string; title: string }[];
+  documents: { id: string; categoryId: string; title: string; sourceType?: string; recordedAt: string }[];
+  memos: MemoFixture[];
   chunks: ChunkFixture[];
   questions: { id: string; text: string; vector: SparseVector }[];
-  scenarios: { id: string; questionId: string; categoryIds: string[] }[];
+  scenarios: ScenarioFixture[];
+}
+
+export interface MemoFixture {
+  id: string;
+  documentId: string;
+  categoryId: string;
+  content: string;
+  recordedAt: string;
+  validFrom: string | null;
+  validUntil: string | null;
+  supersededBy: string | null;
+  supersededAt: string | null;
+  embedding: SparseVector;
+}
+
+/** 17.6.7 场景五参数（全部可选）：备忘阈值、备忘限额、时间点、范围起点、范围终点。 */
+export interface ScenarioFixture {
+  id: string;
+  questionId: string;
+  categoryIds: string[];
+  memoMinSimilarity?: number;
+  memoMaxInContext?: number;
+  asOf?: string;
+  rangeFrom?: string;
+  rangeUntil?: string;
 }
 export interface SparseVector {
   dims: number[];
@@ -71,7 +99,7 @@ async function withAdminClient(work: (client: pg.Client) => Promise<void>): Prom
   }
 }
 
-/** 建夹具库：DROP IF EXISTS（FORCE）→ CREATE → vector 扩展 → V1–V6 迁移 → 夹具数据。 */
+/** 建夹具库：DROP IF EXISTS（FORCE）→ CREATE → vector 扩展 → V1–V8 迁移 → 夹具数据。 */
 export async function createFixtureDatabase(fixture: ContractFixture): Promise<void> {
   await withAdminClient(async (admin) => {
     await admin.query('DROP DATABASE IF EXISTS ' + FIXTURE_DB_NAME + ' WITH (FORCE)');
@@ -94,7 +122,7 @@ export function fixtureDbUrl(): string {
   return url.toString();
 }
 
-/** 应用主应用迁移 V1–V6（两侧装同一份迁移，保证表结构完全一致）。 */
+/** 应用主应用迁移 V1–V8（两侧装同一份迁移，保证表结构完全一致；17.6.7：迁移清单已含 V7/V8）。 */
 async function applyMigrations(client: pg.Client): Promise<void> {
   const migrationsDir = path.join(fixturesDir(), '..', '..', '..', 'backend', 'src', 'main', 'resources', 'db', 'migration');
   const files = readdirSync(migrationsDir).filter((name) => /^V\d+__.*\.sql$/.test(name)).sort();
@@ -119,10 +147,30 @@ async function insertFixtureData(client: pg.Client, fixture: ContractFixture): P
       );
     }
     for (const document of fixture.documents) {
+      const isMemo = document.sourceType === 'MEMO';
+      // 记录时间按夹具写死的值写入（17.6.7：不依赖跑测试那天的时钟）；
+      // 备忘文档行不带文件字段（可空列），UPLOAD 保持原约束字段。
       await client.query(
-        "INSERT INTO kb_document (id, category_id, source_type, title, status, file_name, storage_key, content_sha256)"
-        + " VALUES ($1, $2, 'UPLOAD', $3, 'READY', $4, $5, $6)",
-        [document.id, document.categoryId, document.title, document.id + '.md', 'contract/' + document.id, 'contract-fixture'],
+        "INSERT INTO kb_document (id, category_id, source_type, title, status, created_at, file_name, storage_key, content_sha256)"
+        + " VALUES ($1, $2, $3, $4, 'READY', $5, $6, $7, $8)",
+        [
+          document.id,
+          document.categoryId,
+          isMemo ? 'MEMO' : 'UPLOAD',
+          document.title,
+          document.recordedAt,
+          isMemo ? null : document.id + '.md',
+          isMemo ? null : 'contract/' + document.id,
+          isMemo ? null : 'contract-fixture',
+        ],
+      );
+    }
+    for (const memo of fixture.memos) {
+      // 按夹具数组顺序插入：M1 在 M4 之前，满足 kb_memo 自引用外键（M4.superseded_by → M1）。
+      await client.query(
+        'INSERT INTO kb_memo (document_id, content, valid_from, valid_until, superseded_by, superseded_at)'
+        + ' VALUES ($1, $2, $3, $4, $5, $6)',
+        [memo.documentId, memo.content, memo.validFrom, memo.validUntil, memo.supersededBy, memo.supersededAt],
       );
     }
     for (const chunk of fixture.chunks) {

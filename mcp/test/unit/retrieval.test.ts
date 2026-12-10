@@ -17,6 +17,8 @@ function chunk(rank: number, content: string, similarity: number): import('../..
     documentTitle: '文档' + rank,
     headingPath: '标题/小节' + rank,
     content,
+    sourceType: 'UPLOAD',
+    recordedAt: '2026-06-15T00:00:00.000Z',
   };
 }
 

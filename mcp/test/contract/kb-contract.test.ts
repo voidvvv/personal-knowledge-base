@@ -27,7 +27,7 @@ afterAll(async () => {
   await dropFixtureDatabase();
 });
 
-/** 快照行结构（与 Java 侧 McpContractSnapshotTest 同构；similarity 六位小数口径）。 */
+/** 快照行结构（与 Java 侧同构；similarity 六位小数口径）。 */
 interface SnapshotChunk {
   rank: number;
   similarity: number;
@@ -39,6 +39,13 @@ interface SnapshotChunk {
   content: string;
 }
 
+/** 快照场景结构（TS 产出与 Java 产出按此比对）。 */
+interface ScenarioSnapshot {
+  id: string;
+  categoryIds: string[];
+  chunks: SnapshotChunk[] | SnapshotChunkWithSource[];
+}
+
 function loadCanonicalSnapshot(): unknown {
   const snapshotPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'contract-snapshot.json');
   return JSON.parse(readFileSync(snapshotPath, 'utf8'));
@@ -48,36 +55,111 @@ function snapshotFor(scenarioId: string, categoryIds: string[], chunks: Snapshot
   return { id: scenarioId, categoryIds, chunks };
 }
 
+/** 快照行结构（s7–s16 用）：多带来源类型与记录时间（18.8 s16“记录时间逐条相同”）。 */
+interface SnapshotChunkWithSource extends SnapshotChunk {
+  sourceType: string;
+  recordedAt: string | null;
+}
+
+const ORIGINAL_SCENARIO_IDS = ['s1', 's2', 's3', 's4', 's5', 's6'];
+
+// 夹具条目速写键：documentId + '#' + headingPath（同一文档多切片时靠 headingPath 区分；
+// 备忘切片 headingPath 为空串，靠 documentId 区分；M1/M7 内容相同，靠 knowledgeBaseId 兜底）。
+const memoDoc = (n: number): string => '44444444-4444-4444-8444-44444444440' + String(n) + '#';
+const kb1Chunk = (heading: string): string => '11111111-1111-4111-8111-111111111121#' + heading;
+
+/** s7–s16 的期望（17.6.7 与 18.8 表的“期望”列：返回哪些条、什么顺序）。 */
+const EXPECTED_KEYS: Record<string, string[]> = {
+  s7: [memoDoc(1)],
+  s8: [memoDoc(4)],
+  s9: [memoDoc(2), memoDoc(4)],
+  s10: [memoDoc(6), memoDoc(5)],
+  s11: [memoDoc(9), kb1Chunk('并发/线程池'), kb1Chunk('并发/重复')],
+  s12: [memoDoc(9), memoDoc(1)],
+  s13: [kb1Chunk('并发/线程池'), kb1Chunk('并发/重复'), memoDoc(9), kb1Chunk('并发/阈值')],
+  s14: [memoDoc(1)],
+  s15: [memoDoc(1)],
+  s16: [memoDoc(9), memoDoc(1), kb1Chunk('并发/线程池'), kb1Chunk('并发/重复')],
+};
+
+/** 断言键：documentId + '#' + headingPath（与 EXPECTED_KEYS 同一算法）。 */
+function assertionKey(chunk: import('../../src/retrieval').RetrievedChunk): string {
+  return chunk.documentId + '#' + chunk.headingPath;
+}
+
+/** 17.6.7 场景五参数 → 检索入参；缺省：文档/备忘阈值 0.5、限额不限、时刻用夹具 defaultAsOf。 */
+function scenarioSearchParams(scenario: import('./fixture-db').ScenarioFixture) {
+  return {
+    categoryIds: scenario.categoryIds,
+    queryVector: parseVectorFromLiteral(expandToVectorLiteral(
+      questionsById.get(scenario.questionId)!.vector, fixture.vectorDims,
+    )),
+    candidateLimit: Math.min(10 * scenario.categoryIds.length, 50),
+    minSimilarity: 0.5,
+    memoMinSimilarity: scenario.memoMinSimilarity ?? 0.5,
+    memoMax: scenario.memoMaxInContext && scenario.memoMaxInContext > 0 ? scenario.memoMaxInContext : null,
+    asOf: new Date(scenario.asOf ?? fixture.defaultAsOf),
+    rangeFrom: scenario.rangeFrom ? new Date(scenario.rangeFrom) : null,
+    rangeUntil: scenario.rangeUntil ? new Date(scenario.rangeUntil) : null,
+    topK: 5,
+  };
+}
+
+/** 原有 6 场景的快照行映射：不带新字段（16.9 快照口径不变）。 */
+function toOriginalSnapshotRow(chunk: import('../../src/retrieval').RetrievedChunk): SnapshotChunk {
+  return {
+    rank: chunk.rank,
+    similarity: chunk.similarity,
+    knowledgeBaseId: chunk.knowledgeBaseId,
+    knowledgeBaseName: chunk.knowledgeBaseName,
+    documentId: chunk.documentId,
+    documentTitle: chunk.documentTitle,
+    headingPath: chunk.headingPath,
+    content: chunk.content,
+  };
+}
+
+function toSnapshotRow(chunk: import('../../src/retrieval').RetrievedChunk): SnapshotChunkWithSource {
+  return { ...toOriginalSnapshotRow(chunk), sourceType: chunk.sourceType, recordedAt: chunk.recordedAt };
+}
+
 describe('16.9 检索一致性契约（TS 侧直连本地夹具库）', () => {
   it('setup 护栏：连接串 host 必须是本机', () => {
     expect(() => assertLocalhostGuard('postgres://kb_dev:pw@10.1.2.3:5433/db')).toThrow(/本机/);
     expect(() => assertLocalhostGuard(testDbUrl())).not.toThrow();
   });
 
-  it('每个夹具场景的检索结果与 Java 侧同构快照一致（16.9 快照对比）', async () => {
-    const canonical = process.env.CONTRACT_SNAPSHOT_OUT ? null : loadCanonicalSnapshot();
-    const produced = [];
+  it('原有 6 个场景的检索结果逐条不变（16.9 快照回归，17.6.7）', async () => {
+    const canonical = process.env.CONTRACT_SNAPSHOT_OUT ? null : loadCanonicalSnapshot() as { scenarios: ScenarioSnapshot[] };
+    const produced: ScenarioSnapshot[] = [];
+    for (const scenario of fixture.scenarios.filter((s) => ORIGINAL_SCENARIO_IDS.includes(s.id))) {
+      const chunks = await searchChunksInCategories(client, scenarioSearchParams(scenario));
+      produced.push(snapshotFor(scenario.id, [...scenario.categoryIds], chunks.map(toOriginalSnapshotRow)));
+    }
+    if (canonical !== null) canonical.scenarios.slice(0, 6).forEach((expected, i) => {
+      expect(produced[i]).toEqual(expected);
+    });
+  });
+
+  it('新场景 s7–s16：按 17.6.7/18.8 的期望断言，结果写进快照文件（18.2/18.8）', async () => {
+    const canonical = process.env.CONTRACT_SNAPSHOT_OUT ? null : loadCanonicalSnapshot() as { scenarios: ScenarioSnapshot[] };
+    const produced: ScenarioSnapshot[] = [];
     for (const scenario of fixture.scenarios) {
-      const question = questionsById.get(scenario.questionId);
-      if (!question) {
-        throw new Error('夹具缺少问题 ' + scenario.questionId);
+      const chunks = await searchChunksInCategories(client, scenarioSearchParams(scenario));
+      const originalShape = snapshotFor(scenario.id, [...scenario.categoryIds], chunks.map(toOriginalSnapshotRow));
+      if (ORIGINAL_SCENARIO_IDS.includes(scenario.id)) {
+        produced.push(originalShape);
+        continue;
       }
-      const vector = expandToVectorLiteral(question.vector, fixture.vectorDims);
-      const chunks = await searchChunksInCategories(client, {
-        categoryIds: scenario.categoryIds,
-        queryVector: parseVectorFromLiteral(vector),
-        candidateLimit: Math.min(10 * scenario.categoryIds.length, 50),
-        minSimilarity: 0.5,
-        topK: 5,
-      });
-      produced.push(snapshotFor(scenario.id, scenario.categoryIds, chunks));
+      expect(chunks.map(assertionKey)).toEqual(EXPECTED_KEYS[scenario.id] ?? []);
+      produced.push({ id: scenario.id, categoryIds: [...scenario.categoryIds], chunks: chunks.map(toSnapshotRow) });
     }
     if (canonical !== null) {
-      expect(produced).toEqual((canonical as { scenarios: unknown[] }).scenarios);
+      expect(produced).toEqual(canonical.scenarios);
     }
     const out = process.env.CONTRACT_SNAPSHOT_OUT;
     if (out) {
-      writeFileSync(out, JSON.stringify({ generator: 'TS 侧产出（node scripts 或 vitest CONTRACT_SNAPSHOT_OUT 重生成）', scenarios: produced }, null, 2) + String.fromCharCode(10));
+      writeFileSync(out, JSON.stringify({ generator: 'TS 侧产出（vitest CONTRACT_SNAPSHOT_OUT 重生成）', scenarios: produced }, null, 2) + String.fromCharCode(10));
       console.log('snapshot written to ' + out);
     }
   });
