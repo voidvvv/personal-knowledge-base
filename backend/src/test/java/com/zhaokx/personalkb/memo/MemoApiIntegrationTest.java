@@ -446,8 +446,10 @@ class MemoApiIntegrationTest extends AbstractIntegrationTest {
         assertThat(jdbcClient.sql("SELECT recorded_at FROM kb_memo_fact WHERE id = :id")
                 .param("id", UUID.fromString(factId)).query(java.time.OffsetDateTime.class).single()).isNotNull();
 
-        // 4) 与清除并发的迟到写入：解析文本 upsert 被跳过，旧的 markReady 被拒
-        documentTextRepository.upsert(docId, "迟到的旧正文不该写回来");
+        // 4) 与清除并发的迟到写入：受认领检查保护的解析文本写被跳过，旧的 markReady 被拒
+        assertThat(documentTextRepository.upsertForClaim(
+                new com.zhaokx.personalkb.document.domain.DocumentRepository.Claim(docId, 1, oldRevision),
+                "迟到的旧正文不该写回来")).isFalse();
         assertThat(jdbcClient.sql("SELECT content FROM kb_document_text WHERE document_id = :id")
                 .param("id", docId).query(String.class).single()).isEmpty();
         assertThat(documentRepository.markReady(docId, 1, oldRevision, 12, 1, "stub-embedding", 1024))

@@ -138,7 +138,6 @@ public class DocumentProcessingService {
         // 17.5.1 末尾的例外（备忘）：合成的文字为空时不报"没有提取到文本"，
         // 不写切片、直接置为完成、切片数记 0（纯图片备忘，识别完成会重新向量化）。
         if (document.sourceType() == SourceType.MEMO && parsed.blocks().isEmpty()) {
-            documentTextRepository.upsert(document.id(), "");
             writeEmptyMemoAtomically(document, claim);
             log.info("备忘 {} 合成文字为空，不写切片，直接置为完成（切片数 0）", document.id());
             return;
@@ -147,15 +146,23 @@ public class DocumentProcessingService {
         if (drafts.isEmpty()) {
             throw new DocumentParsingException(ErrorCode.PARSE_NO_TEXT, NO_TEXT_MESSAGE);
         }
-        documentTextRepository.upsert(document.id(), fullText);
+        // docs/05 §2.9 复审阻塞项 1：备忘解析文本不在向量化前写；它和切片/发布代号一起
+        // 放进最终认领事务，避免首次插入时 purge 看不到未提交行、旧任务在新发布后迟到。
+        // 非备忘来源保持既有行为（解析文本早写，供失败后排查）。
+        if (document.sourceType() != SourceType.MEMO) {
+            documentTextRepository.upsert(document.id(), fullText);
+        }
         List<ChunkInsert> inserts = vectorize(document, drafts, claim);
-        writeAtomically(document, claim, fullText.length(), inserts);
+        writeAtomically(document, claim, fullText.length(), inserts, fullText);
         log.info("文档 {} 处理完成：{} 字符，{} 切片", document.id(), fullText.length(), inserts.size());
     }
 
     private void writeEmptyMemoAtomically(Document document, DocumentRepository.Claim claim) {
         transactionTemplate.executeWithoutResult(status -> {
             heartbeat(document.id(), claim);
+            if (!documentTextRepository.upsertForClaim(claim, "")) {
+                throw new ProcessingAbandonedException(document.id());
+            }
             chunkRepository.deleteByDocument(document.id());
             if (!documentRepository.markReady(document.id(), claim.attempts(), claim.ingestRevision(),
                     0, 0, null, 0)) {
@@ -310,12 +317,16 @@ public class DocumentProcessingService {
         }
     }
 
-    /** 8.1 第六步：一个事务内删旧切片、批量插入新切片、置 READY。 */
+    /** 8.1 第六步：一个事务内写解析文本（备忘）、删旧切片、批量插入新切片、置 READY。 */
     private void writeAtomically(Document document, DocumentRepository.Claim claim, long charCount,
-            List<ChunkInsert> inserts) {
+            List<ChunkInsert> inserts, String fullText) {
         transactionTemplate.executeWithoutResult(status -> {
             // A1 + 17.5.3：写切片前条件检查（兼心跳），失去处理权即中止（事务回滚，不写切片）
             heartbeat(document.id(), claim);
+            if (document.sourceType() == SourceType.MEMO
+                    && !documentTextRepository.upsertForClaim(claim, fullText)) {
+                throw new ProcessingAbandonedException(document.id());
+            }
             chunkRepository.deleteByDocument(document.id());
             chunkRepository.insertAll(inserts);
             if (!documentRepository.markReady(document.id(), claim.attempts(), claim.ingestRevision(),

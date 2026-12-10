@@ -42,7 +42,7 @@ public class MemoFactService {
     public MemoFact create(UUID memoId, String rawSubjectKey, String rawAttributeKey, String rawValueType,
             String rawValueText, Instant validFrom, Instant validUntil, Integer evidenceStart,
             Integer evidenceEnd, String evidenceText, boolean confirm) {
-        MemoView memo = requireWritableMemo(memoId);
+        MemoView memo = requireMemo(memoId);
         String subjectKey = requireKey(rawSubjectKey, "subjectKey");
         String attributeKey = requireKey(rawAttributeKey, "attributeKey");
         String valueText = requireValue(rawValueText);
@@ -52,9 +52,13 @@ public class MemoFactService {
         }
         requireValidRange(validFrom, validUntil);
         int start = evidenceStart == null ? 0 : evidenceStart;
-        int revision = memo.version();
 
+        // docs/05 §2.9 复审阻塞项 1：先拿与 purge/归档相同的事务级生命周期锁，锁后重读备忘，
+        // 再拿事实键锁。锁顺序固定为「生命周期锁 → 事实键锁」，避免 purge 清空后事实又写回。
+        memoRepository.lockScope(memo.categoryId());
+        memo = requireWritableMemo(memoId);
         factRepository.lockScope(memo.categoryId(), subjectKey, attributeKey);
+        int revision = memo.version();
         UUID factId = UUID.randomUUID();
         // 先以候选写入（不参与排他约束），关闭旧区间后再确认——否则 superseded_by 外键
         // 会指向还不存在的新版本，且新版本会与旧版本在排他约束上直接冲突。
@@ -77,18 +81,23 @@ public class MemoFactService {
     public MemoFact update(UUID memoId, UUID factId, String rawValueType, String rawValueText,
             Instant validFrom, Instant validUntil, Integer evidenceStart, Integer evidenceEnd,
             String evidenceText, boolean confirm) {
-        MemoView memo = requireWritableMemo(memoId);
+        MemoView memo = requireMemo(memoId);
         MemoFact existing = requireFactOfMemo(memoId, factId);
+        String valueText = requireValue(rawValueText);
+        MemoFactValueType valueType = parseValueType(rawValueType);
+
+        // 生命周期锁 → 事实键锁 → 锁后重读状态与区间，与 purge/归档完全同一把锁。
+        memoRepository.lockScope(memo.categoryId());
+        memo = requireWritableMemo(memoId);
+        factRepository.lockScope(memo.categoryId(), existing.subjectKey(), existing.attributeKey());
+        existing = requireFactOfMemo(memoId, factId);
         if (existing.status() == MemoFactStatus.RETRACTED) {
             throw conflict("这条事实已经显式撤销，不能再修改；请新增一条事实");
         }
-        String valueText = requireValue(rawValueText);
-        MemoFactValueType valueType = parseValueType(rawValueType);
         Instant from = validFrom == null ? existing.validFrom() : validFrom;
         requireValidRange(from, validUntil);
         int start = evidenceStart == null ? existing.evidenceStart() : evidenceStart;
 
-        factRepository.lockScope(memo.categoryId(), existing.subjectKey(), existing.attributeKey());
         if (existing.status() == MemoFactStatus.CANDIDATE) {
             factRepository.updateCandidate(factId, valueType, valueText, from, validUntil, start,
                     evidenceEnd, evidenceText);
@@ -121,12 +130,15 @@ public class MemoFactService {
 
     @Transactional
     public MemoFact confirm(UUID memoId, UUID factId) {
-        MemoView memo = requireWritableMemo(memoId);
+        MemoView memo = requireMemo(memoId);
         MemoFact existing = requireFactOfMemo(memoId, factId);
+        memoRepository.lockScope(memo.categoryId());
+        memo = requireWritableMemo(memoId);
+        factRepository.lockScope(memo.categoryId(), existing.subjectKey(), existing.attributeKey());
+        existing = requireFactOfMemo(memoId, factId);
         if (existing.status() != MemoFactStatus.CANDIDATE) {
             throw conflict("只有候选事实需要确认（当前状态 " + existing.status() + "）");
         }
-        factRepository.lockScope(memo.categoryId(), existing.subjectKey(), existing.attributeKey());
         closeOverlaps(memo.categoryId(), existing.subjectKey(), existing.attributeKey(),
                 existing.validFrom(), existing.validUntil(), factId);
         try {
@@ -139,12 +151,15 @@ public class MemoFactService {
 
     @Transactional
     public MemoFact retract(UUID memoId, UUID factId) {
-        MemoView memo = requireWritableMemo(memoId);
+        MemoView memo = requireMemo(memoId);
         MemoFact existing = requireFactOfMemo(memoId, factId);
+        memoRepository.lockScope(memo.categoryId());
+        memo = requireWritableMemo(memoId);
+        factRepository.lockScope(memo.categoryId(), existing.subjectKey(), existing.attributeKey());
+        existing = requireFactOfMemo(memoId, factId);
         if (existing.status() == MemoFactStatus.RETRACTED) {
             return existing;
         }
-        factRepository.lockScope(memo.categoryId(), existing.subjectKey(), existing.attributeKey());
         factRepository.retract(factId, Instant.now());
         return factRepository.findById(factId).orElseThrow();
     }
@@ -152,10 +167,11 @@ public class MemoFactService {
     @Transactional(readOnly = true)
     public List<MemoFact> list(UUID memoId, Instant asOfValid, Instant asOfRecorded) {
         requireMemo(memoId);
-        if (asOfValid == null) {
+        if (asOfValid == null && asOfRecorded == null) {
             return factRepository.findByDocument(memoId);
         }
-        // docs/05 §2.4 评审批次：按记录时刻回放区间/状态，补录的过去更替与撤回都能还原。
+        // docs/05 §2.9 复审阻塞项 4：asOfRecorded 可以单独给（只看记录时刻视角，不筛业务有效点）；
+        // 与 asOfValid 同时给时两者都生效。记录时刻规则与 current/history 统一。
         return factRepository.findEffectiveByDocument(memoId, asOfValid, asOfRecorded);
     }
 

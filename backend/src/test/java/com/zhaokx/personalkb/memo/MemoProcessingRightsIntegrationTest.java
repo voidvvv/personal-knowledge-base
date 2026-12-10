@@ -24,6 +24,9 @@ class MemoProcessingRightsIntegrationTest extends AbstractIntegrationTest {
     @Autowired
     private JdbcClient jdbcClient;
 
+    @Autowired
+    private com.zhaokx.personalkb.document.domain.DocumentTextRepository documentTextRepository;
+
     @Test
     void oldTaskLateWrites_areRejected_andNewTaskCompletes() {
         UUID id = seedMemo();
@@ -55,6 +58,41 @@ class MemoProcessingRightsIntegrationTest extends AbstractIntegrationTest {
         documentRepository.updateWebContentForReprocess(id, "新标题", "https://example.com/final", 200L, "hash-2");
         assertThat(revisionOf(id)).isEqualTo(before + 1);
         assertThat(statusOf(id)).isEqualTo("PENDING");
+    }
+
+    /**
+     * docs/05 §2.9 复审阻塞项 1：备忘解析文本只能由当前认领写。
+     * 覆盖旧 claim 迟到、新 claim 发布，以及“首次插入”与 purge 的先后关系。
+     */
+    @Test
+    void memoParsedText_onlyWritesUnderCurrentClaim_andPurgeBeatsFirstInsert() {
+        UUID id = seedMemo();
+        DocumentRepository.Claim claim = documentRepository.claimPending(id).orElseThrow();
+        assertThat(documentTextRepository.upsertForClaim(claim, "正文一")).isTrue();
+        assertThat(textOf(id)).isEqualTo("正文一");
+
+        // 新编辑把入库代号加一，旧任务迟到的解析文本不能再覆盖
+        assertThat(memoRepository.updateDocumentRowForMemoEdit(id, "正文二", 0)).isTrue();
+        assertThat(documentTextRepository.upsertForClaim(claim, "迟到的旧正文")).isFalse();
+        assertThat(textOf(id)).isEqualTo("正文一");
+
+        // 新任务按新代号认领后可发布新解析文本
+        DocumentRepository.Claim newClaim = documentRepository.claimPending(id).orElseThrow();
+        assertThat(documentTextRepository.upsertForClaim(newClaim, "正文二")).isTrue();
+        assertThat(textOf(id)).isEqualTo("正文二");
+
+        // 首次插入对 purge：删掉文本行再让旧 claim 首次写，purge 先提交后不能留下新行
+        jdbcClient.sql("DELETE FROM kb_document_text WHERE document_id = :id").param("id", id).update();
+        jdbcClient.sql("UPDATE kb_document SET status = 'PENDING', processing_attempts = 0 WHERE id = :id")
+                .param("id", id).update();
+        DocumentRepository.Claim firstClaim = documentRepository.claimPending(id).orElseThrow();
+        memoRepository.markPurged(id, "已清除的备忘");
+        assertThat(documentTextRepository.upsertForClaim(firstClaim, "清除后的首插")).isFalse();
+        assertThat(documentTextRepository.findContentByDocumentId(id)).isEmpty();
+    }
+
+    private String textOf(UUID id) {
+        return documentTextRepository.findContentByDocumentId(id).orElse("");
     }
 
     // ---------- helpers ----------

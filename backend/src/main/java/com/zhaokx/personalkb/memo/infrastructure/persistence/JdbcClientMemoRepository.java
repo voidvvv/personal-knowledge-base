@@ -178,6 +178,17 @@ public class JdbcClientMemoRepository implements MemoRepository {
                 .param("validFrom", asOffsetDateTime(validFrom))
                 .param("validUntil", asOffsetDateTime(validUntil))
                 .update();
+        // docs/05 §2.9：有效期是显式操作，立即覆盖可见性；已发布的元数据快照一起改，
+        // 旧切片不会被草稿有效期影响，也不会因为等重新向量化而延迟生效。
+        jdbcClient.sql("""
+                UPDATE kb_document SET published_memo_valid_from = :validFrom,
+                    published_memo_valid_until = :validUntil, updated_at = now()
+                WHERE id = :id AND source_type = 'MEMO'
+                """)
+                .param("id", id)
+                .param("validFrom", asOffsetDateTime(validFrom))
+                .param("validUntil", asOffsetDateTime(validUntil))
+                .update();
     }
 
     @Override
@@ -261,6 +272,20 @@ public class JdbcClientMemoRepository implements MemoRepository {
 
     @Override
     public void markPurged(UUID id, String tombstoneTitle) {
+        // 锁顺序（与后台入库的最终事务一致）：先锁文档所有者行，再清关联表。
+        // 后台入库先 heartbeat 锁文档行、再写解析文本/切片；这里先拿文档行，两边不会成环。
+        // 文档墓碑：标题来自正文前缀，必须一起换掉；同时让已发布代号与入库代号错开，
+        // 既有切片和迟到的后台任务都无法再冒充“当前版本”。状态置 READY 让巡检不再重排。
+        jdbcClient.sql("""
+                UPDATE kb_document SET title = :title, published_title = :title,
+                    char_count = 0, chunk_count = 0,
+                    status = 'READY', processing_attempts = 0, error_code = NULL, error_message = NULL,
+                    ingest_revision = ingest_revision + 1, updated_at = now()
+                WHERE id = :id AND source_type = 'MEMO'
+                """)
+                .param("id", id)
+                .param("title", tombstoneTitle)
+                .update();
         // 备忘本体：正文清空；归档墓碑与取代链保留（审计元数据不动）。
         jdbcClient.sql("""
                 UPDATE kb_memo SET archived_at = COALESCE(archived_at, now()), purged_at = now(),
@@ -272,17 +297,6 @@ public class JdbcClientMemoRepository implements MemoRepository {
         // 解析文本（/documents/{id}/text 与备份读取都从这里来）。
         jdbcClient.sql("UPDATE kb_document_text SET content = '', updated_at = now() WHERE document_id = :id")
                 .param("id", id)
-                .update();
-        // 文档墓碑：标题来自正文前缀，必须一起换掉；同时让已发布代号与入库代号错开，
-        // 既有切片和迟到的后台任务都无法再冒充“当前版本”。状态置 READY 让巡检不再重排。
-        jdbcClient.sql("""
-                UPDATE kb_document SET title = :title, char_count = 0, chunk_count = 0,
-                    status = 'READY', processing_attempts = 0, error_code = NULL, error_message = NULL,
-                    ingest_revision = ingest_revision + 1, updated_at = now()
-                WHERE id = :id AND source_type = 'MEMO'
-                """)
-                .param("id", id)
-                .param("title", tombstoneTitle)
                 .update();
         // 事实只清值、证据文本；有效区间、取代关系、证据位置、记录时间与状态保留（审计元数据）。
         jdbcClient.sql("""
