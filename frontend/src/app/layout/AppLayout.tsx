@@ -1,4 +1,4 @@
-import { ApiOutlined, DatabaseOutlined, FolderOutlined, HomeOutlined, MessageOutlined, MenuFoldOutlined, MenuUnfoldOutlined } from '@ant-design/icons'
+import { ApiOutlined, DatabaseOutlined, FolderOutlined, HomeOutlined, MessageOutlined, MenuFoldOutlined, MenuUnfoldOutlined, PushpinOutlined } from '@ant-design/icons'
 import { Button, Layout, Menu } from 'antd'
 import { Outlet, useLocation, useNavigate } from 'react-router'
 import { MESSAGES } from '@/i18n/zh-CN'
@@ -20,6 +20,7 @@ const NAV_ITEMS: readonly NavItem[] = [
   { key: '/', label: MESSAGES.nav.overview, icon: <HomeOutlined aria-hidden="true" /> },
   { key: '/kb', label: MESSAGES.nav.kb, icon: <DatabaseOutlined aria-hidden="true" /> },
   { key: '/documents', label: MESSAGES.nav.documents, icon: <FolderOutlined aria-hidden="true" /> },
+  { key: '/memos', label: MESSAGES.nav.memos, icon: <PushpinOutlined aria-hidden="true" /> },
   { key: '/chat', label: MESSAGES.nav.chat, icon: <MessageOutlined aria-hidden="true" /> },
   { key: '/mcp', label: MESSAGES.nav.mcp, icon: <ApiOutlined aria-hidden="true" /> },
 ]

@@ -17,15 +17,35 @@ export interface ChatCitation {
   documentExists?: boolean
   sourceType?: string | null
   recordedAt?: string | null
+  facts?: ChatFact[]
+}
+
+/** docs/05 §2.4：检索来源附带的可见事实（已确认，带有效区间与证据）。 */
+export interface ChatFact {
+  factId: string
+  subjectKey: string
+  attributeKey: string
+  valueType: string
+  valueText: string
+  validFrom: string
+  validUntil: string | null
+  recordedAt: string
+  sourceRevision: number
+  evidenceStart: number
+  evidenceEnd: number | null
+  evidenceText: string | null
 }
 
 /** 17.6.6 sources 事件的可选字段 timeFilter：解析出的时间点/范围（换算成世界时后的 ISO 字符串）。
- * 没有解析出时间（或解析失败、开关关闭）时整个字段不出现，解析为 null。 */
+ * docs/05 §2.5：status=FAILED 表示命中了时间词但解析失败（与「没有时间意图」区分）；
+ * field 写明按记录时间还是业务有效时间筛。 */
 export interface ChatTimeFilter {
-  type: 'point' | 'range'
+  type: 'point' | 'range' | 'none'
   at: string | null
   from: string | null
   to: string | null
+  field?: 'recorded' | 'valid' | 'event' | 'unknown'
+  status?: 'OK' | 'FAILED'
 }
 
 /** 7.7 done 事件里的用量。 */
@@ -90,10 +110,41 @@ function toCitations(value: unknown): ChatCitation[] {
         documentExists: record.documentExists !== false,
         sourceType: typeof record.sourceType === 'string' ? record.sourceType : null,
         recordedAt: typeof record.recordedAt === 'string' ? record.recordedAt : null,
+        facts: toFacts(record.facts),
       })
     }
   }
   return citations
+}
+
+/** docs/05 §2.4：来源事实的边界校验；字段不全的项直接丢弃，不影响正文引用。 */
+function toFacts(value: unknown): ChatFact[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+  const facts: ChatFact[] = []
+  for (const entry of value) {
+    const record = asRecord(entry)
+    if (record === null || typeof record.factId !== 'string' || typeof record.valueText !== 'string'
+      || typeof record.validFrom !== 'string' || typeof record.recordedAt !== 'string') {
+      continue
+    }
+    facts.push({
+      factId: record.factId,
+      subjectKey: String(record.subjectKey ?? ''),
+      attributeKey: String(record.attributeKey ?? ''),
+      valueType: String(record.valueType ?? 'TEXT'),
+      valueText: record.valueText,
+      validFrom: record.validFrom,
+      validUntil: typeof record.validUntil === 'string' ? record.validUntil : null,
+      recordedAt: record.recordedAt,
+      sourceRevision: typeof record.sourceRevision === 'number' ? record.sourceRevision : 0,
+      evidenceStart: typeof record.evidenceStart === 'number' ? record.evidenceStart : 0,
+      evidenceEnd: typeof record.evidenceEnd === 'number' ? record.evidenceEnd : null,
+      evidenceText: typeof record.evidenceText === 'string' ? record.evidenceText : null,
+    })
+  }
+  return facts
 }
 
 function toUsage(value: unknown): ChatUsage | null {
@@ -104,23 +155,33 @@ function toUsage(value: unknown): ChatUsage | null {
   return { promptTokens: record.promptTokens, completionTokens: record.completionTokens }
 }
 
-/** 17.6.6：timeFilter 校验（type 与对应的时刻/起止均为字符串或 null），不过按无时间过滤处理。 */
+/** 17.6.6 / docs/05 §2.5：timeFilter 校验（type 与对应的时刻/起止均为字符串或 null），
+ * 不过按无时间过滤处理；status=FAILED 时 type 可以是 none（解析失败提示）。 */
 function toTimeFilter(value: unknown): ChatTimeFilter | null {
   const record = asRecord(value)
   if (record === null) {
     return null
   }
-  const type = record.type === 'point' || record.type === 'range' ? record.type : null
+  const type = record.type === 'point' || record.type === 'range' || record.type === 'none'
+    ? record.type
+    : null
   if (type === null) {
     return null
   }
   const asIsoOrNull = (input: unknown): string | null =>
     typeof input === 'string' ? input : null
+  const field = record.field === 'recorded' || record.field === 'valid'
+    || record.field === 'event' || record.field === 'unknown'
+    ? record.field
+    : undefined
+  const status = record.status === 'OK' || record.status === 'FAILED' ? record.status : undefined
   return {
     type,
     at: asIsoOrNull(record.at),
     from: asIsoOrNull(record.from),
     to: asIsoOrNull(record.to),
+    field,
+    status,
   }
 }
 

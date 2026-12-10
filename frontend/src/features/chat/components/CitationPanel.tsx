@@ -9,28 +9,48 @@ const PREVIEW_LENGTH = 60
 
 const MEMO_SOURCE_TYPE = 'MEMO'
 
-/** 17.6.6 时间筛选横幅：时间点显示「某日 当天有效」，范围显示起止，开放端另行措辞。 */
+/** 17.6.6 / docs/05 §2.5 时间筛选横幅：解析失败单独提示；有效时间口径加前缀；
+ * 时间点显示「某日 当天有效」，范围显示起止，开放端另行措辞。 */
 function timeFilterBannerText(timeFilter: ChatTimeFilter): string {
+  if (timeFilter.status === 'FAILED') {
+    return MESSAGES.chat.timeFilterParseFailed
+  }
+  let range = ''
   if (timeFilter.type === 'point') {
     const at = formatBeijingDate(timeFilter.at)
     if (at !== null) {
-      return MESSAGES.chat.timeFilterPoint.replace('{date}', at)
+      range = MESSAGES.chat.timeFilterPoint.replace('{date}', at)
     }
   }
   if (timeFilter.type === 'range') {
     const from = timeFilter.from === null ? null : formatBeijingDate(timeFilter.from)
     const to = timeFilter.to === null ? null : formatBeijingDate(timeFilter.to)
     if (from !== null && to !== null) {
-      return MESSAGES.chat.timeFilterRange.replace('{from}', from).replace('{to}', to)
-    }
-    if (from !== null) {
-      return MESSAGES.chat.timeFilterOpenEndedFrom.replace('{from}', from)
-    }
-    if (to !== null) {
-      return MESSAGES.chat.timeFilterOpenEndedTo.replace('{to}', to)
+      range = MESSAGES.chat.timeFilterRange.replace('{from}', from).replace('{to}', to)
+    } else if (from !== null) {
+      range = MESSAGES.chat.timeFilterOpenEndedFrom.replace('{from}', from)
+    } else if (to !== null) {
+      range = MESSAGES.chat.timeFilterOpenEndedTo.replace('{to}', to)
     }
   }
-  return ''
+  if (range === '') {
+    return ''
+  }
+  return timeFilter.field === 'valid' || timeFilter.field === 'event'
+    ? MESSAGES.chat.timeFilterValidField.replace('{range}', range)
+    : range
+}
+
+/** docs/05 §2.4/§2.5：单条事实的实际有效区间（同一天午间更替会显示两段）。 */
+function factText(fact: NonNullable<ChatCitation['facts']>[number]): string {
+  const from = formatBeijingDateTime(fact.validFrom) ?? fact.validFrom
+  const to = fact.validUntil === null ? '现在' : formatBeijingDateTime(fact.validUntil) ?? fact.validUntil
+  return MESSAGES.chat.factLine
+    .replace('{subject}', fact.subjectKey)
+    .replace('{attribute}', fact.attributeKey)
+    .replace('{value}', fact.valueText)
+    .replace('{from}', from)
+    .replace('{to}', to)
 }
 
 /** 单条引用的时间文案：备忘显示记录时间（北京时间到分钟），文档显示入库日期；空值返回空串。 */
@@ -99,6 +119,14 @@ export function CitationPanel({ citations, timeFilter }: {
               {citationTimeText(citation)}
             </div>
             <div className="kb-cite-snip">{citation.content.slice(0, PREVIEW_LENGTH)}{citation.content.length > PREVIEW_LENGTH ? '…' : ''}</div>
+            {(citation.facts ?? []).map((fact) => (
+              <div key={fact.factId} className="kb-cite-fact" data-testid="citation-fact">
+                {factText(fact)}
+                {fact.evidenceText !== null && fact.evidenceText !== '' && (
+                  <span className="kb-cite-fact-evidence">（原文依据：{fact.evidenceText}）</span>
+                )}
+              </div>
+            ))}
             {citation.documentExists === false && (
               <div className="kb-cite-deleted" data-testid="citation-deleted-hint">
                 {MESSAGES.chat.documentDeleted}

@@ -6,7 +6,7 @@ import { APP_VERSION } from '@/app/version'
 import { useUiStore } from '@/stores/uiStore'
 import { AppLayout } from './AppLayout'
 
-/** 布局骨架（16.13.6/16.13.7）：五项导航、品牌标、顶栏页名、折叠按钮；折叠状态走 uiStore。 */
+/** 布局骨架（16.13.6/16.13.7）：六项导航（docs/05 增加备忘）、品牌标、顶栏页名、折叠按钮；折叠状态走 uiStore。 */
 describe('AppLayout', () => {
   const renderLayout = (initialEntry = '/') => {
     render(
@@ -18,7 +18,7 @@ describe('AppLayout', () => {
 
   it('rendersNavigationAndCollapseButton', () => {
     renderLayout()
-    for (const label of ['总览', '知识库', '文档管理', '知识库测试', 'MCP 管理']) {
+    for (const label of ['总览', '知识库', '文档管理', '备忘', '知识库测试', 'MCP 管理']) {
       expect(screen.getByRole('menuitem', { name: label })).toBeInTheDocument()
     }
     expect(screen.getByLabelText('折叠侧边栏')).toBeInTheDocument()
@@ -27,7 +27,7 @@ describe('AppLayout', () => {
   it('menuItems_renderSemanticIcons', () => {
     renderLayout()
     const menuItems = screen.getAllByRole('menuitem')
-    expect(menuItems).toHaveLength(5)
+    expect(menuItems).toHaveLength(6)
     for (const item of menuItems) {
       // 16.13.7：沿用 @ant-design/icons 线性图标（aria-hidden，不影响可访问名）。
       expect(item.querySelector('.anticon')).not.toBeNull()
