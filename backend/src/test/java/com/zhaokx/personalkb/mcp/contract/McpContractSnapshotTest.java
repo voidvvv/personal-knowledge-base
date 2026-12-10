@@ -210,6 +210,24 @@ class McpContractSnapshotTest {
         return literal.append(']').toString();
     }
 
+    /** 17.6.7 场景五参数 + 顶层 defaultAsOf 装进检索入参并执行（s7–s16 与 s1–s6 同一条链路）。 */
+    private List<RelevantChunk> searchScenario(JsonNode scenario, List<String> categoryIds, double[] queryVector) {
+        double memoMinSimilarity = scenario.has("memoMinSimilarity")
+                ? scenario.path("memoMinSimilarity").asDouble() : 0.5;
+        Integer memoMax = scenario.has("memoMaxInContext") && scenario.path("memoMaxInContext").asInt() > 0
+                ? Integer.valueOf(scenario.path("memoMaxInContext").asInt()) : null;
+        java.time.Instant asOf = java.time.Instant.parse(scenario.has("asOf")
+                ? scenario.path("asOf").asString() : fixtureRoot.path("defaultAsOf").asString());
+        java.time.Instant rangeFrom = scenario.has("rangeFrom")
+                ? java.time.Instant.parse(scenario.path("rangeFrom").asString()) : null;
+        java.time.Instant rangeUntil = scenario.has("rangeUntil")
+                ? java.time.Instant.parse(scenario.path("rangeUntil").asString()) : null;
+        return tx.execute(status -> repository.searchRelevant(
+                new RetrievalQuery(toUuids(categoryIds), queryVector,
+                        ChatRetrievalService.candidateLimitFor(categoryIds.size(), 10),
+                        0.5, memoMinSimilarity, memoMax, asOf, asOf, rangeFrom, rangeUntil, 5)));
+    }
+
     /** 16.9 契约主用例：16 场景，s1–s6 原样、s7–s16 带来源类型与记录时间，与 TS 侧快照逐条对比。 */
     @Test
     void snapshotMatchesTsSideAcrossFixtureScenarios() throws Exception {
@@ -229,20 +247,7 @@ class McpContractSnapshotTest {
                 categoryIds.add(id.asString());
             }
             // 17.6.7 场景五参数 + 顶层 defaultAsOf（项目经理 2026-12-10 确认：无时间点场景读夹具，不取当前时间）
-            double memoMinSimilarity = scenario.has("memoMinSimilarity")
-                    ? scenario.path("memoMinSimilarity").asDouble() : 0.5;
-            Integer memoMax = scenario.has("memoMaxInContext") && scenario.path("memoMaxInContext").asInt() > 0
-                    ? Integer.valueOf(scenario.path("memoMaxInContext").asInt()) : null;
-            java.time.Instant asOf = java.time.Instant.parse(scenario.has("asOf")
-                    ? scenario.path("asOf").asString() : fixtureRoot.path("defaultAsOf").asString());
-            java.time.Instant rangeFrom = scenario.has("rangeFrom")
-                    ? java.time.Instant.parse(scenario.path("rangeFrom").asString()) : null;
-            java.time.Instant rangeUntil = scenario.has("rangeUntil")
-                    ? java.time.Instant.parse(scenario.path("rangeUntil").asString()) : null;
-            List<RelevantChunk> rows = tx.execute(status -> repository.searchRelevant(
-                    new RetrievalQuery(toUuids(categoryIds), queryVector,
-                            ChatRetrievalService.candidateLimitFor(categoryIds.size(), 10),
-                            0.5, memoMinSimilarity, memoMax, asOf, asOf, rangeFrom, rangeUntil, 5)));
+            List<RelevantChunk> rows = searchScenario(scenario, categoryIds, queryVector);
             List<RetrievedChunk> ranked = ChatRetrievalService.rank(ChatRetrievalService.dedupByContent(rows));
             // 两侧各自的单元断言（17.6.7/18.8 期望表）：s7–s16 返回哪些条、什么顺序
             if (EXPECTED_KEYS.containsKey(scenarioId)) {
