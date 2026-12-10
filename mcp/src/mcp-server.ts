@@ -5,9 +5,11 @@ import type { EmbedClient } from './zhipu';
 import {
   candidateLimitFor,
   filterExistingCategories,
+  findMemoFacts,
   listKnowledgeBases,
   matchCategories,
   searchChunksInCategories,
+  type MemoFactRow,
   type RetrievedChunk,
 } from './retrieval';
 import {
@@ -47,7 +49,7 @@ interface MatchedCategoryPayload {
   similarity: number;
 }
 
-/** 工具出参的切片形状（16.4，里程碑五之前不变）；不带 sourceType/recordedAt。 */
+/** 工具出参的切片形状（16.4 + docs/05 §2.4）：带来源类型、记录时间与可见事实。 */
 interface ToolChunk {
   rank: number;
   similarity: number;
@@ -57,6 +59,30 @@ interface ToolChunk {
   documentTitle: string;
   headingPath: string;
   content: string;
+  sourceType: string;
+  recordedAt: string | null;
+  facts: MemoFactRow[];
+}
+
+/** docs/05 §2.5：可选时间参数；不传时维持原来的「当前」语义。 */
+interface TimeArgs {
+  asOf?: string;
+  timeField?: 'recorded' | 'valid' | 'event' | 'unknown';
+  recordedFrom?: string;
+  recordedUntil?: string;
+  validFrom?: string;
+  validUntil?: string;
+}
+
+interface SearchArgs extends TimeArgs {
+  question: string;
+  limit?: number;
+}
+
+interface SearchInArgs extends TimeArgs {
+  question: string;
+  knowledgeBaseIds: string[];
+  limit?: number;
 }
 
 interface SearchPayload {
@@ -75,8 +101,14 @@ function memoMaxOrNull(configured: number): number | null {
   return configured > 0 ? configured : null;
 }
 
-/** 里程碑五之前工具出参保持原 8 字段（18.2：出参变化归工具定义批次）；契约快照用全字段。 */
-function toToolChunks(chunks: readonly RetrievedChunk[]): ToolChunk[] {
+/** 工具出参带上来源类型、记录时间与可见事实（docs/05 §2.4/§2.6）。 */
+function toToolChunks(chunks: readonly RetrievedChunk[], facts: readonly MemoFactRow[]): ToolChunk[] {
+  const factsByDocument = new Map<string, MemoFactRow[]>();
+  for (const fact of facts) {
+    const list = factsByDocument.get(fact.documentId) ?? [];
+    list.push(fact);
+    factsByDocument.set(fact.documentId, list);
+  }
   return chunks.map((chunk) => ({
     rank: chunk.rank,
     similarity: chunk.similarity,
@@ -86,7 +118,71 @@ function toToolChunks(chunks: readonly RetrievedChunk[]): ToolChunk[] {
     documentTitle: chunk.documentTitle,
     headingPath: chunk.headingPath,
     content: chunk.content,
+    sourceType: chunk.sourceType,
+    recordedAt: chunk.recordedAt,
+    facts: factsByDocument.get(chunk.documentId) ?? [],
   }));
+}
+
+/** 北京时间日期（YYYY-MM-DD）或带时区的 ISO 时刻 → Date；日期按当天 00:00 / 次日 00:00 换算。 */
+function parseTimeParam(raw: string | undefined, role: 'point' | 'from' | 'until'): Date | null {
+  if (raw === undefined || raw === '') {
+    return null;
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const base = Date.parse(raw + 'T00:00:00+08:00');
+    if (Number.isNaN(base)) {
+      throw new ToolError('INVALID_PARAMS', `时间参数不合法：${raw}`);
+    }
+    if (role === 'until') {
+      return new Date(base + 24 * 3600 * 1000);
+    }
+    if (role === 'point') {
+      return new Date(base + 24 * 3600 * 1000 - 1000);
+    }
+    return new Date(base);
+  }
+  const parsed = Date.parse(raw);
+  if (Number.isNaN(parsed)) {
+    throw new ToolError('INVALID_PARAMS', `时间参数不合法：${raw}`);
+  }
+  return new Date(parsed);
+}
+
+function resolveTime(args: TimeArgs): {
+  asOf: Date;
+  asOfDayStart: Date;
+  rangeFrom: Date | null;
+  rangeUntil: Date | null;
+  validRangeFrom: Date | null;
+  validRangeUntil: Date | null;
+  historyMode: boolean;
+} {
+  const asOf = args.timeField === 'unknown'
+    ? new Date()
+    : parseTimeParam(args.asOf, 'point') ?? new Date();
+  const dateOnly = args.asOf !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(args.asOf);
+  const historyMode = args.timeField === 'valid' || args.timeField === 'event';
+  if (historyMode) {
+    return {
+      asOf,
+      asOfDayStart: dateOnly ? parseTimeParam(args.asOf, 'from') ?? asOf : asOf,
+      rangeFrom: null,
+      rangeUntil: null,
+      validRangeFrom: parseTimeParam(args.validFrom ?? args.recordedFrom, 'from'),
+      validRangeUntil: parseTimeParam(args.validUntil ?? args.recordedUntil, 'until'),
+      historyMode: true,
+    };
+  }
+  return {
+    asOf,
+    asOfDayStart: dateOnly ? parseTimeParam(args.asOf, 'from') ?? asOf : asOf,
+    rangeFrom: parseTimeParam(args.recordedFrom ?? args.validFrom, 'from'),
+    rangeUntil: parseTimeParam(args.recordedUntil ?? args.validUntil, 'until'),
+    validRangeFrom: null,
+    validRangeUntil: null,
+    historyMode: false,
+  };
 }
 
 export function createKbMcpServer(context: ToolRequestContext): McpServer {
@@ -106,19 +202,19 @@ export function createKbMcpServer(context: ToolRequestContext): McpServer {
   return server;
 }
 
-async function searchAutoMatch(context: ToolRequestContext, args: { question: string; limit?: number }): Promise<SearchPayload> {
+async function searchAutoMatch(context: ToolRequestContext, args: SearchArgs): Promise<SearchPayload> {
   const vector = await context.embed.embed(args.question);
   const matched = await matchCategories(context.client, {
     queryVector: vector,
     topN: context.config.matchTopN,
     minSimilarity: context.config.matchMinSimilarity,
+    embeddingModel: context.config.embeddingModel,
   });
   if (matched.length === 0) {
     return { matchedKnowledgeBases: [], chunks: [], message: NO_MATCH_MESSAGE };
   }
   const topK = args.limit ?? context.config.ragTopK;
-  // 16.9“时间”行：判断有效的时刻由调用方在一次请求里取一次传给 SQL，SQL 不写 now()。
-  const asOf = new Date();
+  const time = resolveTime(args);
   const chunks = await searchChunksInCategories(context.client, {
     categoryIds: matched.map((item) => item.id),
     queryVector: vector,
@@ -126,23 +222,33 @@ async function searchAutoMatch(context: ToolRequestContext, args: { question: st
     minSimilarity: context.config.ragMinSimilarity,
     memoMinSimilarity: context.config.ragMemoMinSimilarity,
     memoMax: memoMaxOrNull(context.config.ragMemoMaxInContext),
-    asOf,
-    asOfDayStart: asOf,
-    rangeFrom: null,
-    rangeUntil: null,
+    asOf: time.asOf,
+    asOfDayStart: time.asOfDayStart,
+    rangeFrom: time.rangeFrom,
+    rangeUntil: time.rangeUntil,
     topK,
+    embeddingModel: context.config.embeddingModel,
+    validRangeFrom: time.validRangeFrom,
+    validRangeUntil: time.validRangeUntil,
+    historyMode: time.historyMode,
   });
-  return { matchedKnowledgeBases: matched, chunks: toToolChunks(chunks), message: null };
+  const facts = await findMemoFacts(context.client, {
+    documentIds: chunks.map((chunk) => chunk.documentId),
+    asOf: time.asOf,
+    validFrom: time.validRangeFrom,
+    validUntil: time.validRangeUntil,
+  });
+  return { matchedKnowledgeBases: matched, chunks: toToolChunks(chunks, facts), message: null };
 }
 
-async function searchInCategories(context: ToolRequestContext, args: { question: string; knowledgeBaseIds: string[]; limit?: number }): Promise<SearchPayload> {
+async function searchInCategories(context: ToolRequestContext, args: SearchInArgs): Promise<SearchPayload> {
   const missing = await filterExistingCategories(context.client, args.knowledgeBaseIds);
   if (missing.length > 0) {
     throw new ToolError('KB_NOT_FOUND', categoryNotFoundMessage(missing));
   }
   const vector = await context.embed.embed(args.question);
   const topK = args.limit ?? context.config.ragTopK;
-  const asOf = new Date();
+  const time = resolveTime(args);
   const chunks = await searchChunksInCategories(context.client, {
     categoryIds: args.knowledgeBaseIds,
     queryVector: vector,
@@ -150,13 +256,23 @@ async function searchInCategories(context: ToolRequestContext, args: { question:
     minSimilarity: context.config.ragMinSimilarity,
     memoMinSimilarity: context.config.ragMemoMinSimilarity,
     memoMax: memoMaxOrNull(context.config.ragMemoMaxInContext),
-    asOf,
-    asOfDayStart: asOf,
-    rangeFrom: null,
-    rangeUntil: null,
+    asOf: time.asOf,
+    asOfDayStart: time.asOfDayStart,
+    rangeFrom: time.rangeFrom,
+    rangeUntil: time.rangeUntil,
     topK,
+    embeddingModel: context.config.embeddingModel,
+    validRangeFrom: time.validRangeFrom,
+    validRangeUntil: time.validRangeUntil,
+    historyMode: time.historyMode,
   });
-  return { chunks: toToolChunks(chunks), message: null };
+  const facts = await findMemoFacts(context.client, {
+    documentIds: chunks.map((chunk) => chunk.documentId),
+    asOf: time.asOf,
+    validFrom: time.validRangeFrom,
+    validUntil: time.validRangeUntil,
+  });
+  return { chunks: toToolChunks(chunks, facts), message: null };
 }
 
 async function listAll(context: ToolRequestContext): Promise<ListPayload> {

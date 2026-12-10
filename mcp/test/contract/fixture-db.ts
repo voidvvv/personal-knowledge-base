@@ -129,13 +129,19 @@ export function fixtureDbUrl(): string {
   return url.toString();
 }
 
-/** 应用主应用迁移 V1–V8（两侧装同一份迁移，保证表结构完全一致；17.6.7：迁移清单已含 V7/V8）。 */
+/** 应用主应用迁移 V1–V11，按版本号数值排序（V10/V11 不能排到 V1 前面）。 */
 async function applyMigrations(client: pg.Client): Promise<void> {
   const migrationsDir = path.join(fixturesDir(), '..', '..', '..', 'backend', 'src', 'main', 'resources', 'db', 'migration');
-  const files = readdirSync(migrationsDir).filter((name) => /^V\d+__.*\.sql$/.test(name)).sort();
+  const files = readdirSync(migrationsDir)
+    .filter((name) => /^V\d+__.*\.sql$/.test(name))
+    .sort((left, right) => migrationVersion(left) - migrationVersion(right));
   for (const name of files) {
     await client.query(readFileSync(path.join(migrationsDir, name), 'utf8'));
   }
+}
+
+function migrationVersion(name: string): number {
+  return Number(name.slice(1, name.indexOf('__')));
 }
 
 async function insertFixtureData(client: pg.Client, fixture: ContractFixture): Promise<void> {

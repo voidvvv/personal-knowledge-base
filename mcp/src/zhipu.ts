@@ -5,8 +5,9 @@ export interface EmbedClient {
 }
 
 const EMBEDDINGS_URL = 'https://open.bigmodel.cn/api/paas/v4/embeddings';
-const MODEL = 'embedding-3';
-const DIMENSIONS = 1024;
+/** 仓库默认；运行时由 env 的 EMBEDDING_MODEL / EMBEDDING_DIMENSIONS 注入（docs/05 §2.6）。 */
+const DEFAULT_MODEL = 'embedding-3';
+const DEFAULT_DIMENSIONS = 1024;
 const TIMEOUT_MS = 15_000;
 const RETRY_BACKOFF_MS = 1_000;
 const MAX_RETRIES = 1;
@@ -28,14 +29,15 @@ class ZhipuError extends Error {
   }
 }
 
-export function createEmbedClient(apiKey: string): EmbedClient {
+export function createEmbedClient(apiKey: string, model: string = DEFAULT_MODEL,
+    dimensions: number = DEFAULT_DIMENSIONS): EmbedClient {
   return {
     async embed(question: string): Promise<number[]> {
       validateQuestion(question);
       let lastError: ZhipuError | null = null;
       for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
         try {
-          return await embedOnce(apiKey, question);
+          return await embedOnce(apiKey, model, dimensions, question);
         } catch (error: unknown) {
           const zhipuError = asZhipuError(error);
           lastError = zhipuError;
@@ -50,14 +52,15 @@ export function createEmbedClient(apiKey: string): EmbedClient {
   };
 }
 
-async function embedOnce(apiKey: string, question: string): Promise<number[]> {
+async function embedOnce(apiKey: string, model: string, dimensions: number,
+    question: string): Promise<number[]> {
   const response = await fetch(EMBEDDINGS_URL, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`,
     },
-    body: JSON.stringify({ model: MODEL, input: [question], dimensions: DIMENSIONS }),
+    body: JSON.stringify({ model, input: [question], dimensions }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (response.status === 401 || response.status === 402) {
@@ -69,7 +72,7 @@ async function embedOnce(apiKey: string, question: string): Promise<number[]> {
   if (!response.ok) {
     throw new ZhipuError('invalid', `HTTP ${response.status}`, response.status);
   }
-  return parseEmbedding(await response.json());
+  return parseEmbedding(await response.json(), dimensions);
 }
 
 function validateQuestion(question: string): void {
@@ -78,14 +81,14 @@ function validateQuestion(question: string): void {
   }
 }
 
-function parseEmbedding(payload: unknown): number[] {
+function parseEmbedding(payload: unknown, dimensions: number): number[] {
   const root = asRecord(payload);
   const data = root['data'];
   if (!Array.isArray(data) || data.length !== 1) {
     throw new ZhipuError('invalid', '响应缺少 data 数组', null);
   }
   const embedding = asRecord(data[0] as unknown)['embedding'];
-  if (!Array.isArray(embedding) || embedding.length !== DIMENSIONS) {
+  if (!Array.isArray(embedding) || embedding.length !== dimensions) {
     throw new ZhipuError('invalid', DIMENSION_MISMATCH, null);
   }
   const vector: number[] = [];

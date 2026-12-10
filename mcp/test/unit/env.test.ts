@@ -30,7 +30,17 @@ describe('配置解析（02·16.3/16.4 参数表）', () => {
       ragMemoMaxInContext: 0,
       ragCandidateLimit: 10,
       rateLimitPerMin: 60,
+      embeddingModel: 'embedding-3',
+      embeddingDimensions: 1024,
     });
+  });
+
+  it('向量模型对齐仓库配置：缺失时用默认，显式配置生效', () => {
+    const config = parseConfig(envWith({ EMBEDDING_MODEL: 'embedding-2', EMBEDDING_DIMENSIONS: '512' }));
+    expect(config.embeddingModel).toBe('embedding-2');
+    expect(config.embeddingDimensions).toBe(512);
+    expect(() => parseConfig(envWith({ EMBEDDING_DIMENSIONS: '0' })))
+      .toThrow(/EMBEDDING_DIMENSIONS/);
   });
 
   it('超范围的配置报错并带变量名', () => {

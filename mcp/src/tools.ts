@@ -18,12 +18,25 @@ const KB_IDS_DESC = '目标知识库的 id 列表（UUID，1-10 个；可先调�
 const QUESTION_INVALID = 'question 参数非法：必填，长度须为 1-4000 字符';
 const LIMIT_INVALID = 'limit 参数非法：须为 1-10 的整数';
 
+/** docs/05 §2.5：可选时间参数；不传时按原来的「当前」语义。 */
+const TIME_DESC = '可选时间参数：YYYY-MM-DD 或带时区的 ISO 时刻；只给日期按北京时间换算';
+const timeFields = {
+  asOf: z.string().optional().describe('时间点：看那一刻有效/记下的内容。' + TIME_DESC),
+  timeField: z.enum(['recorded', 'valid', 'event', 'unknown']).optional()
+    .describe('时间口径：recorded=记录时间，valid=业务有效时间，event=事情发生时间，unknown=不筛。'),
+  recordedFrom: z.string().optional().describe('记录时间范围起点（含）。' + TIME_DESC),
+  recordedUntil: z.string().optional().describe('记录时间范围终点（不含）。' + TIME_DESC),
+  validFrom: z.string().optional().describe('业务有效时间范围起点（含）。' + TIME_DESC),
+  validUntil: z.string().optional().describe('业务有效时间范围终点（不含）。' + TIME_DESC),
+};
+
 export const searchSchema = {
   question: z.string().min(1, QUESTION_INVALID).max(4000, QUESTION_INVALID)
     .describe(QUESTION_DESC),
   limit: z.number().int(LIMIT_INVALID).min(1, LIMIT_INVALID).max(LIMIT_MAX, LIMIT_INVALID)
     .optional()
     .describe(LIMIT_DESC),
+  ...timeFields,
 };
 
 export const searchInSchema = {
@@ -36,6 +49,7 @@ export const searchInSchema = {
   limit: z.number().int(LIMIT_INVALID).min(1, LIMIT_INVALID).max(LIMIT_MAX, LIMIT_INVALID)
     .optional()
     .describe(LIMIT_DESC),
+  ...timeFields,
 };
 
 export const listSchema = {};

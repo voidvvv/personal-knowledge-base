@@ -65,11 +65,24 @@ WITH nearest AS MATERIALIZED (
     JOIN kb_category c ON c.id = k.category_id
     LEFT JOIN kb_memo m ON m.document_id = d.id
     WHERE k.category_id = ANY(CAST($2 AS uuid[]))
+      AND (CAST($12 AS text) IS NULL OR k.embedding_model = CAST($12 AS text))
       AND (d.source_type <> 'MEMO' OR (
-            d.created_at <= CAST($7 AS timestamptz)
-          AND (m.valid_from   IS NULL OR m.valid_from   <= CAST($7 AS timestamptz))
-          AND (m.valid_until IS NULL OR m.valid_until >  CAST($11 AS timestamptz))
-          AND (m.superseded_by IS NULL OR m.superseded_at > CAST($11 AS timestamptz))))
+            m.archived_at IS NULL
+        AND d.published_ingest_revision = d.ingest_revision
+        AND (
+            ((CAST($13 AS timestamptz) IS NOT NULL OR CAST($14 AS timestamptz) IS NOT NULL)
+             AND (CAST($14 AS timestamptz) IS NULL OR m.valid_from IS NULL
+                  OR m.valid_from < CAST($14 AS timestamptz))
+             AND (CAST($13 AS timestamptz) IS NULL OR m.valid_until IS NULL
+                  OR m.valid_until > CAST($13 AS timestamptz))
+             AND (m.superseded_by IS NULL OR m.superseded_at > CAST($13 AS timestamptz)))
+            OR
+            ((CAST($13 AS timestamptz) IS NULL AND CAST($14 AS timestamptz) IS NULL)
+             AND (CAST($15 AS boolean) IS TRUE OR d.created_at <= CAST($7 AS timestamptz))
+             AND (m.valid_from   IS NULL OR m.valid_from   <= CAST($7 AS timestamptz))
+             AND (m.valid_until IS NULL OR m.valid_until >  CAST($11 AS timestamptz))
+             AND (m.superseded_by IS NULL OR m.superseded_at > CAST($11 AS timestamptz)))
+        )))
       AND (CAST($8 AS timestamptz) IS NULL OR d.created_at >= CAST($8 AS timestamptz))
       AND (CAST($9 AS timestamptz) IS NULL OR d.created_at <  CAST($9 AS timestamptz))
     ORDER BY k.embedding <=> CAST($1 AS vector)
@@ -105,6 +118,7 @@ WITH nearest AS MATERIALIZED (
            1 - (e.embedding <=> CAST($1 AS vector)) AS similarity
     FROM kb_category_embedding e
     JOIN kb_category c ON c.id = e.category_id
+    WHERE (CAST($4 AS text) IS NULL OR e.embedding_model = CAST($4 AS text))
     ORDER BY e.embedding <=> CAST($1 AS vector)
     LIMIT $2
 )
@@ -140,6 +154,13 @@ export interface SearchParams {
   rangeFrom: Date | null;
   rangeUntil: Date | null;
   topK: number;
+  /** docs/05 §2.6：只召回同一向量模型写入的候选；null 表示不隔离（契约夹具用）。 */
+  embeddingModel?: string | null;
+  /** docs/05 §2.5：业务有效区间求交参数（历史口径）；null 表示不按有效区间筛。 */
+  validRangeFrom?: Date | null;
+  validRangeUntil?: Date | null;
+  /** true 时历史口径不再额外套「当前有效」的记录时间条件。 */
+  historyMode?: boolean;
 }
 
 /** 多库向量检索：事务内 SET LOCAL + 物化 CTE，输出已按 16.9 排序。 */
@@ -160,6 +181,10 @@ export async function searchChunksInCategories(client: DbClient, params: SearchP
         params.rangeUntil,
         params.topK,
         asOfDayStart,
+        params.embeddingModel ?? null,
+        params.validRangeFrom ?? null,
+        params.validRangeUntil ?? null,
+        params.historyMode ?? false,
       ]);
       return dedupAndRank(rows.map(mapChunkRow));
     });
@@ -212,10 +237,11 @@ export function dedupAndRank(rows: readonly RetrievedChunk[]): RetrievedChunk[] 
   return result;
 }
 
-export interface MatchParams {
-  queryVector: readonly number[];
+export interface MatchParams {  queryVector: readonly number[];
   topN: number;
   minSimilarity: number;
+  /** docs/05 §2.6：描述向量也按模型隔离；null/省略时不隔离。 */
+  embeddingModel?: string | null;
 }
 
 /** 自动匹配（16.4 工具一）：描述向量最相似的 topN 个库，阈值外滤，不过线一个都不留。 */
@@ -226,6 +252,7 @@ export async function matchCategories(client: DbClient, params: MatchParams): Pr
         toVectorLiteral(params.queryVector),
         params.topN,
         params.minSimilarity,
+        params.embeddingModel ?? null,
       ]);
       return rows.map((row) => ({
         id: String(row.id),
@@ -281,6 +308,81 @@ export async function filterExistingCategories(client: DbClient, ids: readonly s
 
 interface ExistsRow {
   id: string;
+}
+
+/** docs/05 §2.4：检索结果附带的可见事实（已确认、按查询口径筛过）。 */
+export interface MemoFactRow {
+  factId: string;
+  documentId: string;
+  subjectKey: string;
+  attributeKey: string;
+  valueType: string;
+  valueText: string;
+  validFrom: string;
+  validUntil: string | null;
+  recordedAt: string;
+  sourceRevision: number;
+  evidenceStart: number;
+  evidenceEnd: number | null;
+  evidenceText: string | null;
+}
+
+const FACTS_SQL = `
+SELECT id, document_id, subject_key, attribute_key, value_type, value_text,
+       valid_from, valid_until, recorded_at, source_revision,
+       evidence_start, evidence_end, evidence_text
+FROM kb_memo_fact
+WHERE document_id = ANY(CAST($1 AS uuid[])) AND status = 'CONFIRMED'
+  AND (
+      (CAST($2 AS timestamptz) IS NOT NULL OR CAST($3 AS timestamptz) IS NOT NULL)
+      AND (CAST($3 AS timestamptz) IS NULL OR valid_from < CAST($3 AS timestamptz))
+      AND (CAST($2 AS timestamptz) IS NULL OR valid_until IS NULL
+           OR valid_until > CAST($2 AS timestamptz))
+    OR
+      (CAST($2 AS timestamptz) IS NULL AND CAST($3 AS timestamptz) IS NULL
+       AND valid_from <= CAST($4 AS timestamptz)
+       AND (valid_until IS NULL OR valid_until > CAST($4 AS timestamptz)))
+  )
+ORDER BY document_id ASC, valid_from DESC, recorded_at DESC`;
+
+/** docs/05 §2.5：历史范围按有效区间求交；没有范围时取某一时刻可见的事实。 */
+export async function findMemoFacts(client: DbClient, params: {
+  documentIds: readonly string[];
+  asOf: Date;
+  validFrom?: Date | null;
+  validUntil?: Date | null;
+}): Promise<MemoFactRow[]> {
+  if (params.documentIds.length === 0) {
+    return [];
+  }
+  try {
+    const rows = await client.query<Record<string, unknown>>(FACTS_SQL, [
+      params.documentIds,
+      params.validFrom ?? null,
+      params.validUntil ?? null,
+      params.asOf,
+    ]);
+    return rows.map((row) => ({
+      factId: String(row.id),
+      documentId: String(row.document_id),
+      subjectKey: String(row.subject_key),
+      attributeKey: String(row.attribute_key),
+      valueType: String(row.value_type),
+      valueText: String(row.value_text),
+      validFrom: new Date(row.valid_from as string | Date).toISOString(),
+      validUntil: row.valid_until === null ? null : new Date(row.valid_until as string | Date).toISOString(),
+      recordedAt: new Date(row.recorded_at as string | Date).toISOString(),
+      sourceRevision: Number(row.source_revision),
+      evidenceStart: Number(row.evidence_start),
+      evidenceEnd: row.evidence_end === null ? null : Number(row.evidence_end),
+      evidenceText: row.evidence_text === null ? null : String(row.evidence_text),
+    }));
+  } catch (error: unknown) {
+    if (error instanceof ToolError) {
+      throw error;
+    }
+    throw new ToolError('SQL_FAILED', SQL_FAILED_MESSAGE);
+  }
 }
 
 /** 1024 维数组 → pgvector 文本字面量（16.6，与 Java 侧 PGvector 等价）。 */

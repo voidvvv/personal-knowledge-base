@@ -12,6 +12,9 @@ export interface Env {
   RAG_MEMO_MIN_SIMILARITY: string;
   RAG_MEMO_MAX_IN_CONTEXT: string;
   MCP_RATE_LIMIT_PER_MIN: string;
+  /** docs/05 §2.6：与主应用 app.zhipu.embedding-model / embedding-dimensions 对齐的仓库配置。 */
+  EMBEDDING_MODEL?: string;
+  EMBEDDING_DIMENSIONS?: string;
 }
 
 // 解析后的运行配置（数字参数带默认值与边界校验，02·16.3/16.4）。
@@ -24,6 +27,8 @@ export interface McpConfig {
   ragMemoMaxInContext: number;
   ragCandidateLimit: number;
   rateLimitPerMin: number;
+  embeddingModel: string;
+  embeddingDimensions: number;
 }
 
 function parseNumberVar(raw: string | undefined, name: string, fallback: number): number {
@@ -59,5 +64,11 @@ export function parseConfig(env: Env): McpConfig {
     ragMemoMaxInContext: requireNonNegativeInt(parseNumberVar(env.RAG_MEMO_MAX_IN_CONTEXT, 'RAG_MEMO_MAX_IN_CONTEXT', 0), 'RAG_MEMO_MAX_IN_CONTEXT'),
     ragCandidateLimit: requireRange(parseNumberVar(env.RAG_CANDIDATE_LIMIT, 'RAG_CANDIDATE_LIMIT', 10), 1, 50, 'RAG_CANDIDATE_LIMIT'),
     rateLimitPerMin: requireRange(parseNumberVar(env.MCP_RATE_LIMIT_PER_MIN, 'MCP_RATE_LIMIT_PER_MIN', 60), 1, 100000, 'MCP_RATE_LIMIT_PER_MIN'),
+    // docs/05 §2.6：默认与主应用一致；不在代码里硬编码成不可配置的常量。
+    embeddingModel: env.EMBEDDING_MODEL === undefined || env.EMBEDDING_MODEL === ''
+      ? 'embedding-3'
+      : env.EMBEDDING_MODEL,
+    embeddingDimensions: requireRange(
+      parseNumberVar(env.EMBEDDING_DIMENSIONS, 'EMBEDDING_DIMENSIONS', 1024), 1, 8192, 'EMBEDDING_DIMENSIONS'),
   };
 }
