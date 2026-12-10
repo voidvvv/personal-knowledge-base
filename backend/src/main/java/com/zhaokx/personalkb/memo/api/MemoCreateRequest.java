@@ -11,5 +11,6 @@ public record MemoCreateRequest(
         UUID categoryId,
         String validFrom,
         String validUntil,
+        String occurredAt,
         String kind) {
 }

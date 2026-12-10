@@ -28,6 +28,8 @@ const timeFields = {
   recordedUntil: z.string().optional().describe('记录时间范围终点（不含）。' + TIME_DESC),
   validFrom: z.string().optional().describe('业务有效时间范围起点（含）。' + TIME_DESC),
   validUntil: z.string().optional().describe('业务有效时间范围终点（不含）。' + TIME_DESC),
+  occurredFrom: z.string().optional().describe('事件发生时间范围起点（含）。' + TIME_DESC),
+  occurredUntil: z.string().optional().describe('事件发生时间范围终点（不含）。' + TIME_DESC),
 };
 
 export const searchSchema = {

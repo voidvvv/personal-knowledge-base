@@ -13,6 +13,7 @@ class ErrorCodeTest {
 
     private static final Map<String, Integer> EXPECTED = expectedStatuses();
 
+    @SuppressWarnings("checkstyle:MethodLength")
     private static Map<String, Integer> expectedStatuses() {
         Map<String, Integer> m = new LinkedHashMap<>();
         m.put("OK", 200);

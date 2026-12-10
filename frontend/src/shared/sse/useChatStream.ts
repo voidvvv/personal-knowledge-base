@@ -17,6 +17,8 @@ export interface ChatCitation {
   documentExists?: boolean
   sourceType?: string | null
   recordedAt?: string | null
+  /** docs/05 §8：事件发生时间；老数据为空。 */
+  occurredAt?: string | null
   facts?: ChatFact[]
   /** docs/05 §3：消息查询里标出这条召回资料是否在回答中被实际引用（实时流不带）。 */
   referenced?: boolean
@@ -112,6 +114,7 @@ function toCitations(value: unknown): ChatCitation[] {
         documentExists: record.documentExists !== false,
         sourceType: typeof record.sourceType === 'string' ? record.sourceType : null,
         recordedAt: typeof record.recordedAt === 'string' ? record.recordedAt : null,
+        occurredAt: typeof record.occurredAt === 'string' ? record.occurredAt : null,
         facts: toFacts(record.facts),
       })
     }

@@ -38,6 +38,7 @@ public class MemoFactService {
     }
 
     @Transactional
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public MemoFact create(UUID memoId, String rawSubjectKey, String rawAttributeKey, String rawValueType,
             String rawValueText, Instant validFrom, Instant validUntil, Integer evidenceStart,
             Integer evidenceEnd, String evidenceText, boolean confirm) {

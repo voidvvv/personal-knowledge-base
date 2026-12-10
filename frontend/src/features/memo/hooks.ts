@@ -34,8 +34,8 @@ export function useCreateMemo() {
 export function useUpdateMemo() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (args: { id: string; version: number; content: string }) =>
-      updateMemo(args.id, { version: args.version, content: args.content }),
+    mutationFn: (args: { id: string; version: number; content: string; occurredAt?: string }) =>
+      updateMemo(args.id, { version: args.version, content: args.content, occurredAt: args.occurredAt }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [MEMOS_KEY] }),
   })
 }

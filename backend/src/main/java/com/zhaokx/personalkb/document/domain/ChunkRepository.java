@@ -67,24 +67,40 @@ public interface ChunkRepository {
             Instant validRangeFrom,
             Instant validRangeUntil,
             boolean historyMode,
-            String queryEmbeddingModel) {
+            String queryEmbeddingModel,
+            Instant occurredFrom,
+            Instant occurredUntil) {
 
         /** 兼容旧构造：按记录时间范围、当前有效口径（docs/05 §2.5 之前的调用）。 */
+        @SuppressWarnings("checkstyle:ParameterNumber")
         public RetrievalQuery(List<UUID> categoryIds, double[] queryVector, int candidateLimit,
                 double minSimilarity, double memoMinSimilarity, Integer memoMax, Instant asOf,
                 Instant asOfDayStart, Instant rangeFrom, Instant rangeUntil, int topK) {
             this(categoryIds, queryVector, candidateLimit, minSimilarity, memoMinSimilarity, memoMax,
-                    asOf, asOfDayStart, rangeFrom, rangeUntil, topK, null, null, false, null);
+                    asOf, asOfDayStart, rangeFrom, rangeUntil, topK, null, null, false, null, null, null);
         }
 
         /** 不按模型隔离候选的旧构造（历史契约夹具用同一模型）。 */
+        @SuppressWarnings("checkstyle:ParameterNumber")
         public RetrievalQuery(List<UUID> categoryIds, double[] queryVector, int candidateLimit,
                 double minSimilarity, double memoMinSimilarity, Integer memoMax, Instant asOf,
                 Instant asOfDayStart, Instant rangeFrom, Instant rangeUntil, int topK,
                 Instant validRangeFrom, Instant validRangeUntil, boolean historyMode) {
             this(categoryIds, queryVector, candidateLimit, minSimilarity, memoMinSimilarity, memoMax,
                     asOf, asOfDayStart, rangeFrom, rangeUntil, topK, validRangeFrom, validRangeUntil,
-                    historyMode, null);
+                    historyMode, null, null, null);
+        }
+
+        /** 带向量模型、不带事件时间的构造（docs/05 §2.6/§3 的调用）。 */
+        @SuppressWarnings("checkstyle:ParameterNumber")
+        public RetrievalQuery(List<UUID> categoryIds, double[] queryVector, int candidateLimit,
+                double minSimilarity, double memoMinSimilarity, Integer memoMax, Instant asOf,
+                Instant asOfDayStart, Instant rangeFrom, Instant rangeUntil, int topK,
+                Instant validRangeFrom, Instant validRangeUntil, boolean historyMode,
+                String queryEmbeddingModel) {
+            this(categoryIds, queryVector, candidateLimit, minSimilarity, memoMinSimilarity, memoMax,
+                    asOf, asOfDayStart, rangeFrom, rangeUntil, topK, validRangeFrom, validRangeUntil,
+                    historyMode, queryEmbeddingModel, null, null);
         }
     }
 
@@ -95,12 +111,21 @@ public interface ChunkRepository {
      */
     record RelevantChunk(Chunk chunk, String documentTitle, String categoryName, double similarity,
             SourceType sourceType, Instant recordedAt, int documentVersion, Instant memoValidFrom,
-            Instant memoValidUntil) {
+            Instant memoValidUntil, Instant memoOccurredAt, boolean hasDocuments) {
 
         /** 兼容旧构造：没有版本/区间（只看内容去重的旧调用与单测）。 */
         public RelevantChunk(Chunk chunk, String documentTitle, String categoryName, double similarity,
                 SourceType sourceType, Instant recordedAt) {
-            this(chunk, documentTitle, categoryName, similarity, sourceType, recordedAt, 0, null, null);
+            this(chunk, documentTitle, categoryName, similarity, sourceType, recordedAt, 0, null, null,
+                    null, false);
+        }
+
+        /** 带版本/区间、不带事件时间与 scope 的构造（第三批之前的调用）。 */
+        public RelevantChunk(Chunk chunk, String documentTitle, String categoryName, double similarity,
+                SourceType sourceType, Instant recordedAt, int documentVersion, Instant memoValidFrom,
+                Instant memoValidUntil) {
+            this(chunk, documentTitle, categoryName, similarity, sourceType, recordedAt, documentVersion,
+                    memoValidFrom, memoValidUntil, null, false);
         }
     }
 

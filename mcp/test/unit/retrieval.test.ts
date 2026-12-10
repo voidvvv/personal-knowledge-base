@@ -40,6 +40,8 @@ function chunk(rank: number, content: string, similarity: number): import('../..
     documentVersion: 0,
     memoValidFrom: null,
     memoValidUntil: null,
+    occurredAt: null,
+    hasDocuments: false,
     facts: [],
   };
 }

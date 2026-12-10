@@ -78,11 +78,16 @@ public class ChatRetrievalService {
                 ragProperties.topK(),
                 time.validRangeFrom(), time.validRangeUntil(),
                 time.isHistoryField(),
-                embedding.model()));
-        // docs/05 §3：先把可见事实挂到候选上，再按「内容 + 事实/版本/区间」去重，最后才取 topK。
-        // 这样重复候选不会先占掉最终名额，排在后面的有效来源仍能进来。
-        Map<UUID, List<ContextFact>> factsByDocument = loadFacts(rows, asOf, time);
-        List<RetrievedChunk> ranked = rank(dedupForTopK(rows, factsByDocument, ragProperties.topK()));
+                embedding.model(),
+                time.occurredRangeFrom(), time.occurredRangeUntil()));
+        // docs/05 §3/§8：先把可见事实挂到候选上，再按「内容 + 事实/版本/区间」去重、消耗备忘配额，
+        // 最后才取 topK；事件口径不把业务有效区间当事件时间用，也不拿事实的 valid 区间混筛。
+        Map<UUID, List<ContextFact>> factsByDocument = time.isEventField()
+                ? Map.of()
+                : loadFacts(rows, asOf, time);
+        boolean hasDocuments = !rows.isEmpty() && rows.getFirst().hasDocuments();
+        List<RetrievedChunk> ranked = rank(dedupForTopK(rows, factsByDocument, ragProperties.topK(),
+                effectiveMemoMax(), hasDocuments));
         return new RetrievalResult(ranked, searchQuery, time.toTimeFilter(), now);
     }
 
@@ -164,32 +169,53 @@ public class ChatRetrievalService {
      */
     public static List<RetrievedChunk> dedupForTopK(List<RelevantChunk> rows,
             Map<UUID, List<ContextFact>> factsByDocument, int topK) {
+        return dedupForTopK(rows, factsByDocument, topK, null, false);
+    }
+
+    /**
+     * docs/05 §3/§8：去重与最终 topK 的顺序——先按 17.6.5 顺序去重，再消耗备忘配额，最后截 topK。
+     * 去重身份不是裸内容：备忘还要带文档版本、业务有效区间、事件时间与可见事实 id；
+     * 同一段文案代表不同事实/版本/区间时不会被抹掉。配额在去重后才计数，重复条目不再占名额。
+     */
+    public static List<RetrievedChunk> dedupForTopK(List<RelevantChunk> rows,
+            Map<UUID, List<ContextFact>> factsByDocument, int topK, Integer memoMax,
+            boolean hasDocuments) {
         if (topK <= 0) {
             return List.of();
         }
+        boolean quotaEnabled = hasDocuments && memoMax != null && memoMax > 0;
         List<RelevantChunk> sorted = new ArrayList<>(rows);
         sorted.sort(dedupOrder());
         Set<String> seen = new HashSet<>();
         List<RetrievedChunk> result = new ArrayList<>();
+        int memos = 0;
         for (RelevantChunk row : sorted) {
             List<ContextFact> facts = factsByDocument.getOrDefault(row.chunk().documentId(), List.of());
-            if (seen.add(dedupIdentity(row, facts))) {
-                result.add(toRetrievedChunk(row, facts));
-                if (result.size() >= topK) {
-                    break;
+            if (!seen.add(dedupIdentity(row, facts))) {
+                continue;
+            }
+            if (quotaEnabled && row.sourceType() == SourceType.MEMO) {
+                if (memos >= memoMax) {
+                    continue;
                 }
+                memos++;
+            }
+            result.add(toRetrievedChunk(row, facts));
+            if (result.size() >= topK) {
+                break;
             }
         }
         return result;
     }
 
-    /** 去重身份：内容 + 备忘的版本/有效区间/事实 id；普通文档只用内容（17.6.5 原口径）。 */
+    /** 去重身份：内容 + 备忘的版本/有效区间/事件时间/事实 id；普通文档只用内容（17.6.5 原口径）。 */
     public static String dedupIdentity(RelevantChunk row, List<ContextFact> facts) {
         StringBuilder key = new StringBuilder(row.chunk().content());
         if (row.sourceType() == SourceType.MEMO) {
             key.append("|v").append(row.documentVersion())
                     .append("|f").append(row.memoValidFrom())
-                    .append("|u").append(row.memoValidUntil());
+                    .append("|u").append(row.memoValidUntil())
+                    .append("|o").append(row.memoOccurredAt());
             facts.stream().map(ContextFact::factId).sorted()
                     .forEach(factId -> key.append("|fact:").append(factId));
         }
@@ -203,7 +229,8 @@ public class ChatRetrievalService {
             RetrievedChunk source = chunks.get(i);
             ranked.add(new RetrievedChunk(source.chunkId(), source.documentId(), source.documentTitle(),
                     source.categoryName(), source.chunkIndex(), source.headingPath(), source.content(),
-                    i + 1, source.similarity(), source.sourceType(), source.recordedAt(), source.facts()));
+                    i + 1, source.similarity(), source.sourceType(), source.recordedAt(), source.facts(),
+                    source.occurredAt()));
         }
         return ranked;
     }
@@ -219,6 +246,6 @@ public class ChatRetrievalService {
         Chunk chunk = row.chunk();
         return new RetrievedChunk(chunk.id(), chunk.documentId(), row.documentTitle(), row.categoryName(),
                 chunk.chunkIndex(), chunk.headingPath(), chunk.content(), 0, (float) row.similarity(),
-                row.sourceType(), row.recordedAt(), facts);
+                row.sourceType(), row.recordedAt(), facts, row.memoOccurredAt());
     }
 }

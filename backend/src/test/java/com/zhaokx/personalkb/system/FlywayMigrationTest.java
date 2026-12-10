@@ -69,7 +69,7 @@ class FlywayMigrationTest extends AbstractIntegrationTest {
     void lifecycleFactReplyMigration_appliesV9V10V11() {
         List<String> memoColumns = jdbcTemplate.queryForList(
                 "SELECT column_name FROM information_schema.columns WHERE table_name = 'kb_memo'", String.class);
-        assertThat(memoColumns).contains("archived_at", "purged_at");
+        assertThat(memoColumns).contains("archived_at", "purged_at", "occurred_at");
         List<String> documentColumns = jdbcTemplate.queryForList(
                 "SELECT column_name FROM information_schema.columns WHERE table_name = 'kb_document'",
                 String.class);

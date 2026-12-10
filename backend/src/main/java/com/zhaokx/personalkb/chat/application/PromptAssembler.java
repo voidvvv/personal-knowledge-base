@@ -54,6 +54,9 @@ public class PromptAssembler {
                 if (source.recordedAt() != null) {
                     sb.append("｜记于 ").append(MINUTE_FORMAT.format(source.recordedAt())).append("（北京时间）");
                 }
+                if (source.occurredAt() != null) {
+                    sb.append("｜发生于 ").append(MINUTE_FORMAT.format(source.occurredAt())).append("（北京时间）");
+                }
             } else {
                 sb.append("来源：《").append(source.documentTitle()).append("》")
                         .append(source.headingPath() == null ? "" : "｜" + source.headingPath());

@@ -40,17 +40,19 @@ export async function fetchMemos(params: MemoListParams = {}): Promise<Page<Memo
   return request(memoPageSchema, `${API_PREFIX}?${search.toString()}`)
 }
 
-export async function createMemo(input: { content: string; categoryId?: string }): Promise<Memo> {
+export async function createMemo(input: { content: string; categoryId?: string; occurredAt?: string }): Promise<Memo> {
   return request(memoSchema, API_PREFIX, {
     method: 'POST',
-    body: JSON.stringify({ content: input.content, categoryId: input.categoryId ?? null }),
+    body: JSON.stringify({ content: input.content, categoryId: input.categoryId ?? null,
+      occurredAt: input.occurredAt ?? null }),
   })
 }
 
-export async function updateMemo(id: string, input: { version: number; content: string }): Promise<Memo> {
+export async function updateMemo(id: string, input: { version: number; content: string; occurredAt?: string }): Promise<Memo> {
   return request(memoSchema, `${API_PREFIX}/${id}`, {
     method: 'PUT',
-    body: JSON.stringify({ version: input.version, content: input.content }),
+    body: JSON.stringify({ version: input.version, content: input.content,
+      occurredAt: input.occurredAt ?? null }),
   })
 }
 

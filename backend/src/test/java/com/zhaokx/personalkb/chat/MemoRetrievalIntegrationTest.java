@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.zhaokx.personalkb.chat.application.ChatRetrievalService;
 import com.zhaokx.personalkb.chat.domain.RetrievedChunk;
 import com.zhaokx.personalkb.chat.support.ChatTestFixtures;
 import com.zhaokx.personalkb.chat.support.ChatTestFixturesConfig;
@@ -190,6 +191,82 @@ class MemoRetrievalIntegrationTest extends ChatIntegrationBase {
                 .isEqualTo(1);
     }
 
+    // ---------- docs/05 §8：事件时间与记录/有效时间三分，老数据空值不混入 ----------
+
+    @Test
+    void eventTimeQuery_usesOccurredAt_notValidInterval_andExcludesNull() throws Exception {
+        Instant oldValidFrom = Instant.parse("2024-01-01T00:00:00Z");
+        Instant oldValidUntil = Instant.parse("2025-01-01T00:00:00Z");
+        String eventMemo = createMemo("体检预约发生在十二月十日", categoryId, oldValidFrom, oldValidUntil,
+                Instant.parse("2026-12-10T02:00:00Z"));
+        String otherEvent = createMemo("体检预约发生在十二月十一日", categoryId, null, null,
+                Instant.parse("2026-12-11T02:00:00Z"));
+        String unknownEvent = createMemo("体检预约没有事件时间", categoryId, null, null);
+        awaitReady(eventMemo);
+        awaitReady(otherEvent);
+        awaitReady(unknownEvent);
+
+        try {
+            // 事件时间点：只按 occurred_at 匹配，业务有效期已过（2024）也能被事件查询命中
+            chatGateway.timeParseAnswer.set("{\"type\":\"point\",\"at\":\"2026-12-10\",\"field\":\"event\"}");
+            List<RetrievedChunk> eventPoint = retrieve(List.of(categoryId), "12 月 10 日体检发生了什么");
+            assertThat(eventPoint).extracting(RetrievedChunk::documentId)
+                    .containsExactly(UUID.fromString(eventMemo));
+            assertThat(eventPoint.getFirst().occurredAt()).isNotNull();
+
+            // 同一时间点按业务有效时间查：事件备忘已过期，不能混进来
+            chatGateway.timeParseAnswer.set("{\"type\":\"point\",\"at\":\"2026-12-10\",\"field\":\"valid\"}");
+            List<RetrievedChunk> validPoint = retrieve(List.of(categoryId), "12 月 10 日体检发生了什么");
+            assertThat(validPoint).extracting(RetrievedChunk::documentId)
+                    .doesNotContain(UUID.fromString(eventMemo));
+
+            // 事件范围：命中两条有事件时间的，老数据 occurred_at 为空不混入
+            chatGateway.timeParseAnswer.set(
+                    "{\"type\":\"range\",\"from\":\"2026-12-10\",\"to\":\"2026-12-12\",\"field\":\"event\"}");
+            List<RetrievedChunk> eventRange = retrieve(List.of(categoryId), "12 月体检发生了什么");
+            assertThat(eventRange).extracting(RetrievedChunk::documentId)
+                    .containsExactlyInAnyOrder(UUID.fromString(eventMemo), UUID.fromString(otherEvent))
+                    .doesNotContain(UUID.fromString(unknownEvent));
+        } finally {
+            chatGateway.timeParseAnswer.set(null);
+        }
+    }
+
+    // ---------- docs/05 §8：旧回答里引用过、后来失效的事实不能再作为当前证据 ----------
+
+    @Test
+    void invalidatedFact_fromOldAnswer_notReusedAsCurrentEvidence() throws Exception {
+        String memoId = createMemo("体检预约电话 13800000000", categoryId, null, null);
+        awaitReady(memoId);
+        UUID factId = UUID.randomUUID();
+        jdbc.sql("""
+                INSERT INTO kb_memo_fact (id, document_id, category_id, subject_key, attribute_key,
+                    value_type, value_text, valid_from, status)
+                VALUES (:id, :documentId, :categoryId, '项目甲', '值班电话', 'PHONE', '13800000000',
+                    now() - interval '1 hour', 'CONFIRMED')
+                """)
+                .param("id", factId)
+                .param("documentId", UUID.fromString(memoId))
+                .param("categoryId", UUID.fromString(categoryId))
+                .update();
+        // 旧回答引用过这条事实，引用快照落库
+        chatGateway.mainAnswer.set("值班电话是 13800000000[1]");
+        askAndCollect("体检预约电话是多少");
+        assertThat(jdbc.sql("SELECT count(*) FROM chat_citation WHERE document_id = :id")
+                .param("id", UUID.fromString(memoId)).query(Long.class).single()).isEqualTo(1);
+        assertThat(retrieve(List.of(categoryId), "体检预约电话是多少").getFirst().facts()).hasSize(1);
+
+        // 事实后来被显式撤销：旧回答快照保留，但当前检索不再把它当证据
+        jdbc.sql("UPDATE kb_memo_fact SET status = 'RETRACTED', valid_until = now() WHERE id = :id")
+                .param("id", factId).update();
+        List<RetrievedChunk> current = retrieve(List.of(categoryId), "体检预约电话是多少");
+        assertThat(current).hasSize(1);
+        assertThat(current.getFirst().facts()).isEmpty();
+        // 历史引用快照是回答时冻结的，不被撤销事实改写
+        assertThat(jdbc.sql("SELECT count(*) FROM chat_citation WHERE document_id = :id")
+                .param("id", UUID.fromString(memoId)).query(Long.class).single()).isEqualTo(1);
+    }
+
     // ---------- #13：相似度并列的两条，记录时间新的在前 ----------
 
     @Test
@@ -217,25 +294,32 @@ class MemoRetrievalIntegrationTest extends ChatIntegrationBase {
             String memoId = createMemo("体检预约电话 1380000" + i, categoryId, null, null);
             awaitReady(memoId);
         }
-        // 直接按 17.6.2 的参数形状调检索（memoMax=2），不经配置（配置语义见 effectiveMemoMax 单元断言）
+        // 直接按 17.6.2 的参数形状调检索（memoMax=2），不经配置（配置语义见 effectiveMemoMax 单元断言）；
+        // docs/05 §8 起配额在去重之后消耗，所以这里也走 dedupForTopK
         List<RelevantChunk> mixed = chunkRepository.searchRelevant(new RetrievalQuery(
                 List.of(UUID.fromString(categoryId), UUID.fromString(docCategoryId)),
                 queryVector("体检项目"), 20, 0.5, 0.5, 2, Instant.now(), Instant.now(), null, null, 5));
-        long memoCount = mixed.stream().filter(r -> r.sourceType() == SourceType.MEMO).count();
-        long docCount = mixed.stream().filter(r -> r.sourceType() == SourceType.WEB).count();
+        List<RetrievedChunk> capped = ChatRetrievalService.dedupForTopK(
+                mixed, java.util.Map.of(), 5, 2, mixed.getFirst().hasDocuments());
+        long memoCount = capped.stream().filter(r -> r.sourceType() == SourceType.MEMO).count();
+        long docCount = capped.stream().filter(r -> r.sourceType() == SourceType.WEB).count();
         assertThat(memoCount).isEqualTo(2);
         assertThat(docCount).isEqualTo(1);
         // 组合 2：只选备忘库（没有文档）→ 不限
         List<RelevantChunk> memoOnly = chunkRepository.searchRelevant(new RetrievalQuery(
                 List.of(UUID.fromString(categoryId)),
                 queryVector("体检项目"), 10, 0.5, 0.5, 2, Instant.now(), Instant.now(), null, null, 5));
-        assertThat(memoOnly).hasSize(4);
+        assertThat(ChatRetrievalService.dedupForTopK(
+                memoOnly, java.util.Map.of(), 5, 2, memoOnly.getFirst().hasDocuments())
+                .stream().filter(r -> r.sourceType() == SourceType.MEMO)).hasSize(4);
         // 组合 3：备忘库 + 没有文档的库 → 不限（因为没有文档需要保护）
         String emptyCategory = createCategory("限额空库");
         List<RelevantChunk> memoPlusEmpty = chunkRepository.searchRelevant(new RetrievalQuery(
                 List.of(UUID.fromString(categoryId), UUID.fromString(emptyCategory)),
                 queryVector("体检项目"), 20, 0.5, 0.5, 2, Instant.now(), Instant.now(), null, null, 5));
-        assertThat(memoPlusEmpty).hasSize(4);
+        assertThat(ChatRetrievalService.dedupForTopK(
+                memoPlusEmpty, java.util.Map.of(), 5, 2, memoPlusEmpty.getFirst().hasDocuments())
+                .stream().filter(r -> r.sourceType() == SourceType.MEMO)).hasSize(4);
     }
 
     // ---------- 备忘限额切分所依赖的窗口排序（2026-12-10 评审批次 F2） ----------
@@ -277,6 +361,37 @@ class MemoRetrievalIntegrationTest extends ChatIntegrationBase {
     }
 
     /**
+     * docs/05 §8：备忘配额在去重之后消耗——两条内容相同的备忘只占一个名额，
+     * 另一条不同内容的有效备忘仍能在配额内进入（旧实现先按窗口排名切配额，重复条目会白占名额）。
+     */
+    @Test
+    void memoQuota_consumedAfterDedup_duplicatesDoNotTakeSlots() throws Exception {
+        String docCategoryId = createCategory("配额去重库");
+        ChatTestFixtures.seedDocument(jdbc, UUID.fromString(docCategoryId), "体检手册",
+                new String[][] {{ChatTestFixtures.KEYWORD_MEDICAL, "体检项目包括血常规与胸片。"}});
+        Instant now = Instant.now();
+        seedMemoWithChunk("00000000-0000-0000-0000-00000000ee01", categoryId,
+                "体检预约电话 13800000000", now.minusSeconds(10));
+        seedMemoWithChunk("00000000-0000-0000-0000-00000000ee02", categoryId,
+                "体检预约电话 13800000000", now.minusSeconds(20));
+        seedMemoWithChunk("00000000-0000-0000-0000-00000000ee03", categoryId,
+                "体检预约电话 13911111111", now.minusSeconds(30));
+
+        List<RelevantChunk> rows = chunkRepository.searchRelevant(new RetrievalQuery(
+                List.of(UUID.fromString(categoryId), UUID.fromString(docCategoryId)),
+                queryVector("体检项目"), 20, 0.5, 0.5, 2, now, now, null, null, 5));
+        assertThat(rows.getFirst().hasDocuments()).isTrue();
+
+        List<RetrievedChunk> quotaTwo = ChatRetrievalService.dedupForTopK(rows, java.util.Map.of(), 5, 2, true);
+        assertThat(quotaTwo).filteredOn(chunk -> chunk.sourceType() == SourceType.MEMO)
+                .extracting(RetrievedChunk::content)
+                .containsExactlyInAnyOrder("体检预约电话 13800000000", "体检预约电话 13911111111");
+
+        List<RetrievedChunk> quotaOne = ChatRetrievalService.dedupForTopK(rows, java.util.Map.of(), 5, 1, true);
+        assertThat(quotaOne).filteredOn(chunk -> chunk.sourceType() == SourceType.MEMO).hasSize(1);
+    }
+
+    /**
      * 17.6.4 限额切分在边界上靠 kept CTE 窗口函数的排序（similarity DESC, recorded_at DESC, id ASC）
      * 决定留下哪几条：直接对着检索语句验「相似度并列时限额边界上留下记录时间新的那条」，并把
      * 「选中的知识库里有文档时备忘最多 N 条、没有文档时不限」两条规则连同先后关系一起断言
@@ -301,14 +416,18 @@ class MemoRetrievalIntegrationTest extends ChatIntegrationBase {
         List<RelevantChunk> mixed = chunkRepository.searchRelevant(new RetrievalQuery(
                 List.of(UUID.fromString(categoryId), UUID.fromString(docCategoryId)),
                 queryVector("体检项目"), 20, 0.5, 0.5, 1, asOf, asOf, null, null, 5));
-        assertThat(mixed).extracting(r -> r.chunk().documentId())
+        List<RetrievedChunk> capped = ChatRetrievalService.dedupForTopK(
+                mixed, java.util.Map.of(), 5, 1, mixed.getFirst().hasDocuments());
+        assertThat(capped).extracting(RetrievedChunk::documentId)
                 .containsExactly(UUID.fromString("00000000-0000-0000-0000-00000000ff02"), docId);
 
         // 规则二 + 先后关系：只选备忘库（没有文档）→ 不限，两条并列备忘都在，记录时间新的在前
         List<RelevantChunk> memoOnly = chunkRepository.searchRelevant(new RetrievalQuery(
                 List.of(UUID.fromString(categoryId)),
                 queryVector("体检项目"), 20, 0.5, 0.5, 1, asOf, asOf, null, null, 5));
-        assertThat(memoOnly).extracting(r -> r.chunk().documentId())
+        assertThat(ChatRetrievalService.dedupForTopK(
+                memoOnly, java.util.Map.of(), 5, 1, memoOnly.getFirst().hasDocuments()))
+                .extracting(RetrievedChunk::documentId)
                 .containsExactly(UUID.fromString("00000000-0000-0000-0000-00000000ff02"),
                         UUID.fromString("00000000-0000-0000-0000-00000000ff01"));
     }
@@ -498,6 +617,11 @@ class MemoRetrievalIntegrationTest extends ChatIntegrationBase {
 
     private String createMemo(String content, String categoryId, Instant validFrom,
             Instant validUntil) throws Exception {
+        return createMemo(content, categoryId, validFrom, validUntil, null);
+    }
+
+    private String createMemo(String content, String categoryId, Instant validFrom,
+            Instant validUntil, Instant occurredAt) throws Exception {
         StringBuilder body = new StringBuilder("{\"content\":\"" + content + "\"");
         if (categoryId != null) {
             body.append(",\"categoryId\":\"").append(categoryId).append("\"");
@@ -507,6 +631,9 @@ class MemoRetrievalIntegrationTest extends ChatIntegrationBase {
         }
         if (validUntil != null) {
             body.append(",\"validUntil\":\"").append(validUntil).append("\"");
+        }
+        if (occurredAt != null) {
+            body.append(",\"occurredAt\":\"").append(occurredAt).append("\"");
         }
         body.append("}");
         MvcResult result = mockMvc.perform(post("/api/v1/memos").with(nextIp())

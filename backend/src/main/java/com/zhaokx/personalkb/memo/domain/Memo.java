@@ -12,6 +12,7 @@ public record Memo(
         String content,
         Instant validFrom,
         Instant validUntil,
+        Instant occurredAt,
         UUID supersededBy,
         Instant supersededAt,
         MemoKind kind,

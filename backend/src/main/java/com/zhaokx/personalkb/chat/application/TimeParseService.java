@@ -70,7 +70,12 @@ public class TimeParseService {
 
         /** 业务历史口径：按有效区间求交，不额外套当前有效过滤。 */
         public boolean isHistoryField() {
-            return "valid".equals(field) || "event".equals(field);
+            return "valid".equals(field);
+        }
+
+        /** 事件口径（docs/05 §8）：按 occurred_at 匹配，不复用业务有效区间。 */
+        public boolean isEventField() {
+            return "event".equals(field);
         }
 
         Instant recordedRangeFrom() {
@@ -87,6 +92,30 @@ public class TimeParseService {
 
         Instant validRangeUntil() {
             return "range".equals(type) && isHistoryField() ? to : null;
+        }
+
+        /**
+         * 事件时间范围（左闭右开）：range 用解析出的起止；point 用「当天 00:00 到次日 00:00」
+         * （带时刻的时间点用「该时刻到下一秒」），老数据 occurred_at 为空时不参与匹配。
+         */
+        Instant occurredRangeFrom() {
+            if ("range".equals(type) && isEventField()) {
+                return from;
+            }
+            if ("point".equals(type) && isEventField()) {
+                return pointDayStart != null ? pointDayStart : at;
+            }
+            return null;
+        }
+
+        Instant occurredRangeUntil() {
+            if ("range".equals(type) && isEventField()) {
+                return to;
+            }
+            if ("point".equals(type) && isEventField()) {
+                return pointDayStart != null ? at.plusSeconds(1) : at.plusSeconds(1);
+            }
+            return null;
         }
 
         ChatSink.TimeFilter toTimeFilter() {

@@ -53,13 +53,19 @@ function factText(fact: NonNullable<ChatCitation['facts']>[number]): string {
     .replace('{to}', to)
 }
 
-/** 单条引用的时间文案：备忘显示记录时间（北京时间到分钟），文档显示入库日期；空值返回空串。 */
+/** 单条引用的时间文案：备忘显示记录时间与事件时间（北京时间到分钟），文档显示入库日期；空值返回空串。 */
 function citationTimeText(citation: ChatCitation): string {
   if (citation.sourceType === MEMO_SOURCE_TYPE) {
-    const time = formatBeijingDateTime(citation.recordedAt)
-    return time === null
-      ? ''
-      : MESSAGES.chat.citeMemoTime.replace('{time}', time)
+    const recorded = formatBeijingDateTime(citation.recordedAt)
+    const occurred = formatBeijingDateTime(citation.occurredAt)
+    const parts: string[] = []
+    if (recorded !== null) {
+      parts.push(MESSAGES.chat.citeMemoTime.replace('{time}', recorded))
+    }
+    if (occurred !== null) {
+      parts.push(MESSAGES.chat.citeOccurredTime.replace('{time}', occurred))
+    }
+    return parts.join(' · ')
   }
   const date = formatBeijingDate(citation.recordedAt)
   return date === null

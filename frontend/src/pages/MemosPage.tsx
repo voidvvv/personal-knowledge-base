@@ -39,8 +39,10 @@ export default function MemosPage() {
   const [categoryId, setCategoryId] = useState<string | undefined>()
   const [includeArchived, setIncludeArchived] = useState(false)
   const [newContent, setNewContent] = useState('')
+  const [newOccurredAt, setNewOccurredAt] = useState('')
   const [editing, setEditing] = useState<Memo | null>(null)
   const [editContent, setEditContent] = useState('')
+  const [editOccurredAt, setEditOccurredAt] = useState('')
   const [factsFor, setFactsFor] = useState<Memo | null>(null)
   const [revisionsFor, setRevisionsFor] = useState<Memo | null>(null)
   const [factSubject, setFactSubject] = useState('')
@@ -99,12 +101,23 @@ export default function MemosPage() {
           onChange={(event) => setNewContent(event.target.value)}
           placeholder={MESSAGES.memo.newPlaceholder}
         />
+        <Input
+          style={{ width: 180 }}
+          value={newOccurredAt}
+          onChange={(event) => setNewOccurredAt(event.target.value)}
+          placeholder={MESSAGES.memo.occurredAt}
+        />
         <Button
           type="primary"
           onClick={() => {
-            createMemo.mutate({ content: newContent, categoryId: effectiveCategoryId }, {
+            createMemo.mutate({
+              content: newContent,
+              categoryId: effectiveCategoryId,
+              occurredAt: newOccurredAt === '' ? undefined : newOccurredAt,
+            }, {
               onSuccess: () => {
                 setNewContent('')
+                setNewOccurredAt('')
                 void message.success(MESSAGES.memo.saved)
               },
             })
@@ -151,6 +164,7 @@ export default function MemosPage() {
                 <Button size="small" disabled={memo.purgedAt !== null} onClick={() => {
                   setEditing(memo)
                   setEditContent(memo.content)
+                  setEditOccurredAt(memo.occurredAt ?? '')
                 }}>{MESSAGES.memo.edit}</Button>
                 <Popconfirm title={MESSAGES.memo.archiveConfirm} onConfirm={() => archiveMemo.mutate(memo.id)}>
                   <Button size="small" disabled={memo.archivedAt !== null}>{MESSAGES.memo.archive}</Button>
@@ -176,7 +190,8 @@ export default function MemosPage() {
         extra={(
           <Button type="primary" onClick={() => {
             if (editing === null) return
-            updateMemo.mutate({ id: editing.id, version: editing.version, content: editContent }, {
+            updateMemo.mutate({ id: editing.id, version: editing.version, content: editContent,
+              occurredAt: editOccurredAt === '' ? undefined : editOccurredAt }, {
               onSuccess: () => {
                 setEditing(null)
                 void message.success(MESSAGES.memo.saved)
@@ -186,6 +201,9 @@ export default function MemosPage() {
         )}
       >
         <Input.TextArea rows={6} value={editContent} onChange={(event) => setEditContent(event.target.value)} />
+        <Input style={{ marginTop: 12 }} value={editOccurredAt}
+          onChange={(event) => setEditOccurredAt(event.target.value)}
+          placeholder={MESSAGES.memo.occurredAt} />
       </Drawer>
 
       <Drawer open={factsFor !== null} title={MESSAGES.memo.factsTitle} onClose={() => setFactsFor(null)} width={620}>

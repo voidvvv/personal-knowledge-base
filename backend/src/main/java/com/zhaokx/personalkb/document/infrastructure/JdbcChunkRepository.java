@@ -165,7 +165,6 @@ public class JdbcChunkRepository implements ChunkRepository {
                 .param("candidateLimit", q.candidateLimit())
                 .param("minSimilarity", q.minSimilarity())
                 .param("memoMinSimilarity", q.memoMinSimilarity())
-                .param("memoMax", q.memoMax())
                 .param("asOf", q.asOf() == null ? null : java.sql.Timestamp.from(q.asOf()))
                 .param("asOfDayStart", q.asOfDayStart() == null ? null : java.sql.Timestamp.from(q.asOfDayStart()))
                 .param("rangeFrom", q.rangeFrom() == null ? null : java.sql.Timestamp.from(q.rangeFrom()))
@@ -174,6 +173,10 @@ public class JdbcChunkRepository implements ChunkRepository {
                         ? null : java.sql.Timestamp.from(q.validRangeFrom()))
                 .param("validRangeUntil", q.validRangeUntil() == null
                         ? null : java.sql.Timestamp.from(q.validRangeUntil()))
+                .param("occurredFrom", q.occurredFrom() == null
+                        ? null : java.sql.Timestamp.from(q.occurredFrom()))
+                .param("occurredUntil", q.occurredUntil() == null
+                        ? null : java.sql.Timestamp.from(q.occurredUntil()))
                 .param("historyMode", q.historyMode())
                 .param("queryEmbeddingModel", q.queryEmbeddingModel())
                 .query((rs, rowNum) -> new RelevantChunk(rowMapper.mapRow(rs, rowNum),
@@ -182,7 +185,9 @@ public class JdbcChunkRepository implements ChunkRepository {
                         toInstant(rs.getTimestamp("recorded_at")),
                         rs.getInt("document_version"),
                         toInstant(rs.getTimestamp("memo_valid_from")),
-                        toInstant(rs.getTimestamp("memo_valid_until"))))
+                        toInstant(rs.getTimestamp("memo_valid_until")),
+                        toInstant(rs.getTimestamp("memo_occurred_at")),
+                        rs.getBoolean("has_documents")))
                 .list();
     }
 
@@ -304,6 +309,7 @@ public class JdbcChunkRepository implements ChunkRepository {
                                    d.source_type, d.created_at AS recorded_at,
                                    d.version AS document_version,
                                    m.valid_from AS memo_valid_from, m.valid_until AS memo_valid_until,
+                                   m.occurred_at AS memo_occurred_at,
                                    1 - (k.embedding <=> CAST(:queryVector AS vector)) AS similarity
                             FROM kb_chunk k
                             JOIN kb_document d ON d.id = k.document_id
@@ -316,23 +322,36 @@ public class JdbcChunkRepository implements ChunkRepository {
                                     m.archived_at IS NULL
                                 AND d.published_ingest_revision = d.ingest_revision
                                 AND (
-                                    ((CAST(:validRangeFrom AS timestamptz) IS NOT NULL
-                                      OR CAST(:validRangeUntil AS timestamptz) IS NOT NULL)
-                                     AND (CAST(:validRangeUntil AS timestamptz) IS NULL
-                                          OR m.valid_from IS NULL
-                                          OR m.valid_from < CAST(:validRangeUntil AS timestamptz))
-                                     AND (CAST(:validRangeFrom AS timestamptz) IS NULL
-                                          OR m.valid_until IS NULL
-                                          OR m.valid_until > CAST(:validRangeFrom AS timestamptz))
-                                     AND (m.superseded_by IS NULL
-                                          OR m.superseded_at > CAST(:validRangeFrom AS timestamptz)))
+                                    ((CAST(:occurredFrom AS timestamptz) IS NOT NULL
+                                      OR CAST(:occurredUntil AS timestamptz) IS NOT NULL)
+                                     AND m.occurred_at IS NOT NULL
+                                     AND (CAST(:occurredUntil AS timestamptz) IS NULL
+                                          OR m.occurred_at < CAST(:occurredUntil AS timestamptz))
+                                     AND (CAST(:occurredFrom AS timestamptz) IS NULL
+                                          OR m.occurred_at >= CAST(:occurredFrom AS timestamptz))
+                                     AND m.superseded_by IS NULL)
                                     OR
-                                    ((CAST(:validRangeFrom AS timestamptz) IS NULL
-                                      AND CAST(:validRangeUntil AS timestamptz) IS NULL)
-                                     AND (:historyMode = TRUE OR d.created_at <= :asOf)
-                                     AND (m.valid_from   IS NULL OR m.valid_from   <= :asOf)
-                                     AND (m.valid_until IS NULL OR m.valid_until >  :asOfDayStart)
-                                     AND (m.superseded_by IS NULL OR m.superseded_at > :asOfDayStart))
+                                    ((CAST(:occurredFrom AS timestamptz) IS NULL
+                                      AND CAST(:occurredUntil AS timestamptz) IS NULL)
+                                     AND (
+                                        ((CAST(:validRangeFrom AS timestamptz) IS NOT NULL
+                                          OR CAST(:validRangeUntil AS timestamptz) IS NOT NULL)
+                                         AND (CAST(:validRangeUntil AS timestamptz) IS NULL
+                                              OR m.valid_from IS NULL
+                                              OR m.valid_from < CAST(:validRangeUntil AS timestamptz))
+                                         AND (CAST(:validRangeFrom AS timestamptz) IS NULL
+                                              OR m.valid_until IS NULL
+                                              OR m.valid_until > CAST(:validRangeFrom AS timestamptz))
+                                         AND (m.superseded_by IS NULL
+                                              OR m.superseded_at > CAST(:validRangeFrom AS timestamptz)))
+                                        OR
+                                        ((CAST(:validRangeFrom AS timestamptz) IS NULL
+                                          AND CAST(:validRangeUntil AS timestamptz) IS NULL)
+                                         AND (:historyMode = TRUE OR d.created_at <= :asOf)
+                                         AND (m.valid_from   IS NULL OR m.valid_from   <= :asOf)
+                                         AND (m.valid_until IS NULL OR m.valid_until >  :asOfDayStart)
+                                         AND (m.superseded_by IS NULL OR m.superseded_at > :asOfDayStart))
+                                     ))
                                 )))
                               AND (CAST(:rangeFrom AS timestamptz) IS NULL
                                    OR d.created_at >= CAST(:rangeFrom AS timestamptz))
@@ -348,9 +367,7 @@ public class JdbcChunkRepository implements ChunkRepository {
                                   AND d.source_type <> 'MEMO') AS has_documents
                         ),
                         kept AS MATERIALIZED (
-                            SELECT n.*, row_number() OVER (PARTITION BY n.source_type = 'MEMO'
-                                                           ORDER BY n.similarity DESC, n.recorded_at DESC, n.id ASC)
-                                       AS memo_rank
+                            SELECT n.*
                             FROM nearest n
                             WHERE (n.source_type <> 'MEMO' AND n.similarity >= :minSimilarity)
                                OR (n.source_type = 'MEMO' AND n.similarity >= :memoMinSimilarity)
@@ -359,12 +376,10 @@ public class JdbcChunkRepository implements ChunkRepository {
                                kept.content, kept.char_count, kept.embedding_model, kept.embedding_dimensions,
                                kept.created_at, kept.document_title, kept.category_name, kept.similarity,
                                kept.source_type, kept.recorded_at,
-                               kept.document_version, kept.memo_valid_from, kept.memo_valid_until
+                               kept.document_version, kept.memo_valid_from, kept.memo_valid_until,
+                               kept.memo_occurred_at,
+                               (SELECT has_documents FROM scope) AS has_documents
                         FROM kept
-                        WHERE kept.source_type <> 'MEMO'
-                           OR CAST(:memoMax AS integer) IS NULL
-                           OR NOT (SELECT has_documents FROM scope)
-                           OR kept.memo_rank <= :memoMax
                         ORDER BY similarity DESC, recorded_at DESC, id ASC
                         """;
 

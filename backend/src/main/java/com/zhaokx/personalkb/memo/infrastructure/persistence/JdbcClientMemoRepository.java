@@ -35,7 +35,7 @@ public class JdbcClientMemoRepository implements MemoRepository {
     private static final String VIEW_SELECT = """
             SELECT d.id, d.category_id, c.name AS category_name, m.content,
                    d.created_at AS recorded_at, m.updated_at AS updated_at,
-                   d.version, m.kind, m.valid_from, m.valid_until,
+                   d.version, m.kind, m.valid_from, m.valid_until, m.occurred_at,
                    m.superseded_by, m.superseded_at,
                    d.status AS processing_status, d.error_code, d.error_message,
                    d.chunk_count, m.organize_status, m.organize_suggestions::text AS organize_suggestions,
@@ -55,13 +55,14 @@ public class JdbcClientMemoRepository implements MemoRepository {
     @Override
     public void insert(Memo memo) {
         jdbcClient.sql("""
-                INSERT INTO kb_memo (document_id, content, valid_from, valid_until, kind)
-                VALUES (:documentId, :content, :validFrom, :validUntil, :kind)
+                INSERT INTO kb_memo (document_id, content, valid_from, valid_until, occurred_at, kind)
+                VALUES (:documentId, :content, :validFrom, :validUntil, :occurredAt, :kind)
                 """)
                 .param("documentId", memo.documentId())
                 .param("content", memo.content())
                 .param("validFrom", asOffsetDateTime(memo.validFrom()))
                 .param("validUntil", asOffsetDateTime(memo.validUntil()))
+                .param("occurredAt", asOffsetDateTime(memo.occurredAt()))
                 .param("kind", memo.kind() == null ? null : memo.kind().name())
                 .update();
     }
@@ -69,7 +70,7 @@ public class JdbcClientMemoRepository implements MemoRepository {
     @Override
     public Optional<Memo> findByDocumentId(UUID documentId) {
         return jdbcClient.sql("""
-                        SELECT document_id, content, valid_from, valid_until,
+                        SELECT document_id, content, valid_from, valid_until, occurred_at,
                                superseded_by, superseded_at, kind, organize_status,
                                organize_suggestions::text AS organize_suggestions,
                                organize_updated_at, image_recognition_enabled,
@@ -150,10 +151,12 @@ public class JdbcClientMemoRepository implements MemoRepository {
     }
 
     @Override
-    public void updateBody(UUID id, String content, MemoKind kind, Instant validFrom, Instant validUntil) {
+    public void updateBody(UUID id, String content, MemoKind kind, Instant validFrom, Instant validUntil,
+            Instant occurredAt) {
         jdbcClient.sql("""
                 UPDATE kb_memo SET content = :content, kind = :kind,
-                    valid_from = :validFrom, valid_until = :validUntil, updated_at = now()
+                    valid_from = :validFrom, valid_until = :validUntil,
+                    occurred_at = :occurredAt, updated_at = now()
                 WHERE document_id = :id
                 """)
                 .param("id", id)
@@ -161,6 +164,7 @@ public class JdbcClientMemoRepository implements MemoRepository {
                 .param("kind", kind == null ? null : kind.name())
                 .param("validFrom", asOffsetDateTime(validFrom))
                 .param("validUntil", asOffsetDateTime(validUntil))
+                .param("occurredAt", asOffsetDateTime(occurredAt))
                 .update();
     }
 

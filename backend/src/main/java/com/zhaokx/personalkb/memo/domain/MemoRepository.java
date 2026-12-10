@@ -31,8 +31,9 @@ public interface MemoRepository {
      */
     boolean updateDocumentRowForMemoEdit(UUID id, String newTitle, int expectedVersion);
 
-    /** 17.5.2 修改的第三件事：写入新正文（备忘行的正文、类别、有效期，刷新 updated_at）。 */
-    void updateBody(UUID id, String content, MemoKind kind, Instant validFrom, Instant validUntil);
+    /** 17.5.2 修改的第三件事：写入新正文（备忘行的正文、类别、有效期、事件时间，刷新 updated_at）。 */
+    void updateBody(UUID id, String content, MemoKind kind, Instant validFrom, Instant validUntil,
+            Instant occurredAt);
 
     /** 17.4.2 删除的第一件事：把别的备忘指向这一条的取代关系清掉（两列一起）。返回清掉的行数。 */
     int clearSupersededPointingTo(UUID deletedMemoId);

@@ -29,6 +29,7 @@ public class MemoViewRowMapper implements RowMapper<MemoView> {
                 parseKind(rs.getString("kind")),
                 toInstant(rs, "valid_from"),
                 toInstant(rs, "valid_until"),
+                toInstant(rs, "occurred_at"),
                 rs.getObject("superseded_by", java.util.UUID.class),
                 toInstant(rs, "superseded_at"),
                 parseStatus(rs.getString("processing_status")),

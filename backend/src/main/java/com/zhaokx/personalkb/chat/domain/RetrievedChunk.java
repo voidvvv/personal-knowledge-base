@@ -25,13 +25,24 @@ public record RetrievedChunk(
         float similarity,
         SourceType sourceType,
         Instant recordedAt,
-        List<ContextFact> facts) {
+        List<ContextFact> facts,
+        Instant occurredAt) {
 
-    /** 兼容旧构造：没有事实时为空列表。 */
+    /** 兼容旧构造：没有事实、没有事件时间。 */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public RetrievedChunk(UUID chunkId, UUID documentId, String documentTitle, String categoryName,
             int chunkIndex, String headingPath, String content, int rank, float similarity,
             SourceType sourceType, Instant recordedAt) {
         this(chunkId, documentId, documentTitle, categoryName, chunkIndex, headingPath, content, rank,
-                similarity, sourceType, recordedAt, List.of());
+                similarity, sourceType, recordedAt, List.of(), null);
+    }
+
+    /** 兼容带事实、没有事件时间的构造。 */
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    public RetrievedChunk(UUID chunkId, UUID documentId, String documentTitle, String categoryName,
+            int chunkIndex, String headingPath, String content, int rank, float similarity,
+            SourceType sourceType, Instant recordedAt, List<ContextFact> facts) {
+        this(chunkId, documentId, documentTitle, categoryName, chunkIndex, headingPath, content, rank,
+                similarity, sourceType, recordedAt, facts, null);
     }
 }

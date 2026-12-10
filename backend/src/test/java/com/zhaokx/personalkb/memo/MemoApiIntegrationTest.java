@@ -207,6 +207,27 @@ class MemoApiIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void create_withOccurredAt_roundTripAndClear() throws Exception {
+        String categoryId = createCategory("备忘-事件时间-" + UUID.randomUUID().toString().substring(0, 8));
+        JsonNode created = postMemo("""
+                {"content":"项目上线发生在十月十日","categoryId":"%s",
+                 "occurredAt":"2026-10-10","validFrom":"2026-01-01","validUntil":"2026-12-31"}
+                """.formatted(categoryId), 201);
+        String id = created.path("data").path("id").asString();
+        // 只给日期按北京时间当天 00:00 入库
+        assertThat(created.path("data").path("occurredAt").asString())
+                .startsWith("2026-10-09T16:00:00");
+        // 修改时传空清除事件时间，记录时间/有效时间不受影响
+        JsonNode updated = perform(put(BASE + "/" + id).contentType("application/json")
+                .content("""
+                        {"version":0,"content":"项目上线发生在十月十日","occurredAt":null,
+                         "validFrom":"2026-01-01","validUntil":"2026-12-31"}
+                        """), 200);
+        assertThat(updated.path("data").path("occurredAt").asString()).isEmpty();
+        assertThat(updated.path("data").path("validFrom").asString()).isNotEmpty();
+    }
+
+    @Test
     void update_withoutVersion_returns400() throws Exception {
         String id = createSimpleMemo("没带版本号的修改");
         JsonNode response = perform(put(BASE + "/" + id)

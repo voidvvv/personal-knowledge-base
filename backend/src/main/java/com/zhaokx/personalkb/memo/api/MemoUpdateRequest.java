@@ -9,5 +9,6 @@ public record MemoUpdateRequest(
         String content,
         String kind,
         String validFrom,
-        String validUntil) {
+        String validUntil,
+        String occurredAt) {
 }

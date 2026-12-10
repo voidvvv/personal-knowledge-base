@@ -60,6 +60,8 @@ interface ToolChunk {
   content: string;
   sourceType: string;
   recordedAt: string | null;
+  /** docs/05 §8：事件发生时间；老数据为空表示未知。 */
+  occurredAt: string | null;
   facts: MemoFactRow[];
 }
 
@@ -71,6 +73,8 @@ interface TimeArgs {
   recordedUntil?: string;
   validFrom?: string;
   validUntil?: string;
+  occurredFrom?: string;
+  occurredUntil?: string;
 }
 
 interface SearchArgs extends TimeArgs {
@@ -113,6 +117,7 @@ function toToolChunks(chunks: readonly RetrievedChunk[]): ToolChunk[] {
     content: chunk.content,
     sourceType: chunk.sourceType,
     recordedAt: chunk.recordedAt,
+    occurredAt: chunk.occurredAt,
     facts: chunk.facts,
   }));
 }
@@ -142,38 +147,53 @@ function parseTimeParam(raw: string | undefined, role: 'point' | 'from' | 'until
   return new Date(parsed);
 }
 
-function resolveTime(args: TimeArgs): {
+export function resolveTime(args: TimeArgs): {
   asOf: Date;
   asOfDayStart: Date;
   rangeFrom: Date | null;
   rangeUntil: Date | null;
   validRangeFrom: Date | null;
   validRangeUntil: Date | null;
+  occurredRangeFrom: Date | null;
+  occurredRangeUntil: Date | null;
   historyMode: boolean;
 } {
   const asOf = args.timeField === 'unknown'
     ? new Date()
     : parseTimeParam(args.asOf, 'point') ?? new Date();
   const dateOnly = args.asOf !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(args.asOf);
-  const historyMode = args.timeField === 'valid' || args.timeField === 'event';
-  if (historyMode) {
+  const asOfDayStart = dateOnly ? parseTimeParam(args.asOf, 'from') ?? asOf : asOf;
+  const eventMode = args.timeField === 'event';
+  if (eventMode) {
+    const explicitFrom = parseTimeParam(args.occurredFrom, 'from');
+    const explicitUntil = parseTimeParam(args.occurredUntil, 'until');
+    const pointFrom = dateOnly ? asOfDayStart : asOf;
+    const pointUntil = dateOnly
+      ? new Date((parseTimeParam(args.asOf, 'from') ?? asOf).getTime() + 24 * 3600 * 1000)
+      : new Date(asOf.getTime() + 1000);
     return {
       asOf,
-      asOfDayStart: dateOnly ? parseTimeParam(args.asOf, 'from') ?? asOf : asOf,
+      asOfDayStart,
       rangeFrom: null,
       rangeUntil: null,
-      validRangeFrom: parseTimeParam(args.validFrom ?? args.recordedFrom, 'from'),
-      validRangeUntil: parseTimeParam(args.validUntil ?? args.recordedUntil, 'until'),
-      historyMode: true,
+      validRangeFrom: null,
+      validRangeUntil: null,
+      occurredRangeFrom: explicitFrom ?? (args.asOf !== undefined ? pointFrom : null),
+      occurredRangeUntil: explicitUntil ?? (args.asOf !== undefined ? pointUntil : null),
+      historyMode: false,
     };
   }
   return {
     asOf,
-    asOfDayStart: dateOnly ? parseTimeParam(args.asOf, 'from') ?? asOf : asOf,
+    asOfDayStart,
     rangeFrom: parseTimeParam(args.recordedFrom ?? args.validFrom, 'from'),
     rangeUntil: parseTimeParam(args.recordedUntil ?? args.validUntil, 'until'),
-    validRangeFrom: null,
-    validRangeUntil: null,
+    validRangeFrom: args.timeField === 'valid'
+      ? parseTimeParam(args.validFrom, 'from') : null,
+    validRangeUntil: args.timeField === 'valid'
+      ? parseTimeParam(args.validUntil, 'until') : null,
+    occurredRangeFrom: null,
+    occurredRangeUntil: null,
     historyMode: false,
   };
 }
@@ -223,6 +243,8 @@ async function searchAutoMatch(context: ToolRequestContext, args: SearchArgs): P
     embeddingModel: context.config.embeddingModel,
     validRangeFrom: time.validRangeFrom,
     validRangeUntil: time.validRangeUntil,
+    occurredFrom: time.occurredRangeFrom,
+    occurredUntil: time.occurredRangeUntil,
     historyMode: time.historyMode,
   });
   return { matchedKnowledgeBases: matched, chunks: toToolChunks(chunks), message: null };
@@ -251,6 +273,8 @@ async function searchInCategories(context: ToolRequestContext, args: SearchInArg
     embeddingModel: context.config.embeddingModel,
     validRangeFrom: time.validRangeFrom,
     validRangeUntil: time.validRangeUntil,
+    occurredFrom: time.occurredRangeFrom,
+    occurredUntil: time.occurredRangeUntil,
     historyMode: time.historyMode,
   });
   return { chunks: toToolChunks(chunks), message: null };

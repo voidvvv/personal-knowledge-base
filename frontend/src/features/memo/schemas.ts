@@ -13,6 +13,8 @@ export const memoSchema = z.object({
   kind: z.string().nullable(),
   validFrom: z.string().nullable(),
   validUntil: z.string().nullable(),
+  /** docs/05 §8：事件发生时间；老数据为空表示未知。 */
+  occurredAt: z.string().nullable().optional(),
   supersededBy: z.uuid().nullable(),
   supersededAt: z.string().nullable(),
   validity: z.enum(['VALID', 'EXPIRED', 'SUPERSEDED', 'NOT_STARTED']),

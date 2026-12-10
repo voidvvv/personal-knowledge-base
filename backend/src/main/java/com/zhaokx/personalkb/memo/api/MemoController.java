@@ -63,7 +63,8 @@ public class MemoController {
             @RequestBody MemoCreateRequest body, HttpServletRequest request) {
         MemoView view = memoService.create(body.content(), body.categoryId(),
                 parseKind(body.kind()),
-                parseValidFrom(body.validFrom()), parseValidUntil(body.validUntil()));
+                parseValidFrom(body.validFrom()), parseValidUntil(body.validUntil()),
+                parseOccurredAt(body.occurredAt()));
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.ok(toResponse(view), requestId(request)));
     }
@@ -108,7 +109,8 @@ public class MemoController {
     public ApiResponse<MemoResponse> update(@PathVariable UUID id,
             @RequestBody MemoUpdateRequest body, HttpServletRequest request) {
         MemoView view = memoService.update(id, body.version(), body.content(),
-                parseKind(body.kind()), parseValidFrom(body.validFrom()), parseValidUntil(body.validUntil()));
+                parseKind(body.kind()), parseValidFrom(body.validFrom()), parseValidUntil(body.validUntil()),
+                parseOccurredAt(body.occurredAt()));
         return ApiResponse.ok(toResponse(view), requestId(request));
     }
 
@@ -146,7 +148,8 @@ public class MemoController {
     public ResponseEntity<ApiResponse<MemoResponse>> appendVersion(@PathVariable UUID id,
             @RequestBody MemoCreateRequest body, HttpServletRequest request) {
         MemoView view = memoService.appendVersion(id, body.content(), parseKind(body.kind()),
-                parseValidFrom(body.validFrom()), parseValidUntil(body.validUntil()));
+                parseValidFrom(body.validFrom()), parseValidUntil(body.validUntil()),
+                parseOccurredAt(body.occurredAt()));
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.ok(toResponse(view), requestId(request)));
     }
@@ -251,6 +254,11 @@ public class MemoController {
 
     private static Instant parseValidUntil(String raw) {
         return parseTime(raw, "validUntil", true);
+    }
+
+    /** docs/05 §8：事件时间；只给日期按北京时间当天零点（事件发生在哪天，不推断时刻）。 */
+    private static Instant parseOccurredAt(String raw) {
+        return parseTime(raw, "occurredAt", false);
     }
 
     private static Instant parseTime(String raw, String field, boolean endOfDay) {

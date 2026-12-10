@@ -22,6 +22,10 @@ export interface RetrievedChunk {
   documentVersion: number;
   memoValidFrom: string | null;
   memoValidUntil: string | null;
+  /** docs/05 §8：事件发生时间；老数据为空表示未知。 */
+  occurredAt: string | null;
+  /** 查询级标志：选中的知识库里有没有文档（决定备忘配额是否生效）。 */
+  hasDocuments: boolean;
   /** docs/05 §3：同一查询口径下的可见事实，去重身份与出参都用它。 */
   facts: MemoFactRow[];
 }
@@ -57,11 +61,11 @@ export function roundSimilarity(value: number): number {
 }
 
 // 17.6.2 检索谓词。参数：$1 查询向量、$2 库 id 数组、$3 候选数、$4 文档阈值、
-// $5 备忘阈值、$6 备忘限额（NULL=不限）、$7 :asOf（起算型时刻与它比较）、
-// $8 范围起点、$9 范围终点（不含）、$10 :asOfDayStart（终止型时刻与它比较：
-// 时间点只给日期时是那天 00:00:00 北京时间，带时刻或不给时间点时等于 $7；16.9 约定表新增行）、
-// $11 向量模型、$12/$13 业务有效范围起止、$14 历史口径开关。
-// docs/05 §3：SQL 不再做最终 topK 截断——先返回候选，去重后再在调用侧取 topK。
+// $5 备忘阈值、$6 :asOf（起算型时刻与它比较）、$7 记录范围起点、$8 记录范围终点（不含）、
+// $9 :asOfDayStart（终止型时刻与它比较：时间点只给日期时是那天 00:00:00 北京时间，
+// 带时刻或不给时间点时等于 $6；16.9 约定表新增行）、$10 向量模型、$11/$12 业务有效范围起止、
+// $13 历史口径开关、$14/$15 事件时间范围起止（docs/05 §8，与业务有效区间分开）。
+// docs/05 §3：SQL 不再做最终 topK / 备忘配额截断——先返回候选，去重后再在调用侧消耗配额、取 topK。
 const CHUNK_SEARCH_SQL = `
 WITH nearest AS MATERIALIZED (
     SELECT k.id, k.document_id, k.category_id, k.heading_path,
@@ -69,32 +73,42 @@ WITH nearest AS MATERIALIZED (
            d.source_type, d.created_at AS recorded_at,
            d.version AS document_version,
            m.valid_from AS memo_valid_from, m.valid_until AS memo_valid_until,
+           m.occurred_at AS memo_occurred_at,
            1 - (k.embedding <=> CAST($1 AS vector)) AS similarity
     FROM kb_chunk k
     JOIN kb_document d ON d.id = k.document_id
     JOIN kb_category c ON c.id = k.category_id
     LEFT JOIN kb_memo m ON m.document_id = d.id
     WHERE k.category_id = ANY(CAST($2 AS uuid[]))
-      AND (CAST($11 AS text) IS NULL OR k.embedding_model = CAST($11 AS text))
+      AND (CAST($10 AS text) IS NULL OR k.embedding_model = CAST($10 AS text))
       AND (d.source_type <> 'MEMO' OR (
             m.archived_at IS NULL
         AND d.published_ingest_revision = d.ingest_revision
         AND (
-            ((CAST($12 AS timestamptz) IS NOT NULL OR CAST($13 AS timestamptz) IS NOT NULL)
-             AND (CAST($13 AS timestamptz) IS NULL OR m.valid_from IS NULL
-                  OR m.valid_from < CAST($13 AS timestamptz))
-             AND (CAST($12 AS timestamptz) IS NULL OR m.valid_until IS NULL
-                  OR m.valid_until > CAST($12 AS timestamptz))
-             AND (m.superseded_by IS NULL OR m.superseded_at > CAST($12 AS timestamptz)))
+            ((CAST($14 AS timestamptz) IS NOT NULL OR CAST($15 AS timestamptz) IS NOT NULL)
+             AND m.occurred_at IS NOT NULL
+             AND (CAST($15 AS timestamptz) IS NULL OR m.occurred_at < CAST($15 AS timestamptz))
+             AND (CAST($14 AS timestamptz) IS NULL OR m.occurred_at >= CAST($14 AS timestamptz))
+             AND m.superseded_by IS NULL)
             OR
-            ((CAST($12 AS timestamptz) IS NULL AND CAST($13 AS timestamptz) IS NULL)
-             AND (CAST($14 AS boolean) IS TRUE OR d.created_at <= CAST($7 AS timestamptz))
-             AND (m.valid_from   IS NULL OR m.valid_from   <= CAST($7 AS timestamptz))
-             AND (m.valid_until IS NULL OR m.valid_until >  CAST($10 AS timestamptz))
-             AND (m.superseded_by IS NULL OR m.superseded_at > CAST($10 AS timestamptz)))
+            ((CAST($14 AS timestamptz) IS NULL AND CAST($15 AS timestamptz) IS NULL)
+             AND (
+                ((CAST($11 AS timestamptz) IS NOT NULL OR CAST($12 AS timestamptz) IS NOT NULL)
+                 AND (CAST($12 AS timestamptz) IS NULL OR m.valid_from IS NULL
+                      OR m.valid_from < CAST($12 AS timestamptz))
+                 AND (CAST($11 AS timestamptz) IS NULL OR m.valid_until IS NULL
+                      OR m.valid_until > CAST($11 AS timestamptz))
+                 AND (m.superseded_by IS NULL OR m.superseded_at > CAST($11 AS timestamptz)))
+                OR
+                ((CAST($11 AS timestamptz) IS NULL AND CAST($12 AS timestamptz) IS NULL)
+                 AND (CAST($13 AS boolean) IS TRUE OR d.created_at <= CAST($6 AS timestamptz))
+                 AND (m.valid_from   IS NULL OR m.valid_from   <= CAST($6 AS timestamptz))
+                 AND (m.valid_until IS NULL OR m.valid_until >  CAST($9 AS timestamptz))
+                 AND (m.superseded_by IS NULL OR m.superseded_at > CAST($9 AS timestamptz)))
+             ))
         )))
-      AND (CAST($8 AS timestamptz) IS NULL OR d.created_at >= CAST($8 AS timestamptz))
-      AND (CAST($9 AS timestamptz) IS NULL OR d.created_at <  CAST($9 AS timestamptz))
+      AND (CAST($7 AS timestamptz) IS NULL OR d.created_at >= CAST($7 AS timestamptz))
+      AND (CAST($8 AS timestamptz) IS NULL OR d.created_at <  CAST($8 AS timestamptz))
     ORDER BY k.embedding <=> CAST($1 AS vector)
     LIMIT $3
 ),
@@ -105,21 +119,16 @@ scope AS MATERIALIZED (
           AND d.source_type <> 'MEMO') AS has_documents
 ),
 kept AS MATERIALIZED (
-    SELECT n.*,
-           row_number() OVER (PARTITION BY n.source_type = 'MEMO'
-                              ORDER BY n.similarity DESC, n.recorded_at DESC, n.id ASC) AS memo_rank
+    SELECT n.*
     FROM nearest n
     WHERE (n.source_type <> 'MEMO' AND n.similarity >= $4)
        OR (n.source_type = 'MEMO' AND n.similarity >= $5)
 )
-SELECT id, document_id, category_id, heading_path, content,
-       document_title, category_name, source_type, recorded_at, similarity,
-       document_version, memo_valid_from, memo_valid_until
+SELECT kept.id, kept.document_id, kept.category_id, kept.heading_path, kept.content,
+       kept.document_title, kept.category_name, kept.source_type, kept.recorded_at, kept.similarity,
+       kept.document_version, kept.memo_valid_from, kept.memo_valid_until, kept.memo_occurred_at,
+       (SELECT has_documents FROM scope) AS has_documents
 FROM kept
-WHERE source_type <> 'MEMO'
-   OR CAST($6 AS integer) IS NULL
-   OR NOT (SELECT has_documents FROM scope)
-   OR memo_rank <= CAST($6 AS integer)
 ORDER BY similarity DESC, recorded_at DESC, id ASC`;
 
 const MATCH_SQL = `
@@ -171,6 +180,9 @@ export interface SearchParams {
   validRangeUntil?: Date | null;
   /** true 时历史口径不再额外套「当前有效」的记录时间条件。 */
   historyMode?: boolean;
+  /** docs/05 §8：事件时间范围（左闭右开），与业务有效区间分开；null 表示不按事件时间筛。 */
+  occurredFrom?: Date | null;
+  occurredUntil?: Date | null;
 }
 
 /** 多库向量检索：事务内 SET LOCAL + 物化 CTE，输出已按 16.9 排序。
@@ -186,7 +198,6 @@ export async function searchChunksInCategories(client: DbClient, params: SearchP
         params.candidateLimit,
         params.minSimilarity,
         params.memoMinSimilarity,
-        params.memoMax,
         params.asOf,
         params.rangeFrom,
         params.rangeUntil,
@@ -195,6 +206,8 @@ export async function searchChunksInCategories(client: DbClient, params: SearchP
         params.validRangeFrom ?? null,
         params.validRangeUntil ?? null,
         params.historyMode ?? false,
+        params.occurredFrom ?? null,
+        params.occurredUntil ?? null,
       ]);
       const mapped = rows.map(mapChunkRow);
       const memoDocumentIds = [...new Set(mapped
@@ -217,7 +230,7 @@ export async function searchChunksInCategories(client: DbClient, params: SearchP
       return dedupAndRank(mapped.map((row) => ({
         ...row,
         facts: factsByDocument.get(row.documentId) ?? [],
-      })), params.topK);
+      })), params.topK, params.memoMax, rows[0]?.has_documents ?? false);
     });
   } catch (error: unknown) {
     if (error instanceof ToolError) {
@@ -241,6 +254,8 @@ interface ChunkRow {
   document_version: number;
   memo_valid_from: Date | null;
   memo_valid_until: Date | null;
+  memo_occurred_at: Date | null;
+  has_documents: boolean;
 }
 
 function mapChunkRow(row: ChunkRow): RetrievedChunk {
@@ -258,6 +273,8 @@ function mapChunkRow(row: ChunkRow): RetrievedChunk {
     documentVersion: Number(row.document_version ?? 0),
     memoValidFrom: row.memo_valid_from === null ? null : new Date(row.memo_valid_from).toISOString(),
     memoValidUntil: row.memo_valid_until === null ? null : new Date(row.memo_valid_until).toISOString(),
+    occurredAt: row.memo_occurred_at === null ? null : new Date(row.memo_occurred_at).toISOString(),
+    hasDocuments: Boolean(row.has_documents),
     facts: [],
   };
 }
@@ -271,23 +288,36 @@ export function dedupKey(row: RetrievedChunk): string {
     return row.content;
   }
   const factIds = row.facts.map((fact) => fact.factId).sort().join(',');
-  return `${row.content}|v${row.documentVersion}|f${row.memoValidFrom ?? ''}|u${row.memoValidUntil ?? ''}|facts:${factIds}`;
+  return `${row.content}|v${row.documentVersion}|f${row.memoValidFrom ?? ''}`
+    + `|u${row.memoValidUntil ?? ''}|o${row.occurredAt ?? ''}|facts:${factIds}`;
 }
 
 /**
  * 16.9 去重（17.6.5）：按去重身份只留输入顺序里的第一条；topK 为空时不截断。
- * docs/05 §3：调用方在最终 topK 之前调用它（SQL 不再先截断）。
+ * docs/05 §3/§8：调用方在最终 topK 之前调用它；备忘配额在去重之后计数，
+ * 重复条目不再占用配额名额。
  */
-export function dedupAndRank(rows: readonly RetrievedChunk[], topK?: number): RetrievedChunk[] {
+export function dedupAndRank(rows: readonly RetrievedChunk[], topK?: number,
+    memoMax?: number | null, hasDocuments = false): RetrievedChunk[] {
   const seen = new Set<string>();
   const result: RetrievedChunk[] = [];
+  const quotaEnabled = hasDocuments && memoMax !== null && memoMax !== undefined && memoMax > 0;
+  let memos = 0;
   for (const row of rows) {
-    if (!seen.has(dedupKey(row))) {
-      seen.add(dedupKey(row));
-      result.push({ ...row, rank: result.length + 1 });
-      if (topK !== undefined && result.length >= topK) {
-        break;
+    const key = dedupKey(row);
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    if (quotaEnabled && row.sourceType === 'MEMO') {
+      if (memos >= memoMax) {
+        continue;
       }
+      memos += 1;
+    }
+    result.push({ ...row, rank: result.length + 1 });
+    if (topK !== undefined && result.length >= topK) {
+      break;
     }
   }
   return result;

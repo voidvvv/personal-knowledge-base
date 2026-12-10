@@ -31,7 +31,7 @@ class MemoProcessingRightsIntegrationTest extends AbstractIntegrationTest {
         DocumentRepository.Claim oldClaim = documentRepository.claimPending(id).orElseThrow();
         // 认领后老板修改正文 → 入库代号+1，置回待处理（走仓储方法，避免触发异步入队）
         memoRepository.updateDocumentRowForMemoEdit(id, "联系人李工 v2", 0);
-        memoRepository.updateBody(id, "联系人李工 v2", null, null, null);
+        memoRepository.updateBody(id, "联系人李工 v2", null, null, null, null);
         // 旧任务晚到写切片：三项核对不过 → 全部拒绝
         assertThat(documentRepository.refreshProcessingHeartbeat(
                 id, oldClaim.attempts(), oldClaim.ingestRevision())).isFalse();

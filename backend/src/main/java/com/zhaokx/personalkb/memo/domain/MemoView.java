@@ -19,6 +19,7 @@ public record MemoView(
         MemoKind kind,
         Instant validFrom,
         Instant validUntil,
+        Instant occurredAt,
         UUID supersededBy,
         Instant supersededAt,
         DocumentStatus processingStatus,

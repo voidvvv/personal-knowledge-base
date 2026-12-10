@@ -21,6 +21,7 @@ public class MemoRowMapper implements RowMapper<Memo> {
                 rs.getString("content"),
                 toInstant(rs, "valid_from"),
                 toInstant(rs, "valid_until"),
+                toInstant(rs, "occurred_at"),
                 rs.getObject("superseded_by", java.util.UUID.class),
                 toInstant(rs, "superseded_at"),
                 parseKind(rs.getString("kind")),

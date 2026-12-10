@@ -136,7 +136,8 @@ class McpContractSnapshotTest {
                     "db/migration/V8__chat_citation_source.sql",
                     "db/migration/V9__memo_lifecycle.sql",
                     "db/migration/V10__memo_fact.sql",
-                    "db/migration/V11__chat_message_reply_to.sql")) {
+                    "db/migration/V11__chat_message_reply_to.sql",
+                    "db/migration/V12__memo_occurred_at.sql")) {
                 st.execute(readClasspathText(script));
             }
         }
@@ -279,9 +280,12 @@ class McpContractSnapshotTest {
             }
             // 17.6.7 场景五参数 + 顶层 defaultAsOf（项目经理 2026-12-10 确认：无时间点场景读夹具，不取当前时间）
             List<RelevantChunk> rows = searchScenario(scenario, categoryIds, queryVector);
-            // docs/05 §3：去重放在最终 topK 之前（夹具没有事实，去重身份只剩内容+版本/区间）
+            // docs/05 §3/§8：去重放在最终 topK 之前；备忘配额在去重之后消耗（两侧同一顺序）
+            Integer memoMax = scenario.has("memoMaxInContext") && scenario.path("memoMaxInContext").asInt() > 0
+                    ? Integer.valueOf(scenario.path("memoMaxInContext").asInt()) : null;
+            boolean hasDocuments = !rows.isEmpty() && rows.getFirst().hasDocuments();
             List<RetrievedChunk> ranked = ChatRetrievalService.rank(
-                    ChatRetrievalService.dedupForTopK(rows, Map.of(), 5));
+                    ChatRetrievalService.dedupForTopK(rows, Map.of(), 5, memoMax, hasDocuments));
             // 两侧各自的单元断言（17.6.7/18.8 期望表）：s7–s16 返回哪些条、什么顺序
             if (EXPECTED_KEYS.containsKey(scenarioId)) {
                 List<String> keys = new ArrayList<>();

@@ -85,6 +85,8 @@ public final class SseChatSink implements ChatSink {
         item.put("similarity", chunk.similarity());
         item.put("sourceType", chunk.sourceType() == null ? null : chunk.sourceType().name());
         item.put("recordedAt", chunk.recordedAt());
+        // docs/05 §8：事件时间与记录/有效时间分开；老数据为空表示未知。
+        item.put("occurredAt", chunk.occurredAt());
         // docs/05 §2.4：同一套可见事实及证据字段随引用返回；没有事实时为空数组。
         item.put("facts", chunk.facts() == null ? List.of() : chunk.facts().stream()
                 .map(SseChatSink::factPayload)

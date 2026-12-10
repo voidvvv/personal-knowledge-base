@@ -63,7 +63,7 @@ public class MemoService {
      */
     @Transactional
     public MemoView create(String rawContent, UUID categoryIdParam, MemoKind kind,
-            Instant validFrom, Instant validUntil) {
+            Instant validFrom, Instant validUntil, Instant occurredAt) {
         String content = contentValidator.requireValidContent(rawContent);
         UUID categoryId = requireCategoryId(categoryIdParam);
         MemoContentValidator.requireValidFromBeforeValidUntil(validFrom, validUntil);
@@ -71,7 +71,7 @@ public class MemoService {
         documentRepository.insert(new Document(id, categoryId, SourceType.MEMO, MemoTitle.of(content),
                 DocumentStatus.PENDING, null, null, null, null, null, null, null, null, null, null,
                 0, 0, null, null, 0, 0, null, null, null));
-        memoRepository.insert(new Memo(id, content, validFrom, validUntil, null, null, kind,
+        memoRepository.insert(new Memo(id, content, validFrom, validUntil, occurredAt, null, null, kind,
                 MemoOrganizeStatus.NONE, "[]", null, true, null, null));
         enqueueAfterCommit(id);
         return requireMemoView(id);
@@ -84,7 +84,7 @@ public class MemoService {
      */
     @Transactional
     public MemoView update(UUID id, Integer expectedVersion, String rawContent, MemoKind kind,
-            Instant validFrom, Instant validUntil) {
+            Instant validFrom, Instant validUntil, Instant occurredAt) {
         if (expectedVersion == null) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "请求参数不合法",
                     List.of(new com.zhaokx.personalkb.common.api.FieldError("version", "修改必须带版本号")));
@@ -102,7 +102,7 @@ public class MemoService {
                 current.content(), current.kind(), current.validFrom(), current.validUntil(),
                 MemoChangeType.CORRECTION.name(), "修改前原文", Instant.now()));
         chunkRepository.deleteByDocument(id);
-        memoRepository.updateBody(id, content, kind, validFrom, validUntil);
+        memoRepository.updateBody(id, content, kind, validFrom, validUntil, occurredAt);
         enqueueAfterCommit(id);
         return requireMemoView(id);
     }
@@ -114,7 +114,7 @@ public class MemoService {
      */
     @Transactional
     public MemoView appendVersion(UUID id, String rawContent, MemoKind kind,
-            Instant validFrom, Instant validUntil) {
+            Instant validFrom, Instant validUntil, Instant occurredAt) {
         String content = contentValidator.requireValidContent(rawContent);
         MemoContentValidator.requireValidFromBeforeValidUntil(validFrom, validUntil);
         MemoView current = requireMutableMemo(id);
@@ -124,7 +124,7 @@ public class MemoService {
         documentRepository.insert(new Document(newId, current.categoryId(), SourceType.MEMO,
                 MemoTitle.of(content), DocumentStatus.PENDING, null, null, null, null, null, null,
                 null, null, null, null, 0, 0, null, null, 0, 0, null, null, null));
-        memoRepository.insert(new Memo(newId, content, validFrom, validUntil, null, null, kind,
+        memoRepository.insert(new Memo(newId, content, validFrom, validUntil, occurredAt, null, null, kind,
                 MemoOrganizeStatus.NONE, "[]", null, true, null, null));
         memoRepository.insertRevision(new MemoRevision(UUID.randomUUID(), id, current.version(),
                 current.content(), current.kind(), current.validFrom(), current.validUntil(),

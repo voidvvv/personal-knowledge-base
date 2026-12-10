@@ -30,10 +30,12 @@ class TimeParseServiceTest {
 
         int calls;
         String answer = "";
+        ChatRequest lastRequest;
 
         @Override
         public void stream(ChatRequest request, ChatStreamListener listener) {
             calls++;
+            lastRequest = request;
             listener.onDelta(answer);
             listener.onComplete(new ChatUsage(1, 1, "stop"));
         }
@@ -105,8 +107,23 @@ class TimeParseServiceTest {
     }
 
     @Test
-    void disabledFlag_skipsStep() {
+    void crossTurnFollowUp_carriesHistoryIntoTimeParse() {
         FakeGateway gateway = new FakeGateway();
+        gateway.answer = "{\"type\":\"range\",\"from\":\"2026-12-01\",\"to\":\"2026-12-07\"}";
+        TimeParseService.Result result = service(gateway, props(true, List.of("周")))
+                .parse("那再往前一周呢",
+                        List.of(new PromptAssembler.HistoryPair("上周记了什么", "上周记了体检预约")), NOW);
+        assertThat(result.type()).isEqualTo("range");
+        assertThat(gateway.lastRequest).isNotNull();
+        assertThat(gateway.lastRequest.turns())
+                .extracting(com.zhaokx.personalkb.llm.ChatTurn::content)
+                .anyMatch(content -> content.contains("上周记了什么"))
+                .anyMatch(content -> content.contains("上周记了体检预约"))
+                .anyMatch(content -> content.contains("那再往前一周呢"));
+    }
+
+    @Test
+    void disabledFlag_skipsStep() {        FakeGateway gateway = new FakeGateway();
         TimeParseService.Result result = service(gateway, props(false, List.of("周")))
                 .parse("上周记了什么", List.of(), NOW);
         assertThat(gateway.calls).isZero();
@@ -151,7 +168,10 @@ class TimeParseServiceTest {
         gateway.answer = "{\"type\":\"point\",\"at\":\"2026-10-01\",\"field\":\"event\"}";
         TimeParseService.Result event = s.parse("上周项目是什么时候开始的", List.of(), NOW);
         assertThat(event.field()).isEqualTo("event");
-        assertThat(event.isHistoryField()).isTrue();
+        assertThat(event.isEventField()).isTrue();
+        assertThat(event.isHistoryField()).isFalse();
+        assertThat(event.occurredRangeFrom()).isNotNull();
+        assertThat(event.occurredRangeUntil()).isNotNull();
 
         // 缺事件时间：模型说 unknown 时不筛选，避免把入库时间当发生时间
         gateway.answer = "{\"type\":\"point\",\"at\":\"2026-10-01\",\"field\":\"unknown\"}";
