@@ -83,7 +83,7 @@ class McpContractSnapshotTest {
         }
     }
 
-    /** 按 16.9：两侧装同一份迁移（V1–V6）。 */
+    /** 按 16.9：两侧装同一份迁移（V1–V8；17.2.5：主应用一侧新脚本要手动加进清单）。 */
     private static void applyMigrations(String url) throws Exception {
         try (Connection conn = DriverManager.getConnection(url, POSTGRES.getUsername(), POSTGRES.getPassword());
                 Statement st = conn.createStatement()) {
@@ -93,7 +93,9 @@ class McpContractSnapshotTest {
                     "db/migration/V3__web_page_content.sql",
                     "db/migration/V4__kb_category_embedding.sql",
                     "db/migration/V5__chat_session_categories.sql",
-                    "db/migration/V6__mcp_tables.sql")) {
+                    "db/migration/V6__mcp_tables.sql",
+                    "db/migration/V7__kb_memo.sql",
+                    "db/migration/V8__chat_citation_source.sql")) {
                 st.execute(readClasspathText(script));
             }
         }

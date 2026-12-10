@@ -35,4 +35,32 @@ class FlywayMigrationTest extends AbstractIntegrationTest {
                 "SELECT count(*) FROM pg_extension WHERE extname = 'vector'", Integer.class);
         assertThat(count).isEqualTo(1);
     }
+
+    /** 17.2.5：V7 建备忘表与索引、文档表加入库代号、换来源类型约束、预置"备忘"知识库。 */
+    @Test
+    void memoMigration_appliesV7V8_andSeedsPresetCategory() {
+        List<String> tables = jdbcTemplate.queryForList(
+                "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'", String.class);
+        assertThat(tables).contains("kb_memo");
+        List<String> documentColumns = jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_name = 'kb_document'",
+                String.class);
+        assertThat(documentColumns).contains("ingest_revision");
+        List<String> citationColumns = jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_name = 'chat_citation'",
+                String.class);
+        assertThat(citationColumns).contains("source_type", "recorded_at");
+        String sourceTypeCheck = jdbcTemplate.queryForObject(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ck_document_source_type'",
+                String.class);
+        assertThat(sourceTypeCheck).contains("UPLOAD").contains("WEB").contains("MEMO");
+        Integer presetCount = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM kb_category WHERE id = '9c4e2a7b-1f3d-4b5a-8c6e-2d7f9a1b3c5e'"
+                        + " AND name = '备忘'",
+                Integer.class);
+        assertThat(presetCount).isEqualTo(1);
+        List<String> memoIndexes = jdbcTemplate.queryForList(
+                "SELECT indexname FROM pg_indexes WHERE tablename = 'kb_memo'", String.class);
+        assertThat(memoIndexes).contains("idx_memo_superseded_by", "idx_memo_valid_until");
+    }
 }
