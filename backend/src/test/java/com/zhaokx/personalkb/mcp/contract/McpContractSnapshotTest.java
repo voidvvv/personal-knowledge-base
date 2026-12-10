@@ -40,6 +40,30 @@ class McpContractSnapshotTest {
     private static final Path SNAPSHOT_FILE =
             Path.of("../mcp/test/fixtures/contract-snapshot.json");
 
+    /**
+     * s7–s16 的期望键（17.6.7/18.8 期望表，与 TS 侧 EXPECTED_KEYS 同一张表）：
+     * documentId + '#' + headingPath；备忘切片 headingPath 为空串。
+     */
+    private static final Map<String, List<String>> EXPECTED_KEYS = Map.ofEntries(
+            Map.entry("s7", List.of(memoDoc(1))),
+            Map.entry("s8", List.of(memoDoc(4))),
+            Map.entry("s9", List.of(memoDoc(2), memoDoc(4))),
+            Map.entry("s10", List.of(memoDoc(6), memoDoc(5))),
+            Map.entry("s11", List.of(memoDoc(9), kb1Chunk("并发/线程池"), kb1Chunk("并发/重复"))),
+            Map.entry("s12", List.of(memoDoc(9), memoDoc(1))),
+            Map.entry("s13", List.of(kb1Chunk("并发/线程池"), kb1Chunk("并发/重复"), memoDoc(9), kb1Chunk("并发/阈值"))),
+            Map.entry("s14", List.of(memoDoc(1))),
+            Map.entry("s15", List.of(memoDoc(1))),
+            Map.entry("s16", List.of(memoDoc(9), memoDoc(1), kb1Chunk("并发/线程池"), kb1Chunk("并发/重复"))));
+
+    private static String memoDoc(int n) {
+        return "44444444-4444-4444-8444-44444444440" + n + "#";
+    }
+
+    private static String kb1Chunk(String heading) {
+        return "11111111-1111-4111-8111-111111111121#" + heading;
+    }
+
     private static final org.testcontainers.postgresql.PostgreSQLContainer POSTGRES =
             new org.testcontainers.postgresql.PostgreSQLContainer(
                     org.testcontainers.utility.DockerImageName.parse("pgvector/pgvector:pg17"));
@@ -47,6 +71,7 @@ class McpContractSnapshotTest {
     private JdbcChunkRepository repository;
     private TransactionTemplate tx;
     private Map<String, JsonNode> questionsById;
+    private JsonNode fixtureRoot;
 
     @BeforeAll
     static void startContainer() {
@@ -65,6 +90,7 @@ class McpContractSnapshotTest {
         applyMigrations(url);
         questionsById = new LinkedHashMap<>();
         JsonNode fixture = JSON.readTree(Files.readString(FIXTURE_FILE));
+        this.fixtureRoot = fixture;
         for (JsonNode q : fixture.path("questions")) {
             questionsById.put(q.path("id").asString(), q);
         }
@@ -126,10 +152,21 @@ class McpContractSnapshotTest {
                         + "', 'contract-fixture')");
             }
             for (JsonNode d : fixture.path("documents")) {
-                st.execute("INSERT INTO kb_document (id, category_id, source_type, title, status, file_name,"
-                        + " storage_key, content_sha256) VALUES ('" + d.path("id").asString() + "', '"
-                        + d.path("categoryId").asString() + "', 'UPLOAD', '" + d.path("title").asString()
-                        + "', 'READY', 'fixture.md', 'contract/" + d.path("id").asString() + "', 'fixture')");
+                boolean isMemo = d.has("sourceType") && "MEMO".equals(d.path("sourceType").asString());
+                st.execute("INSERT INTO kb_document (id, category_id, source_type, title, status, created_at,"
+                        + " file_name, storage_key, content_sha256) VALUES ('" + d.path("id").asString() + "', '"
+                        + d.path("categoryId").asString() + "', '" + (isMemo ? "MEMO" : "UPLOAD") + "', '"
+                        + d.path("title").asString() + "', 'READY', '" + d.path("recordedAt").asString() + "', "
+                        + (isMemo ? "NULL" : "'" + d.path("id").asString() + ".md'") + ", "
+                        + (isMemo ? "NULL" : "'contract/" + d.path("id").asString() + "'") + ", "
+                        + (isMemo ? "NULL" : "'contract-fixture'") + ")");
+            }
+            for (JsonNode m : fixture.path("memos")) {
+                // 按夹具数组顺序插入：M1 在 M4 之前，满足 kb_memo 自引用外键（M4.superseded_by → M1）。
+                st.execute("INSERT INTO kb_memo (document_id, content, valid_from, valid_until, superseded_by, superseded_at)"
+                        + " VALUES ('" + m.path("documentId").asString() + "', '" + m.path("content").asString()
+                        + "', " + sqlLiteral(m, "validFrom") + ", " + sqlLiteral(m, "validUntil") + ", "
+                        + sqlLiteral(m, "supersededBy") + ", " + sqlLiteral(m, "supersededAt") + ")");
             }
             for (JsonNode k : fixture.path("chunks")) {
                 st.execute("INSERT INTO kb_chunk (id, document_id, category_id, chunk_index, heading_path,"
@@ -143,6 +180,18 @@ class McpContractSnapshotTest {
             }
             st.execute("COMMIT");
         }
+    }
+
+    /** 夹具可空字段 → SQL 字面量：NULL 或 '原文'（夹具内容不含单引号）。 */
+    private static String sqlLiteral(JsonNode m, String field) {
+        String raw = nullableFixtureString(m, field);
+        return raw == null ? "NULL" : "'" + raw + "'";
+    }
+
+    /** 夹具可空字段读数：缺失或 JSON null → null（NullNode.asString 不回退默认值）。 */
+    private static String nullableFixtureString(JsonNode node, String field) {
+        JsonNode value = node.path(field);
+        return value == null || value.isNull() || value.isMissingNode() ? null : value.asString();
     }
 
     /** 稀疏坐标 → 1024 维向量字面量（与 TS 侧 expandToVectorLiteral 同一算法）。 */
@@ -161,28 +210,58 @@ class McpContractSnapshotTest {
         return literal.append(']').toString();
     }
 
-    /** 16.9 契约主用例：6 场景跑生产检索链路，产出快照与 TS 侧同构快照对比。 */
+    /** 16.9 契约主用例：16 场景，s1–s6 原样、s7–s16 带来源类型与记录时间，与 TS 侧快照逐条对比。 */
     @Test
     void snapshotMatchesTsSideAcrossFixtureScenarios() throws Exception {
         JsonNode canonical = JSON.readTree(Files.readString(SNAPSHOT_FILE));
+        Map<String, JsonNode> canonicalById = new LinkedHashMap<>();
+        for (JsonNode s : canonical.path("scenarios")) {
+            canonicalById.put(s.path("id").asString(), s);
+        }
         List<String> produced = new ArrayList<>();
         List<String> expected = new ArrayList<>();
-        for (JsonNode scenario : canonical.path("scenarios")) {
+        for (JsonNode scenario : fixtureRoot.path("scenarios")) {
             String scenarioId = scenario.path("id").asString();
-            String questionId = "q" + scenarioId.substring(1);
-            JsonNode question = questionsById.get(questionId);
+            JsonNode question = questionsById.get(scenario.path("questionId").asString());
             double[] queryVector = vectorArray(question.path("vector"), 1024);
             List<String> categoryIds = new ArrayList<>();
             for (JsonNode id : scenario.path("categoryIds")) {
                 categoryIds.add(id.asString());
             }
+            // 17.6.7 场景五参数 + 顶层 defaultAsOf（项目经理 2026-12-10 确认：无时间点场景读夹具，不取当前时间）
+            double memoMinSimilarity = scenario.has("memoMinSimilarity")
+                    ? scenario.path("memoMinSimilarity").asDouble() : 0.5;
+            Integer memoMax = scenario.has("memoMaxInContext") && scenario.path("memoMaxInContext").asInt() > 0
+                    ? Integer.valueOf(scenario.path("memoMaxInContext").asInt()) : null;
+            java.time.Instant asOf = java.time.Instant.parse(scenario.has("asOf")
+                    ? scenario.path("asOf").asString() : fixtureRoot.path("defaultAsOf").asString());
+            java.time.Instant rangeFrom = scenario.has("rangeFrom")
+                    ? java.time.Instant.parse(scenario.path("rangeFrom").asString()) : null;
+            java.time.Instant rangeUntil = scenario.has("rangeUntil")
+                    ? java.time.Instant.parse(scenario.path("rangeUntil").asString()) : null;
             List<RelevantChunk> rows = tx.execute(status -> repository.searchRelevant(
                     new RetrievalQuery(toUuids(categoryIds), queryVector,
                             ChatRetrievalService.candidateLimitFor(categoryIds.size(), 10),
-                            0.5, 0.5, null, java.time.Instant.now(), null, null, 5)));
+                            0.5, memoMinSimilarity, memoMax, asOf, asOf, rangeFrom, rangeUntil, 5)));
             List<RetrievedChunk> ranked = ChatRetrievalService.rank(ChatRetrievalService.dedupByContent(rows));
-            produced.add(fingerprint(scenarioId, categoryIds, ranked, rows));
-            expected.add(canonicalFingerprint(scenarioId, categoryIds, scenario.path("chunks")));
+            // 两侧各自的单元断言（17.6.7/18.8 期望表）：s7–s16 返回哪些条、什么顺序
+            if (EXPECTED_KEYS.containsKey(scenarioId)) {
+                List<String> keys = new ArrayList<>();
+                Map<java.util.UUID, RelevantChunk> rowsById = new LinkedHashMap<>();
+                for (RelevantChunk row : rows) {
+                    rowsById.put(row.chunk().id(), row);
+                }
+                for (RetrievedChunk chunk : ranked) {
+                    RelevantChunk source = rowsById.get(chunk.chunkId());
+                    keys.add(source.chunk().documentId() + "#" + java.util.Objects.requireNonNullElse(
+                            source.chunk().headingPath(), ""));
+                }
+                org.assertj.core.api.Assertions.assertThat(keys).containsExactlyElementsOf(EXPECTED_KEYS.get(scenarioId));
+            }
+            boolean withSource = EXPECTED_KEYS.containsKey(scenarioId);
+            produced.add(fingerprint(scenarioId, categoryIds, ranked, rows, withSource));
+            expected.add(canonicalFingerprint(scenarioId, categoryIds,
+                    canonicalById.get(scenarioId).path("chunks"), withSource));
         }
         org.assertj.core.api.Assertions.assertThat(produced).containsExactlyElementsOf(expected);
     }
@@ -193,7 +272,7 @@ class McpContractSnapshotTest {
      * knowledgeBaseId 取自生产检索行的 chunk.categoryId（dedup 后按 chunkId 回查）。
      */
     private String fingerprint(String scenarioId, List<String> categoryIds,
-            List<RetrievedChunk> ranked, List<RelevantChunk> rows) {
+            List<RetrievedChunk> ranked, List<RelevantChunk> rows, boolean withSource) {
         Map<java.util.UUID, RelevantChunk> rowsById = new LinkedHashMap<>();
         for (RelevantChunk row : rows) {
             rowsById.put(row.chunk().id(), row);
@@ -210,12 +289,28 @@ class McpContractSnapshotTest {
                     .append('|').append(chunk.documentTitle())
                     .append('|').append(chunk.headingPath())
                     .append('|').append(chunk.content());
+            if (withSource) {
+                text.append('|').append(source.sourceType())
+                        .append('|').append(formatRecordedAt(source.recordedAt()));
+            }
         }
         return text.toString();
     }
 
+    /** 记录时间快照口径：恒带毫秒三位的 UTC ISO 字符串（与 TS 侧 toISOString 一致；18.8 s16）。 */
+    private static String formatRecordedAt(java.time.Instant instant) {
+        if (instant == null) {
+            return "null";
+        }
+        return java.time.format.DateTimeFormatter
+                .ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.ROOT)
+                .withZone(java.time.ZoneOffset.UTC)
+                .format(instant);
+    }
+
     /** 快照指纹（canonical JSON 侧）：同一格式，从 TS 侧提交的快照节点构建。 */
-    private static String canonicalFingerprint(String scenarioId, List<String> categoryIds, JsonNode chunks) {
+    private static String canonicalFingerprint(String scenarioId, List<String> categoryIds, JsonNode chunks,
+            boolean withSource) {
         StringBuilder text = new StringBuilder();
         text.append(scenarioId).append('|').append(String.join(",", categoryIds));
         for (JsonNode chunk : chunks) {
@@ -227,6 +322,10 @@ class McpContractSnapshotTest {
                     .append('|').append(chunk.path("documentTitle").asString())
                     .append('|').append(chunk.path("headingPath").asString())
                     .append('|').append(chunk.path("content").asString());
+            if (withSource) {
+                text.append('|').append(chunk.path("sourceType").asString())
+                        .append('|').append(chunk.path("recordedAt").asString());
+            }
         }
         return text.toString();
     }
