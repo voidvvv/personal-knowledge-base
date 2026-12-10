@@ -16,3 +16,6 @@ test-results/
 *.tsbuildinfo
 *.pid
 .env.dev
+
+# 视觉模型测试的样图与结果（里程碑一③技术验证产物，不入库）
+.vision-out/

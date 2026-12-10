@@ -2,6 +2,9 @@
 # 个人知识库 一键启动（数据库 + 后端 + 前端）
 # 用法（仓库根目录）：
 #   sh scripts/start.sh            # 需要密钥在环境里（DEEPSEEK_API_KEY / ZAI_API_KEY）
+#   sh scripts/start.sh --mock     # 无密钥 mock 模式
+#   sh scripts/start.sh --lan      # 局域网验收模式：库用本地测试库 kb-dev-v2（5433），
+#                                  # 前端监听局域网（vite --host），打印手机访问地址
 set -u
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -101,10 +104,29 @@ if [ "${1:-}" = "stop" ]; then
   exit 0
 fi
 
+# 取电脑当前的局域网 IPv4（--lan 模式打印手机访问地址用）。
+# 主路：PowerShell 建 UDP socket“连接”外部地址（不实际发包），系统按路由表选出
+# 将用于外发的网卡，读其本地端点地址——不依赖 ipconfig 的本地化输出；
+# 备路：ipconfig 输出里挑私有网段的 IPv4（排除环回、APIPA、掩码）。
+detect_lan_ipv4() {
+  lan_ip=$(powershell.exe -NoProfile -Command \
+    "(New-Object Net.Sockets.UdpClient('8.8.8.8',53)).Client.LocalEndPoint.Address.ToString()" 2>/dev/null | tr -d '\r')
+  case "$lan_ip" in
+    192.168.*|10.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) printf '%s' "$lan_ip"; return 0 ;;
+  esac
+  lan_ip=$(ipconfig 2>/dev/null | grep -Eo '([0-9]{1,3}\.){3}[0-9]{1,3}' | \
+    grep -Ev '^(127\.|169\.254\.|0\.|255\.)' | grep -E '^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | head -n 1)
+  case "$lan_ip" in
+    192.168.*|10.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) printf '%s' "$lan_ip"; return 0 ;;
+  esac
+  return 1
+}
 MOCK=0
-if [ "${1:-}" = "--mock" ]; then
-  MOCK=1
-fi
+LAN_MODE=0
+case "${1:-}" in
+  --mock) MOCK=1 ;;
+  --lan) LAN_MODE=1 ;;
+esac
 
 if ! command -v docker >/dev/null 2>&1 || ! command -v java >/dev/null 2>&1 \
    || ! command -v node >/dev/null 2>&1 || ! command -v corepack >/dev/null 2>&1 \
@@ -132,7 +154,10 @@ if [ ! -f .env ] ; then
 fi
 
 db_host=$(resolve_db_host)
-if is_local_db_host "$db_host"; then
+if [ "$LAN_MODE" = "1" ]; then
+  echo "1/4 启动本地测试库 kb-dev-v2（5433）…"
+  sh scripts/dev-db.sh up || exit 1
+elif is_local_db_host "$db_host"; then
   echo "1/4 启动数据库…"
   docker compose --env-file .env -f deploy/docker-compose.yml up -d || exit 1
 else
@@ -145,6 +170,16 @@ while IFS='=' read -r k v; do
   [ -z "$v" ] && continue
   export "$k=$v"
 done < .env
+
+if [ "$LAN_MODE" = "1" ]; then
+  db_src=.env.dev
+  [ -f "$db_src" ] || db_src=.env.dev.example
+  echo "2/4 局域网验收模式：数据库改连 kb-dev-v2（连接参数取自 $db_src）"
+  while IFS='=' read -r k v; do
+    v=${v%$'\r'}
+    case "$k" in DB_HOST|DB_PORT|DB_NAME|DB_USER|DB_PASSWORD) export "$k=$v" ;; esac
+  done < "$db_src"
+fi
 
 if [ "$MOCK" = "1" ]; then
   export SPRING_PROFILES_ACTIVE=mock
@@ -165,8 +200,8 @@ cd ..
 
 echo "4/4 启动前端（后台，日志 frontend/frontend.log）…"
 cd frontend
-if [ "$MOCK" = "1" ]; then
-  nohup corepack pnpm dev > frontend.log 2>&1 &
+if [ "$LAN_MODE" = "1" ]; then
+  nohup corepack pnpm dev --host > frontend.log 2>&1 &
 else
   nohup corepack pnpm dev > frontend.log 2>&1 &
 fi
@@ -196,3 +231,10 @@ echo "全部就绪："
 echo "  前端  http://localhost:5173"
 echo "  后端  http://localhost:8080/actuator/health"
 echo "停止：sh scripts/start.sh stop；数据库：docker compose -f deploy/docker-compose.yml down"
+if [ "$LAN_MODE" = "1" ]; then
+  if lan_ip=$(detect_lan_ipv4); then
+    echo "  手机请访问：http://$lan_ip:5173"
+  else
+    echo "  手机请访问：http://<电脑的局域网 IPv4>:5173（自动取址失败，用 ipconfig 查）"
+  fi
+fi
