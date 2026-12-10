@@ -9,6 +9,8 @@ export interface Env {
   RAG_TOP_K: string;
   RAG_MIN_SIMILARITY: string;
   RAG_CANDIDATE_LIMIT: string;
+  RAG_MEMO_MIN_SIMILARITY: string;
+  RAG_MEMO_MAX_IN_CONTEXT: string;
   MCP_RATE_LIMIT_PER_MIN: string;
 }
 
@@ -18,6 +20,8 @@ export interface McpConfig {
   matchMinSimilarity: number;
   ragTopK: number;
   ragMinSimilarity: number;
+  ragMemoMinSimilarity: number;
+  ragMemoMaxInContext: number;
   ragCandidateLimit: number;
   rateLimitPerMin: number;
 }
@@ -37,12 +41,22 @@ function requireRange(value: number, min: number, max: number, name: string): nu
   return value;
 }
 
+/** "0，或正整数"（17.11）：整数且不小于 0。 */
+function requireNonNegativeInt(value: number, name: string): number {
+  if (!Number.isInteger(value) || value < 0) {
+    throw new Error(`配置项 ${name} 须为 0 或正整数: ${value}`);
+  }
+  return value;
+}
+
 export function parseConfig(env: Env): McpConfig {
   return {
     matchTopN: requireRange(parseNumberVar(env.KB_MATCH_TOP_N, 'KB_MATCH_TOP_N', 3), 1, 50, 'KB_MATCH_TOP_N'),
     matchMinSimilarity: requireRange(parseNumberVar(env.KB_MATCH_MIN_SIMILARITY, 'KB_MATCH_MIN_SIMILARITY', 0.5), 0, 1, 'KB_MATCH_MIN_SIMILARITY'),
     ragTopK: requireRange(parseNumberVar(env.RAG_TOP_K, 'RAG_TOP_K', 5), 1, 10, 'RAG_TOP_K'),
     ragMinSimilarity: requireRange(parseNumberVar(env.RAG_MIN_SIMILARITY, 'RAG_MIN_SIMILARITY', 0.5), 0, 1, 'RAG_MIN_SIMILARITY'),
+    ragMemoMinSimilarity: requireRange(parseNumberVar(env.RAG_MEMO_MIN_SIMILARITY, 'RAG_MEMO_MIN_SIMILARITY', 0.5), 0, 1, 'RAG_MEMO_MIN_SIMILARITY'),
+    ragMemoMaxInContext: requireNonNegativeInt(parseNumberVar(env.RAG_MEMO_MAX_IN_CONTEXT, 'RAG_MEMO_MAX_IN_CONTEXT', 0), 'RAG_MEMO_MAX_IN_CONTEXT'),
     ragCandidateLimit: requireRange(parseNumberVar(env.RAG_CANDIDATE_LIMIT, 'RAG_CANDIDATE_LIMIT', 10), 1, 50, 'RAG_CANDIDATE_LIMIT'),
     rateLimitPerMin: requireRange(parseNumberVar(env.MCP_RATE_LIMIT_PER_MIN, 'MCP_RATE_LIMIT_PER_MIN', 60), 1, 100000, 'MCP_RATE_LIMIT_PER_MIN'),
   };

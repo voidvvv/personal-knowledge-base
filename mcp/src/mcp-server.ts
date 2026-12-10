@@ -47,15 +47,46 @@ interface MatchedCategoryPayload {
   similarity: number;
 }
 
+/** 工具出参的切片形状（16.4，里程碑五之前不变）；不带 sourceType/recordedAt。 */
+interface ToolChunk {
+  rank: number;
+  similarity: number;
+  knowledgeBaseId: string;
+  knowledgeBaseName: string;
+  documentId: string;
+  documentTitle: string;
+  headingPath: string;
+  content: string;
+}
+
 interface SearchPayload {
   matchedKnowledgeBases?: MatchedCategoryPayload[];
-  chunks: RetrievedChunk[];
+  chunks: ToolChunk[];
   message: string | null;
 }
 
 interface ListPayload {
   knowledgeBases: { id: string; name: string; description: string | null; documentCount: number }[];
   count: number;
+}
+
+/** 17.6.4：配置默认 0 表示不限；SQL 的 :memoMax 传 NULL。 */
+function memoMaxOrNull(configured: number): number | null {
+  return configured > 0 ? configured : null;
+}
+
+/** 里程碑五之前工具出参保持原 8 字段（18.2：出参变化归工具定义批次）；契约快照用全字段。 */
+function toToolChunks(chunks: readonly RetrievedChunk[]): ToolChunk[] {
+  return chunks.map((chunk) => ({
+    rank: chunk.rank,
+    similarity: chunk.similarity,
+    knowledgeBaseId: chunk.knowledgeBaseId,
+    knowledgeBaseName: chunk.knowledgeBaseName,
+    documentId: chunk.documentId,
+    documentTitle: chunk.documentTitle,
+    headingPath: chunk.headingPath,
+    content: chunk.content,
+  }));
 }
 
 export function createKbMcpServer(context: ToolRequestContext): McpServer {
@@ -86,14 +117,21 @@ async function searchAutoMatch(context: ToolRequestContext, args: { question: st
     return { matchedKnowledgeBases: [], chunks: [], message: NO_MATCH_MESSAGE };
   }
   const topK = args.limit ?? context.config.ragTopK;
+  // 16.9“时间”行：判断有效的时刻由调用方在一次请求里取一次传给 SQL，SQL 不写 now()。
+  const asOf = new Date();
   const chunks = await searchChunksInCategories(context.client, {
     categoryIds: matched.map((item) => item.id),
     queryVector: vector,
     candidateLimit: candidateLimitFor(matched.length, context.config.ragCandidateLimit),
     minSimilarity: context.config.ragMinSimilarity,
+    memoMinSimilarity: context.config.ragMemoMinSimilarity,
+    memoMax: memoMaxOrNull(context.config.ragMemoMaxInContext),
+    asOf,
+    rangeFrom: null,
+    rangeUntil: null,
     topK,
   });
-  return { matchedKnowledgeBases: matched, chunks, message: null };
+  return { matchedKnowledgeBases: matched, chunks: toToolChunks(chunks), message: null };
 }
 
 async function searchInCategories(context: ToolRequestContext, args: { question: string; knowledgeBaseIds: string[]; limit?: number }): Promise<SearchPayload> {
@@ -103,14 +141,20 @@ async function searchInCategories(context: ToolRequestContext, args: { question:
   }
   const vector = await context.embed.embed(args.question);
   const topK = args.limit ?? context.config.ragTopK;
+  const asOf = new Date();
   const chunks = await searchChunksInCategories(context.client, {
     categoryIds: args.knowledgeBaseIds,
     queryVector: vector,
     candidateLimit: candidateLimitFor(args.knowledgeBaseIds.length, context.config.ragCandidateLimit),
     minSimilarity: context.config.ragMinSimilarity,
+    memoMinSimilarity: context.config.ragMemoMinSimilarity,
+    memoMax: memoMaxOrNull(context.config.ragMemoMaxInContext),
+    asOf,
+    rangeFrom: null,
+    rangeUntil: null,
     topK,
   });
-  return { chunks, message: null };
+  return { chunks: toToolChunks(chunks), message: null };
 }
 
 async function listAll(context: ToolRequestContext): Promise<ListPayload> {

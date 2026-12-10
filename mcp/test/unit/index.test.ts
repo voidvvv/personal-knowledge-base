@@ -27,6 +27,8 @@ function baseEnv(): Env {
     KB_MATCH_MIN_SIMILARITY: '0.5',
     RAG_TOP_K: '5',
     RAG_MIN_SIMILARITY: '0.5',
+    RAG_MEMO_MIN_SIMILARITY: '0.5',
+    RAG_MEMO_MAX_IN_CONTEXT: '0',
     RAG_CANDIDATE_LIMIT: '10',
     MCP_RATE_LIMIT_PER_MIN: '60',
   };
