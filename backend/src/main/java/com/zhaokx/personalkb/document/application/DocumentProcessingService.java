@@ -252,7 +252,7 @@ public class DocumentProcessingService {
                     ChunkDraft draft = drafts.get(draftIndex);
                     inserts.add(new ChunkInsert(UUID.randomUUID(), document.id(), document.categoryId(),
                             draftIndex, draft.headingPath(), draft.content(), draft.content().length(),
-                            result.model(), result.vectors().get(j)));
+                            result.model(), claim.ingestRevision(), result.vectors().get(j)));
                     draftIndex++;
                 }
             }

@@ -35,9 +35,9 @@ public class JdbcChunkRepository implements ChunkRepository {
 
     private static final String INSERT_SQL = """
             INSERT INTO kb_chunk (id, document_id, category_id, chunk_index, heading_path,
-                content, char_count, embedding, embedding_model)
+                content, char_count, embedding, embedding_model, ingest_revision)
             VALUES (:id, :documentId, :categoryId, :chunkIndex, :headingPath,
-                :content, :charCount, CAST(:embedding AS vector), :embeddingModel)
+                :content, :charCount, CAST(:embedding AS vector), :embeddingModel, :ingestRevision)
             """;
 
     private final JdbcClient jdbcClient;
@@ -72,7 +72,8 @@ public class JdbcChunkRepository implements ChunkRepository {
                         .addValue("content", chunk.content())
                         .addValue("charCount", chunk.charCount())
                         .addValue("embedding", toFloatVector(chunk.embedding()))
-                        .addValue("embeddingModel", chunk.embeddingModel()))
+                        .addValue("embeddingModel", chunk.embeddingModel())
+                        .addValue("ingestRevision", chunk.ingestRevision()))
                 .toArray(MapSqlParameterSource[]::new));
     }
 
@@ -290,14 +291,15 @@ public class JdbcChunkRepository implements ChunkRepository {
                   """;
 
     /**
-     * docs/05 §2.1/§2.3：归档/清除正文的备忘与尚未发布的草稿索引任何情况下都不召回；
-     * includeInvalid=true 只放开「过期/未生效/被取代」，不放开删除与清除。
+     * docs/05 §2.1/§2.3：归档/清除正文的备忘任何情况下都不召回；includeInvalid=true 只放开
+     * 「过期/未生效/被取代」，不放开删除与清除。切片只服务已发布代号对应的版本
+     * （编辑/重向量化中的草稿切片切换前不可见，旧发布版本可继续检索）。
      */
     private static final String MEMO_ALWAYS_FILTER = """
 
+                  AND k.ingest_revision = d.published_ingest_revision
                   AND (d.source_type <> 'MEMO' OR (
-                        m.archived_at IS NULL
-                    AND d.published_ingest_revision = d.ingest_revision))
+                        m.archived_at IS NULL))
                   """;
 
     /** 17.6.2 会话检索 SQL（16.9 约定表形状）。 */
@@ -318,22 +320,31 @@ public class JdbcChunkRepository implements ChunkRepository {
                             WHERE k.category_id = ANY(CAST(:categoryIds AS uuid[]))
                               AND (CAST(:queryEmbeddingModel AS text) IS NULL
                                    OR k.embedding_model = CAST(:queryEmbeddingModel AS text))
-                              AND (d.source_type <> 'MEMO' OR (
-                                    m.archived_at IS NULL
-                                AND d.published_ingest_revision = d.ingest_revision
-                                AND (
-                                    ((CAST(:occurredFrom AS timestamptz) IS NOT NULL
-                                      OR CAST(:occurredUntil AS timestamptz) IS NOT NULL)
-                                     AND m.occurred_at IS NOT NULL
-                                     AND (CAST(:occurredUntil AS timestamptz) IS NULL
-                                          OR m.occurred_at < CAST(:occurredUntil AS timestamptz))
-                                     AND (CAST(:occurredFrom AS timestamptz) IS NULL
-                                          OR m.occurred_at >= CAST(:occurredFrom AS timestamptz))
-                                     AND m.superseded_by IS NULL)
-                                    OR
-                                    ((CAST(:occurredFrom AS timestamptz) IS NULL
-                                      AND CAST(:occurredUntil AS timestamptz) IS NULL)
-                                     AND (
+                              -- docs/05 §2.3 评审批次：只服务已发布代号对应的切片；
+                              -- 编辑/重向量化中的草稿切片写在更新的代号上，切换前不可见。
+                              AND k.ingest_revision = d.published_ingest_revision
+                              AND (
+                                (
+                                  (CAST(:occurredFrom AS timestamptz) IS NOT NULL
+                                    OR CAST(:occurredUntil AS timestamptz) IS NOT NULL)
+                                  -- 事件查询只对备忘成立：普通文档没有事件时间，不能靠 OR 分支绕过过滤，
+                                  -- 也不能先占掉候选名额（未知事件时间不占事件候选配额）。
+                                  AND d.source_type = 'MEMO'
+                                  AND m.archived_at IS NULL
+                                  AND m.occurred_at IS NOT NULL
+                                  AND (CAST(:occurredUntil AS timestamptz) IS NULL
+                                       OR m.occurred_at < CAST(:occurredUntil AS timestamptz))
+                                  AND (CAST(:occurredFrom AS timestamptz) IS NULL
+                                       OR m.occurred_at >= CAST(:occurredFrom AS timestamptz))
+                                  AND m.superseded_by IS NULL
+                                )
+                                OR
+                                (
+                                  (CAST(:occurredFrom AS timestamptz) IS NULL
+                                    AND CAST(:occurredUntil AS timestamptz) IS NULL)
+                                  AND (d.source_type <> 'MEMO' OR (
+                                        m.archived_at IS NULL
+                                    AND (
                                         ((CAST(:validRangeFrom AS timestamptz) IS NOT NULL
                                           OR CAST(:validRangeUntil AS timestamptz) IS NOT NULL)
                                          AND (CAST(:validRangeUntil AS timestamptz) IS NULL
@@ -351,8 +362,9 @@ public class JdbcChunkRepository implements ChunkRepository {
                                          AND (m.valid_from   IS NULL OR m.valid_from   <= :asOf)
                                          AND (m.valid_until IS NULL OR m.valid_until >  :asOfDayStart)
                                          AND (m.superseded_by IS NULL OR m.superseded_at > :asOfDayStart))
-                                     ))
-                                )))
+                                    )))
+                                )
+                              )
                               AND (CAST(:rangeFrom AS timestamptz) IS NULL
                                    OR d.created_at >= CAST(:rangeFrom AS timestamptz))
                               AND (CAST(:rangeUntil AS timestamptz) IS NULL

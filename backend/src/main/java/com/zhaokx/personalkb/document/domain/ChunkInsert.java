@@ -14,5 +14,7 @@ public record ChunkInsert(
         String content,
         int charCount,
         String embeddingModel,
+        /** docs/05 §2.3 评审批次：写入它的入库代号；只有与 published_ingest_revision 相同才对外服务。 */
+        int ingestRevision,
         double[] embedding) {
 }

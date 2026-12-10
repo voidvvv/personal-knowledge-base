@@ -32,6 +32,9 @@ class MemoPersistenceIntegrationTest extends AbstractIntegrationTest {
     @Autowired
     private MemoPresetCategoryTask presetCategoryTask;
 
+    @Autowired
+    private com.zhaokx.personalkb.memo.domain.MemoRepository memoRepository;
+
     private RequestPostProcessor nextIp() {
         String ip = "10.13." + IP_COUNTER.getAndIncrement() + ".5";
         return request -> {
@@ -69,35 +72,66 @@ class MemoPersistenceIntegrationTest extends AbstractIntegrationTest {
         return value == null ? 0 : value;
     }
 
-    // ---------- 17.5.2：修改提交的那一刻旧切片消失 ----------
+    // ---------- docs/05 §2.9（评审批次）：修改提交后最后已发布切片继续服务 ----------
 
     @Test
-    void update_commitRemovesOldChunksImmediately() throws Exception {
+    @SuppressWarnings("checkstyle:MethodLength")
+    void update_keepsLastPublishedChunksUntilBackgroundSwitch() throws Exception {
         String categoryId = createCategoryViaApi("持久层-旧切片-" + UUID.randomUUID().toString().substring(0, 8));
-        String memoId = createMemoViaApi("修改前正文", categoryId);
-        // 直接种一行旧切片（模拟入库管线已为这条备忘写过切片；第二批接入后由管线写）
+        // 直接种一条 READY 的备忘（不经接口，避免后台入库与“旧切片还在”的断言抢跑）
+        UUID docId = UUID.randomUUID();
+        jdbcClient.sql("""
+                INSERT INTO kb_document (id, category_id, source_type, title, status,
+                    char_count, chunk_count, published_ingest_revision, ingest_revision)
+                VALUES (:id, :categoryId, 'MEMO', '修改前正文', 'READY', 5, 1, 0, 0)
+                """)
+                .param("id", docId)
+                .param("categoryId", UUID.fromString(categoryId))
+                .update();
+        jdbcClient.sql("INSERT INTO kb_memo (document_id, content) VALUES (:id, '修改前正文')")
+                .param("id", docId).update();
+        String memoId = docId.toString();
         jdbcClient.sql("""
                 INSERT INTO kb_chunk (id, document_id, category_id, chunk_index, heading_path,
-                    content, char_count, embedding, embedding_model)
+                    content, char_count, embedding, embedding_model, ingest_revision)
                 VALUES (:id, :documentId, :categoryId, 0, NULL, '修改前正文', 5,
-                        CAST(:embedding AS vector), 'test-model')
+                        CAST(:embedding AS vector), 'test-model', 0)
                 """)
                 .param("id", UUID.randomUUID())
-                .param("documentId", UUID.fromString(memoId))
+                .param("documentId", docId)
                 .param("categoryId", UUID.fromString(categoryId))
                 .param("embedding", randomVectorLiteral())
                 .update();
         assertThat(count("SELECT count(*) FROM kb_chunk WHERE document_id = '" + memoId + "'")).isEqualTo(1);
 
-        // 修改提交后，旧切片已经消失（新切片要等后台重新向量化，第二批接入）
-        var result = mockMvc.perform(MockMvcRequestBuilders.put("/api/v1/memos/" + memoId)
-                        .with(nextIp())
-                        .contentType("application/json")
-                        .content("{\"version\":0,\"content\":\"修改后正文\"}"))
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().is(200))
-                .andReturn();
-        assertThat(result.getResponse().getStatus()).isEqualTo(200);
-        assertThat(count("SELECT count(*) FROM kb_chunk WHERE document_id = '" + memoId + "'")).isZero();
+        // 只走修改事务（不触发异步入队）：文档置回待处理、入库代号加一，但旧切片不删
+        assertThat(memoRepository.updateDocumentRowForMemoEdit(docId, "修改后正文", 0)).isTrue();
+        memoRepository.updateBody(docId, "修改后正文", null, null, null, null);
+        assertThat(count("SELECT count(*) FROM kb_chunk WHERE document_id = '" + memoId
+                + "' AND ingest_revision = 0")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM kb_document WHERE id = '" + memoId
+                + "' AND published_ingest_revision = 0 AND ingest_revision = 1")).isEqualTo(1);
+
+        // 新版本完成后由后台原子切换（这里直接模拟：旧切片删、新切片按新代号写入、发布新代号）
+        jdbcClient.sql("DELETE FROM kb_chunk WHERE document_id = :id").param("id", docId).update();
+        jdbcClient.sql("""
+                INSERT INTO kb_chunk (id, document_id, category_id, chunk_index, heading_path,
+                    content, char_count, embedding, embedding_model, ingest_revision)
+                VALUES (:id, :documentId, :categoryId, 0, NULL, '修改后正文', 5,
+                        CAST(:embedding AS vector), 'test-model', 1)
+                """)
+                .param("id", UUID.randomUUID())
+                .param("documentId", docId)
+                .param("categoryId", UUID.fromString(categoryId))
+                .param("embedding", randomVectorLiteral())
+                .update();
+        jdbcClient.sql("""
+                UPDATE kb_document SET status = 'READY', published_ingest_revision = 1
+                WHERE id = :id
+                """).param("id", docId).update();
+        assertThat(count("SELECT count(*) FROM kb_chunk k JOIN kb_document d ON d.id = k.document_id"
+                + " WHERE k.document_id = '" + memoId + "' AND k.ingest_revision = d.published_ingest_revision"))
+                .isEqualTo(1);
         JsonNode updated = JSON.readTree(mockMvc.perform(MockMvcRequestBuilders
                         .get("/api/v1/memos/" + memoId).with(nextIp()))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().is(200))
