@@ -19,7 +19,7 @@ public class JdbcChatMessageRepository implements ChatMessageRepository {
 
     private static final String SELECT_BASE = """
             SELECT id, session_id, role, content, status, error_message, model,
-                   prompt_tokens, completion_tokens, created_at
+                   prompt_tokens, completion_tokens, created_at, reply_to_message_id
             FROM chat_message
             """;
 
@@ -33,9 +33,9 @@ public class JdbcChatMessageRepository implements ChatMessageRepository {
     public void insert(ChatMessage message) {
         jdbcClient.sql("""
                 INSERT INTO chat_message (id, session_id, role, content, status, error_message, model,
-                    prompt_tokens, completion_tokens)
+                    prompt_tokens, completion_tokens, reply_to_message_id)
                 VALUES (:id, :sessionId, :role, :content, :status, :errorMessage, :model,
-                    :promptTokens, :completionTokens)
+                    :promptTokens, :completionTokens, :replyToMessageId)
                 """)
                 .param("id", message.id())
                 .param("sessionId", message.sessionId())
@@ -46,6 +46,7 @@ public class JdbcChatMessageRepository implements ChatMessageRepository {
                 .param("model", message.model())
                 .param("promptTokens", message.promptTokens())
                 .param("completionTokens", message.completionTokens())
+                .param("replyToMessageId", message.replyToMessageId())
                 .update();
     }
 
@@ -82,7 +83,7 @@ public class JdbcChatMessageRepository implements ChatMessageRepository {
         return jdbcClient.sql("""
                 SELECT * FROM (
                     SELECT id, session_id, role, content, status, error_message, model,
-                        prompt_tokens, completion_tokens, created_at
+                        prompt_tokens, completion_tokens, created_at, reply_to_message_id
                     FROM chat_message WHERE session_id = :sessionId
                     ORDER BY created_at DESC, id DESC LIMIT :limit
                 ) recent ORDER BY created_at ASC, id ASC
@@ -104,6 +105,7 @@ public class JdbcChatMessageRepository implements ChatMessageRepository {
                 rs.getString("model"),
                 (Integer) rs.getObject("prompt_tokens"),
                 (Integer) rs.getObject("completion_tokens"),
-                rs.getObject("created_at", OffsetDateTime.class).toInstant());
+                rs.getObject("created_at", OffsetDateTime.class).toInstant(),
+                (UUID) rs.getObject("reply_to_message_id"));
     }
 }

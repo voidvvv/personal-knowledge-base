@@ -19,6 +19,8 @@ import com.zhaokx.personalkb.llm.LlmException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
@@ -72,11 +74,12 @@ public class ChatOrchestrationService {
         validateQuestion(question);
         sessionService.requireNonEmptyBindings(sessionId);
         UUID assistantId = UUID.randomUUID();
+        UUID userMessageId = null;
         StringBuilder partialContent = new StringBuilder();
         AtomicReference<ChatStreamHandle> upstreamHandle = new AtomicReference<>();
         try {
             List<PromptAssembler.HistoryPair> history = loadHistory(sessionId);
-            messageStore.recordUserMessage(sessionId, question);
+            userMessageId = messageStore.recordUserMessage(sessionId, question);
             sink.onAbort(() -> {
                 ChatStreamHandle handle = upstreamHandle.get();
                 if (handle != null) {
@@ -93,14 +96,14 @@ public class ChatOrchestrationService {
             String finalUserMessage = promptAssembler.finalUserMessage(question, retrieval.sources(), retrieval.now());
             ChatRequest chatRequest = new ChatRequest(systemPrompt,
                     promptAssembler.buildTurns(history, finalUserMessage));
-            chatGateway.stream(chatRequest, streamListener(sessionId, assistantId, partialContent,
-                    upstreamHandle, retrieval.sources(), sink, requestId));
+            chatGateway.stream(chatRequest, streamListener(sessionId, assistantId, userMessageId,
+                    partialContent, upstreamHandle, retrieval.sources(), sink, requestId));
         } catch (LlmException ex) {
-            finishFailure(assistantId, sessionId, partialContent.toString(),
+            finishFailure(assistantId, sessionId, userMessageId, partialContent.toString(),
                     ex.getErrorCode(), ex.getMessage(), sink, requestId);
         } catch (RuntimeException ex) {
             log.error("会话处理异常 sessionId={}", sessionId, ex);
-            finishFailure(assistantId, sessionId, partialContent.toString(),
+            finishFailure(assistantId, sessionId, userMessageId, partialContent.toString(),
                     ErrorCode.INTERNAL_ERROR, "服务内部错误，请稍后重试", sink, requestId);
         } finally {
             sink.complete();
@@ -131,20 +134,22 @@ public class ChatOrchestrationService {
     }
 
     /** 终态落库 + 终态事件：连接还活着按 ERROR（发出 error 事件），已断开按 ABORTED。 */
-    private void finishFailure(UUID assistantId, UUID sessionId, String partialContent,
+    private void finishFailure(UUID assistantId, UUID sessionId, UUID replyToMessageId, String partialContent,
             ErrorCode code, String userMessage, ChatSink sink, String requestId) {
         if (sink.isActive()) {
-            messageStore.saveFailedAnswer(assistantId, sessionId, partialContent, MessageStatus.ERROR, userMessage);
+            messageStore.saveFailedAnswer(assistantId, sessionId, replyToMessageId, partialContent,
+                    MessageStatus.ERROR, userMessage);
             sink.sendError(code, userMessage, requestId);
         } else {
-            messageStore.saveFailedAnswer(assistantId, sessionId, partialContent, MessageStatus.ABORTED, null);
+            messageStore.saveFailedAnswer(assistantId, sessionId, replyToMessageId, partialContent,
+                    MessageStatus.ABORTED, null);
         }
     }
 
     /** 8.3 流式回调：转发 delta、落库与终态事件（onStart 保存上游句柄供取消）。 */
-    private ChatStreamListener streamListener(UUID sessionId, UUID assistantId, StringBuilder partialContent,
-            AtomicReference<ChatStreamHandle> upstreamHandle, List<RetrievedChunk> sources,
-            ChatSink sink, String requestId) {
+    private ChatStreamListener streamListener(UUID sessionId, UUID assistantId, UUID replyToMessageId,
+            StringBuilder partialContent, AtomicReference<ChatStreamHandle> upstreamHandle,
+            List<RetrievedChunk> sources, ChatSink sink, String requestId) {
         return new ChatStreamListener() {
             @Override
             public void onStart(ChatStreamHandle handle) {
@@ -166,35 +171,62 @@ public class ChatOrchestrationService {
 
             @Override
             public void onComplete(ChatUsage usage) {
-                messageStore.saveCompleteAnswer(assistantId, sessionId, partialContent.toString(),
-                        chatModelName(), usage, sources);
+                messageStore.saveCompleteAnswer(assistantId, sessionId, replyToMessageId,
+                        partialContent.toString(), chatModelName(), usage, sources);
                 sink.sendDone(assistantId, usage, requestId);
             }
 
             @Override
             public void onError(LlmException ex) {
-                finishFailure(assistantId, sessionId, partialContent.toString(),
+                finishFailure(assistantId, sessionId, replyToMessageId, partialContent.toString(),
                         ex.getErrorCode(), ex.getMessage(), sink, requestId);
             }
         };
     }
 
-    /** 8.3 历史：用户消息与其后紧接的 COMPLETE 助手消息配对，只保留最近 N 轮。 */
+    /**
+     * 8.3 历史：docs/05 §2.6 先按显式关联 reply_to_message_id 配对（同一会话乱序完成也配不错）；
+     * 历史行没有关联时回退到「用户消息 + 其后紧接的 COMPLETE 助手消息」的旧规则。
+     * 按用户消息记录时间排序，只保留最近 N 轮。
+     */
     private List<PromptAssembler.HistoryPair> loadHistory(UUID sessionId) {
         int fetchLimit = chatProperties.historyRounds() * 6;
         List<ChatMessage> messages = messageRepository.findRecentMessages(sessionId, fetchLimit);
-        List<PromptAssembler.HistoryPair> pairs = new ArrayList<>();
+        Map<UUID, ChatMessage> usersById = new java.util.HashMap<>();
+        for (ChatMessage message : messages) {
+            if (message.role() == MessageRole.USER) {
+                usersById.put(message.id(), message);
+            }
+        }
+        Set<UUID> pairedUsers = new java.util.HashSet<>();
+        List<Map.Entry<ChatMessage, ChatMessage>> pairs = new ArrayList<>();
+        for (ChatMessage message : messages) {
+            if (message.role() == MessageRole.ASSISTANT && message.status() == MessageStatus.COMPLETE
+                    && message.replyToMessageId() != null) {
+                ChatMessage user = usersById.get(message.replyToMessageId());
+                if (user != null && pairedUsers.add(user.id())) {
+                    pairs.add(Map.entry(user, message));
+                }
+            }
+        }
         for (int i = 0; i + 1 < messages.size(); i++) {
             ChatMessage current = messages.get(i);
             ChatMessage next = messages.get(i + 1);
             if (current.role() == MessageRole.USER && next.role() == MessageRole.ASSISTANT
-                    && next.status() == MessageStatus.COMPLETE) {
-                pairs.add(new PromptAssembler.HistoryPair(current.content(), next.content()));
+                    && next.status() == MessageStatus.COMPLETE && next.replyToMessageId() == null
+                    && pairedUsers.add(current.id())) {
+                pairs.add(Map.entry(current, next));
                 i++;
             }
         }
-        int from = Math.max(0, pairs.size() - chatProperties.historyRounds());
-        return pairs.subList(from, pairs.size());
+        pairs.sort(java.util.Comparator
+                .comparing((Map.Entry<ChatMessage, ChatMessage> pair) -> pair.getKey().createdAt())
+                .thenComparing(pair -> pair.getKey().id()));
+        List<PromptAssembler.HistoryPair> history = pairs.stream()
+                .map(pair -> new PromptAssembler.HistoryPair(pair.getKey().content(), pair.getValue().content()))
+                .toList();
+        int from = Math.max(0, history.size() - chatProperties.historyRounds());
+        return history.subList(from, history.size());
     }
 
     private String chatModelName() {
