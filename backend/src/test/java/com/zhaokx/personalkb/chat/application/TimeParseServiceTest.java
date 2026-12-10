@@ -182,4 +182,59 @@ class TimeParseServiceTest {
         assertThat(datetimeResult.from()).isEqualTo(
                 java.time.OffsetDateTime.parse("1999-06-15T10:30:00+08:00").toInstant());
     }
+
+    /** 2026-12-10 真实模型缺陷的防线：输出约定必须写在提示词里，缺了它真实模型每次都缺 type。 */
+    @Test
+    void systemPrompt_statesOutputContract() {
+        String prompt = TimeParseService.TIME_PARSE_SYSTEM_PROMPT;
+        // 三种形状与四个键名
+        assertThat(prompt).contains("\"type\": \"none\"");
+        assertThat(prompt).contains("\"type\": \"point\"");
+        assertThat(prompt).contains("\"type\": \"range\"");
+        assertThat(prompt).contains("type、at、from、to");
+        // 日期写法的两句
+        assertThat(prompt).contains("YYYY-MM-DD");
+        assertThat(prompt).contains("YYYY-MM-DDTHH:mm");
+        assertThat(prompt).contains("北京时间");
+        assertThat(prompt).contains("不带时区后缀");
+        // from/to 单头不设限与例子用真实输入包法
+        assertThat(prompt).contains("null");
+        assertThat(prompt).contains("<current_time>");
+        assertThat(prompt).contains("<current_question>");
+        // 不加围栏与不可信数据声明仍在
+        assertThat(prompt).contains("围栏");
+        assertThat(prompt).contains("不可信数据");
+    }
+
+    /** 围栏成对且外面没有别的文字：剥掉最外层后照常校验通过。 */
+    @Test
+    void fencedJson_parsesAfterStripping() {
+        FakeGateway gateway = new FakeGateway();
+        TimeParseService s = service(gateway, props(true, List.of("周")));
+        // 带语言标签
+        gateway.answer = "```json\n{\"type\":\"point\",\"at\":\"2026-11-15\"}\n```";
+        TimeParseService.Result fenced = s.parse("上周记了什么", List.of(), NOW);
+        assertThat(fenced.type()).isEqualTo("point");
+        assertThat(fenced.at()).isEqualTo(
+                java.time.OffsetDateTime.parse("2026-11-15T23:59:59+08:00").toInstant());
+        // 不带语言标签
+        gateway.answer = "```\n{\"type\":\"none\"}\n```";
+        assertThat(s.parse("上周记了什么", List.of(), NOW).type()).isEqualTo("none");
+    }
+
+    /** 围栏不成对或围栏外有杂文字：不去动它，照旧当校验不过回退成不筛选。 */
+    @Test
+    void fenceWithExtraText_orBrokenFence_stillFallback() {
+        FakeGateway gateway = new FakeGateway();
+        TimeParseService s = service(gateway, props(true, List.of("周")));
+        // 围栏前有开场白
+        gateway.answer = "解析结果如下：\n```json\n{\"type\":\"point\",\"at\":\"2026-11-15\"}\n```";
+        assertThat(s.parse("上周记了什么", List.of(), NOW)).isEqualTo(TimeParseService.Result.NONE);
+        // 只有开头的围栏
+        gateway.answer = "```json\n{\"type\":\"point\",\"at\":\"2026-11-15\"}";
+        assertThat(s.parse("上周记了什么", List.of(), NOW)).isEqualTo(TimeParseService.Result.NONE);
+        // 围栏后带尾巴文字
+        gateway.answer = "```json\n{\"type\":\"point\",\"at\":\"2026-11-15\"}\n```\n以上。";
+        assertThat(s.parse("上周记了什么", List.of(), NOW)).isEqualTo(TimeParseService.Result.NONE);
+    }
 }
