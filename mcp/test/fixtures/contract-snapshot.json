@@ -703,6 +703,126 @@
         "44444444-4444-4444-8444-444444444444"
       ],
       "chunks": []
+    },
+    {
+      "id": "s25",
+      "categoryIds": [
+        "44444444-4444-4444-8444-444444444444"
+      ],
+      "chunks": [
+        {
+          "rank": 1,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444401",
+          "documentTitle": "契约夹具备忘M1",
+          "headingPath": "",
+          "content": "供应商 A 的联系人换成李工了，旧号码 13900001234 停用",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-12-01T00:00:00.000Z"
+        },
+        {
+          "rank": 2,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444402",
+          "documentTitle": "契约夹具备忘M2",
+          "headingPath": "",
+          "content": "供应商 A 的联系人：张三 13800001235（旧说法）",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-03-01T00:00:00.000Z"
+        },
+        {
+          "rank": 3,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444404",
+          "documentTitle": "契约夹具备忘M4",
+          "headingPath": "",
+          "content": "供应商 A 的联系人：王总 13600001237",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-02-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "s26",
+      "categoryIds": [
+        "44444444-4444-4444-8444-444444444444"
+      ],
+      "chunks": [
+        {
+          "rank": 1,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444401",
+          "documentTitle": "契约夹具备忘M1",
+          "headingPath": "",
+          "content": "供应商 A 的联系人换成李工了，旧号码 13900001234 停用",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-12-01T00:00:00.000Z"
+        },
+        {
+          "rank": 2,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444403",
+          "documentTitle": "契约夹具备忘M3",
+          "headingPath": "",
+          "content": "供应商 A 的联系人从 2026-12-20 起换成赵六 13700001236",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-11-15T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "s27",
+      "categoryIds": [
+        "44444444-4444-4444-8444-444444444444"
+      ],
+      "chunks": [
+        {
+          "rank": 1,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444401",
+          "documentTitle": "契约夹具备忘M1",
+          "headingPath": "",
+          "content": "供应商 A 的联系人换成李工了，旧号码 13900001234 停用",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-12-01T00:00:00.000Z"
+        },
+        {
+          "rank": 2,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444402",
+          "documentTitle": "契约夹具备忘M2",
+          "headingPath": "",
+          "content": "供应商 A 的联系人：张三 13800001235（旧说法）",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-03-01T00:00:00.000Z"
+        },
+        {
+          "rank": 3,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444404",
+          "documentTitle": "契约夹具备忘M4",
+          "headingPath": "",
+          "content": "供应商 A 的联系人：王总 13600001237",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-02-01T00:00:00.000Z"
+        }
+      ]
     }
   ]
 }

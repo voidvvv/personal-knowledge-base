@@ -96,6 +96,11 @@ const EXPECTED_KEYS: Record<string, string[]> = {
   s22: [],
   s23: [memoDoc(13)],
   s24: [],
+  // 业务有效范围只有一端（复审阻塞项 3）：开放起点要包含已被取代的 M4；
+  // 起点恰好等于 M4.supersededAt、终点恰好等于 M3.validFrom 时按半开区间排除。
+  s25: [memoDoc(1), memoDoc(2), memoDoc(4)],
+  s26: [memoDoc(1), memoDoc(3)],
+  s27: [memoDoc(1), memoDoc(2), memoDoc(4)],
 };
 
 /** 断言键：documentId + '#' + headingPath（与 EXPECTED_KEYS 同一算法）。 */

@@ -69,11 +69,16 @@ export function roundSimilarity(value: number): number {
 const CHUNK_SEARCH_SQL = `
 WITH nearest AS MATERIALIZED (
     SELECT k.id, k.document_id, k.category_id, k.heading_path,
-           k.content, d.title AS document_title, c.name AS category_name,
+           k.content, COALESCE(d.published_title, d.title) AS document_title,
+           c.name AS category_name,
            d.source_type, d.created_at AS recorded_at,
-           d.version AS document_version,
-           m.valid_from AS memo_valid_from, m.valid_until AS memo_valid_until,
-           m.occurred_at AS memo_occurred_at,
+           COALESCE(d.published_version, d.version) AS document_version,
+           CASE WHEN d.published_version IS NOT NULL
+                THEN d.published_memo_valid_from ELSE m.valid_from END AS memo_valid_from,
+           CASE WHEN d.published_version IS NOT NULL
+                THEN d.published_memo_valid_until ELSE m.valid_until END AS memo_valid_until,
+           CASE WHEN d.published_version IS NOT NULL
+                THEN d.published_memo_occurred_at ELSE m.occurred_at END AS memo_occurred_at,
            1 - (k.embedding <=> CAST($1 AS vector)) AS similarity
     FROM kb_chunk k
     JOIN kb_document d ON d.id = k.document_id
@@ -90,9 +95,16 @@ WITH nearest AS MATERIALIZED (
           -- 也不能先占掉候选名额（未知事件时间不占事件候选配额）。
           AND d.source_type = 'MEMO'
           AND m.archived_at IS NULL
-          AND m.occurred_at IS NOT NULL
-          AND (CAST($15 AS timestamptz) IS NULL OR m.occurred_at < CAST($15 AS timestamptz))
-          AND (CAST($14 AS timestamptz) IS NULL OR m.occurred_at >= CAST($14 AS timestamptz))
+          AND (CASE WHEN d.published_version IS NOT NULL
+                    THEN d.published_memo_occurred_at ELSE m.occurred_at END) IS NOT NULL
+          AND (CAST($15 AS timestamptz) IS NULL
+               OR (CASE WHEN d.published_version IS NOT NULL
+                        THEN d.published_memo_occurred_at ELSE m.occurred_at END)
+                  < CAST($15 AS timestamptz))
+          AND (CAST($14 AS timestamptz) IS NULL
+               OR (CASE WHEN d.published_version IS NOT NULL
+                        THEN d.published_memo_occurred_at ELSE m.occurred_at END)
+                  >= CAST($14 AS timestamptz))
           AND m.superseded_by IS NULL
         )
         OR
@@ -102,16 +114,36 @@ WITH nearest AS MATERIALIZED (
                 m.archived_at IS NULL
             AND (
                 ((CAST($11 AS timestamptz) IS NOT NULL OR CAST($12 AS timestamptz) IS NOT NULL)
-                 AND (CAST($12 AS timestamptz) IS NULL OR m.valid_from IS NULL
-                      OR m.valid_from < CAST($12 AS timestamptz))
-                 AND (CAST($11 AS timestamptz) IS NULL OR m.valid_until IS NULL
-                      OR m.valid_until > CAST($11 AS timestamptz))
-                 AND (m.superseded_by IS NULL OR m.superseded_at > CAST($11 AS timestamptz)))
+                 AND (CAST($12 AS timestamptz) IS NULL
+                      OR (CASE WHEN d.published_version IS NOT NULL
+                               THEN d.published_memo_valid_from ELSE m.valid_from END) IS NULL
+                      OR (CASE WHEN d.published_version IS NOT NULL
+                               THEN d.published_memo_valid_from ELSE m.valid_from END)
+                         < CAST($12 AS timestamptz))
+                 AND (CAST($11 AS timestamptz) IS NULL
+                      OR (CASE WHEN d.published_version IS NOT NULL
+                               THEN d.published_memo_valid_until ELSE m.valid_until END) IS NULL
+                      OR (CASE WHEN d.published_version IS NOT NULL
+                               THEN d.published_memo_valid_until ELSE m.valid_until END)
+                         > CAST($11 AS timestamptz))
+                 -- 只有范围终点（起点为空）时不能写成 superseded_at > NULL：
+                 -- 开放起点应包含“当时有效、后来被取代”的记录。
+                 AND (CAST($11 AS timestamptz) IS NULL
+                      OR m.superseded_by IS NULL
+                      OR m.superseded_at > CAST($11 AS timestamptz)))
                 OR
                 ((CAST($11 AS timestamptz) IS NULL AND CAST($12 AS timestamptz) IS NULL)
                  AND (CAST($13 AS boolean) IS TRUE OR d.created_at <= CAST($6 AS timestamptz))
-                 AND (m.valid_from   IS NULL OR m.valid_from   <= CAST($6 AS timestamptz))
-                 AND (m.valid_until IS NULL OR m.valid_until >  CAST($9 AS timestamptz))
+                 AND ((CASE WHEN d.published_version IS NOT NULL
+                            THEN d.published_memo_valid_from ELSE m.valid_from END) IS NULL
+                      OR (CASE WHEN d.published_version IS NOT NULL
+                               THEN d.published_memo_valid_from ELSE m.valid_from END)
+                         <= CAST($6 AS timestamptz))
+                 AND ((CASE WHEN d.published_version IS NOT NULL
+                            THEN d.published_memo_valid_until ELSE m.valid_until END) IS NULL
+                      OR (CASE WHEN d.published_version IS NOT NULL
+                               THEN d.published_memo_valid_until ELSE m.valid_until END)
+                         > CAST($9 AS timestamptz))
                  AND (m.superseded_by IS NULL OR m.superseded_at > CAST($9 AS timestamptz)))
             )))
         )
