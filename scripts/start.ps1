@@ -99,13 +99,16 @@ if (-not (Test-Path .env)) {
   Write-Error "仓库根目录缺 .env（Docker Compose 用）。请先复制 .env.example 为 .env 并填写数据库账号密码。"
 }
 $dbHost = Resolve-DbHost
+$dbStartedByScript = $false
 if ($LanProfile) {
   Write-Host "数据库（局域网验收模式）：启动本地测试库 kb-dev-v2（5433）…"
   & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$repoRoot\scripts\dev-db.ps1" -Mode up
   if ($LASTEXITCODE -ne 0) { Write-Error "kb-dev-v2 启动失败。" }
+  $dbStartedByScript = $true
 } elseif (Test-LocalDbHost $dbHost) {
   docker compose --env-file .env -f deploy/docker-compose.yml up -d
   if ($LASTEXITCODE -ne 0) { Write-Error "Docker 数据库启动失败。" }
+  $dbStartedByScript = $true
 } else {
   Write-Host "使用外部数据库，跳过本地数据库容器（主机：$dbHost）"
 }
@@ -198,4 +201,10 @@ if ($LanProfile) {
     Write-Host '  手机请访问：http://<电脑的局域网 IPv4>:5173（自动取址失败，用 ipconfig 查）'
   }
 }
-Write-Host '停止方式：关闭对应 PowerShell 窗口（或在窗口里 Ctrl+C）。数据库用 docker compose -f deploy/docker-compose.yml down 停止。'
+if ($LanProfile) {
+  Write-Host '停止方式：关闭对应 PowerShell 窗口（或在窗口里 Ctrl+C）。数据库：局域网模式连的是本地测试库 kb-dev-v2（5433），按约定保留运行（不停止）；要卸载：powershell -ExecutionPolicy Bypass -File scripts\dev-db.ps1 -Mode down。'
+} elseif ($dbStartedByScript) {
+  Write-Host '停止方式：关闭对应 PowerShell 窗口（或在窗口里 Ctrl+C）。数据库：docker compose -f deploy/docker-compose.yml down 可停止。'
+} else {
+  Write-Host '停止方式：关闭对应 PowerShell 窗口（或在窗口里 Ctrl+C）。数据库：本模式未起数据库容器（连接的是外部数据库），无需停库。'
+}

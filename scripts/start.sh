@@ -100,7 +100,7 @@ if [ "${1:-}" = "stop" ]; then
   if port_busy "$BACKEND_PORT" || port_busy "$FRONTEND_PORT"; then
     echo "  注意：仍有端口未释放，可能有第三方进程占用，请人工确认。" >&2
   fi
-  echo "已停止后端与前端（数据库仍在：docker compose -f deploy/docker-compose.yml down 可停止）。"
+  echo "已停止后端与前端（数据库容器本脚本未动；要停哪个库，见当初启动模式末行的停止提示）。"
   exit 0
 fi
 
@@ -154,12 +154,15 @@ if [ ! -f .env ] ; then
 fi
 
 db_host=$(resolve_db_host)
+DB_STARTED=0
 if [ "$LAN_MODE" = "1" ]; then
   echo "1/4 启动本地测试库 kb-dev-v2（5433）…"
   sh scripts/dev-db.sh up || exit 1
+  DB_STARTED=1
 elif is_local_db_host "$db_host"; then
   echo "1/4 启动数据库…"
   docker compose --env-file .env -f deploy/docker-compose.yml up -d || exit 1
+  DB_STARTED=1
 else
   echo "1/4 使用外部数据库，跳过本地数据库容器（主机：$db_host）"
 fi
@@ -230,7 +233,14 @@ echo ""
 echo "全部就绪："
 echo "  前端  http://localhost:5173"
 echo "  后端  http://localhost:8080/actuator/health"
-echo "停止：sh scripts/start.sh stop；数据库：docker compose -f deploy/docker-compose.yml down"
+echo "停止：sh scripts/start.sh stop。"
+if [ "$LAN_MODE" = "1" ]; then
+  echo "数据库：局域网模式连的是本地测试库 kb-dev-v2（5433），按约定保留运行（不停止）；要卸载：sh scripts/dev-db.sh down（PowerShell：dev-db.ps1 -Mode down）。"
+elif [ "$DB_STARTED" = "1" ]; then
+  echo "数据库：docker compose -f deploy/docker-compose.yml down 可停止。"
+else
+  echo "数据库：本模式未起数据库容器（连接的是外部数据库），无需停库。"
+fi
 if [ "$LAN_MODE" = "1" ]; then
   if lan_ip=$(detect_lan_ipv4); then
     echo "  手机请访问：http://$lan_ip:5173"
