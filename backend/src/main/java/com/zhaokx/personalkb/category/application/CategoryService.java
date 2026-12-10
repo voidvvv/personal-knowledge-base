@@ -62,7 +62,7 @@ public class CategoryService {
             throw new ApiException(ErrorCode.CATEGORY_NAME_DUPLICATE, DUPLICATE_PREFIX + name + "”已存在");
         }
         var id = UUID.randomUUID();
-        repository.insert(new Category(id, name, description, 0, 0, 0, 0, null, null));
+        repository.insert(new Category(id, name, description, 0, 0, 0, 0, 0, null, null));
         embedAfterCommit(id, description, false);
         return repository.findById(id).orElseThrow(() -> new IllegalStateException("创建后读取知识库失败: " + id));
     }
@@ -141,7 +141,9 @@ public class CategoryService {
     }
 
     private static String notEmptyMessage(CategoryUsage usage) {
+        // 17.10 第 9 行：确认文案同时给出文档数与备忘数
         return "该知识库包含 " + usage.documentCount() + " 个文档、"
+                + usage.memoCount() + " 条备忘、"
                 + usage.sessionCount() + " 个会话，无法直接删除；确认后将连同这些内容一起删除";
     }
 

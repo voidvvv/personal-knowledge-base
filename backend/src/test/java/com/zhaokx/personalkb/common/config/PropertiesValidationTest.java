@@ -20,7 +20,7 @@ class PropertiesValidationTest {
 
     @Test
     void ragTopK_mustNotExceedCandidateLimit() {
-        assertThatThrownBy(() -> new RagProperties(true, 5, 10, 0.5))
+        assertThatThrownBy(() -> new RagProperties(true, 5, 10, 0.5, 0.5, 0, true, List.of("周")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("RAG_TOP_K");
     }
@@ -48,9 +48,12 @@ class PropertiesValidationTest {
 
     @Test
     void ingestValues_mustBePositive() {
-        assertThatThrownBy(() -> new IngestProperties(0, 1, 1))
+        assertThatThrownBy(() -> new IngestProperties(0, 1, 1, 900000))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("INGEST_");
+        assertThatThrownBy(() -> new IngestProperties(20, 5, 2, 0))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("INGEST_INSPECTION_INTERVAL_MS");
     }
 
     @Test

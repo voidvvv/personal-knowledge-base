@@ -209,7 +209,8 @@ class MemoRollbackDrillIntegrationTest {
     @Order(2)
     void confirmedRollbackRemovesMemoStructures_existingDataUntouched() throws Exception {
         long uploadDocCount = countSql("SELECT count(*) FROM kb_document WHERE source_type = 'UPLOAD'");
-        long chunkCount = countSql("SELECT count(*) FROM kb_chunk");
+        long chunkCount = countSql("SELECT count(*) FROM kb_chunk k JOIN kb_document d ON d.id = k.document_id"
+                + " WHERE d.source_type <> 'MEMO'");
         long sessionCount = countSql("SELECT count(*) FROM chat_session");
         long messageCount = countSql("SELECT count(*) FROM chat_message");
         long citationCount = countSql("SELECT count(*) FROM chat_citation");
@@ -241,7 +242,8 @@ class MemoRollbackDrillIntegrationTest {
         }
         // 已有的文档、切片、对话、令牌数据一行不动
         assertThat(countSql("SELECT count(*) FROM kb_document WHERE source_type = 'UPLOAD'")).isEqualTo(uploadDocCount);
-        assertThat(countSql("SELECT count(*) FROM kb_chunk")).isEqualTo(chunkCount);
+        assertThat(countSql("SELECT count(*) FROM kb_chunk k JOIN kb_document d ON d.id = k.document_id"
+                + " WHERE d.source_type <> 'MEMO'")).isEqualTo(chunkCount);
         assertThat(countSql("SELECT count(*) FROM chat_session")).isEqualTo(sessionCount);
         assertThat(countSql("SELECT count(*) FROM chat_message")).isEqualTo(messageCount);
         assertThat(countSql("SELECT count(*) FROM chat_citation")).isEqualTo(citationCount);

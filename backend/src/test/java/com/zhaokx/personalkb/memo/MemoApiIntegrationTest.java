@@ -493,7 +493,7 @@ class MemoApiIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void documentEndpointsOnMemo_detailOk_textAndFile404() throws Exception {
+    void documentEndpointsOnMemo_detailOk_textAfterIngest_file404() throws Exception {
         String categoryId = createCategory("文档接口备忘-" + UUID.randomUUID().toString().substring(0, 8));
         String memoId = postMemo("{\"content\":\"文档接口测试备忘\",\"categoryId\":\"" + categoryId + "\"}", 201)
                 .path("data").path("id").asString();
@@ -501,10 +501,24 @@ class MemoApiIntegrationTest extends AbstractIntegrationTest {
         JsonNode detail = perform(get("/api/v1/documents/" + memoId), 200);
         assertThat(detail.path("data").path("sourceType").asString()).isEqualTo("MEMO");
         assertThat(detail.path("data").path("title").asString()).isEqualTo("文档接口测试备忘");
-        // 17.10 第 16 行：全文是解析文本表的一行；备忘未入库（本批中间状态），查不到
-        perform(get("/api/v1/documents/" + memoId + "/text"), 404);
+        // 17.10 第 16 行：第二批接入入库后，全文=合成文字（正文本身）；原始文件仍 404
+        awaitReady(memoId);
+        JsonNode text = perform(get("/api/v1/documents/" + memoId + "/text"), 200);
+        assertThat(text.path("data").path("content").asString()).isEqualTo("文档接口测试备忘");
         // 17.10 第 17 行：备忘没有原始文件，返回 404
         perform(get("/api/v1/documents/" + memoId + "/file"), 404);
+    }
+
+    /** 第二批接入入库后，备忘保存后异步入库，轮询等它到 READY（10 秒上限）。 */
+    private void awaitReady(String memoId) throws Exception {
+        java.time.Instant deadline = java.time.Instant.now().plusSeconds(10);
+        while (!"READY".equals(perform(get("/api/v1/documents/" + memoId), 200)
+                .path("data").path("status").asString())) {
+            if (java.time.Instant.now().isAfter(deadline)) {
+                throw new IllegalStateException("memo not READY in 10s");
+            }
+            Thread.sleep(100);
+        }
     }
 
     private static java.util.List<String> documentIds(JsonNode listResponse) {

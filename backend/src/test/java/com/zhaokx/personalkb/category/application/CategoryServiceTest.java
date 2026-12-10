@@ -41,7 +41,7 @@ class CategoryServiceTest {
             new CategoryService(repository, noOpCleanupPort(), gateway, embeddingRepository);
 
     private static Category storedCategory(String name, String description) {
-        return new Category(UUID.randomUUID(), name, description, 0, 0, 0, 0,
+        return new Category(UUID.randomUUID(), name, description, 0, 0, 0, 0, 0,
                 Instant.now(), Instant.now());
     }
 
@@ -226,17 +226,17 @@ class CategoryServiceTest {
     void delete_nonEmptyWithoutForce_throwsNotEmptyWithCounts() {
         var existing = storedCategory("非空库", "描述");
         when(repository.findById(existing.id())).thenReturn(Optional.of(existing));
-        when(repository.usageOf(existing.id())).thenReturn(new CategoryUsage(2, 1));
+        when(repository.usageOf(existing.id())).thenReturn(new CategoryUsage(2, 3, 1));
         var exception = catchThrowableOfType(ApiException.class, () -> service.delete(existing.id(), false));
         assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.CATEGORY_NOT_EMPTY);
-        assertThat(exception.getMessage()).contains("2 个文档").contains("1 个会话");
+        assertThat(exception.getMessage()).contains("2 个文档").contains("3 条备忘").contains("1 个会话");
     }
 
     @Test
     void delete_nonEmptyWithForce_deletes() {
         var existing = storedCategory("非空库", "描述");
         when(repository.findById(existing.id())).thenReturn(Optional.of(existing));
-        when(repository.usageOf(existing.id())).thenReturn(new CategoryUsage(2, 1));
+        when(repository.usageOf(existing.id())).thenReturn(new CategoryUsage(2, 0, 1));
         service.delete(existing.id(), true);
         verify(repository).deleteById(existing.id());
     }
@@ -245,7 +245,7 @@ class CategoryServiceTest {
     void delete_empty_deletesDirectly() {
         var existing = storedCategory("空库", "描述");
         when(repository.findById(existing.id())).thenReturn(Optional.of(existing));
-        when(repository.usageOf(existing.id())).thenReturn(new CategoryUsage(0, 0));
+        when(repository.usageOf(existing.id())).thenReturn(new CategoryUsage(0, 0, 0));
         service.delete(existing.id(), false);
         verify(repository).deleteById(existing.id());
     }
