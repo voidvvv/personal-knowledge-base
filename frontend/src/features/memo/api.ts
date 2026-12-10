@@ -48,11 +48,25 @@ export async function createMemo(input: { content: string; categoryId?: string; 
   })
 }
 
-export async function updateMemo(id: string, input: { version: number; content: string; occurredAt?: string }): Promise<Memo> {
+export async function updateMemo(id: string, input: {
+  version: number
+  content: string
+  occurredAt?: string
+  /** docs/05 §2.1（评审批次）：修改是全量替换，未编辑的类别/有效期必须原样带回，否则会被清空。 */
+  kind?: string | null
+  validFrom?: string | null
+  validUntil?: string | null
+}): Promise<Memo> {
   return request(memoSchema, `${API_PREFIX}/${id}`, {
     method: 'PUT',
-    body: JSON.stringify({ version: input.version, content: input.content,
-      occurredAt: input.occurredAt ?? null }),
+    body: JSON.stringify({
+      version: input.version,
+      content: input.content,
+      occurredAt: input.occurredAt ?? null,
+      kind: input.kind ?? null,
+      validFrom: input.validFrom ?? null,
+      validUntil: input.validUntil ?? null,
+    }),
   })
 }
 

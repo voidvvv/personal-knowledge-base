@@ -190,8 +190,11 @@ export default function MemosPage() {
         extra={(
           <Button type="primary" onClick={() => {
             if (editing === null) return
+            // 修改是全量替换：正文/发生时间之外的类别与有效期没有编辑入口，必须原样带回，
+            // 否则后端会按“传空表示清除”把它们清掉（已过期/已生效的行会因此复活或错乱）。
             updateMemo.mutate({ id: editing.id, version: editing.version, content: editContent,
-              occurredAt: editOccurredAt === '' ? undefined : editOccurredAt }, {
+              occurredAt: editOccurredAt === '' ? undefined : editOccurredAt,
+              kind: editing.kind, validFrom: editing.validFrom, validUntil: editing.validUntil }, {
               onSuccess: () => {
                 setEditing(null)
                 void message.success(MESSAGES.memo.saved)
@@ -200,8 +203,9 @@ export default function MemosPage() {
           }}>{MESSAGES.memo.save}</Button>
         )}
       >
-        <Input.TextArea rows={6} value={editContent} onChange={(event) => setEditContent(event.target.value)} />
-        <Input style={{ marginTop: 12 }} value={editOccurredAt}
+        <Input.TextArea data-testid="memo-edit-content" rows={6} value={editContent}
+          onChange={(event) => setEditContent(event.target.value)} />
+        <Input data-testid="memo-edit-occurred-at" style={{ marginTop: 12 }} value={editOccurredAt}
           onChange={(event) => setEditOccurredAt(event.target.value)}
           placeholder={MESSAGES.memo.occurredAt} />
       </Drawer>
