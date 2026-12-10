@@ -181,6 +181,8 @@ switch (cmd) {
     process.exit(2);
 }
 async function callLayout(file) {
+  const mime = file.startsWith('iVBORw0') ? 'image/png' : 'image/jpeg';
+  file = 'data:' + mime + ';base64,' + file;
   const t0 = Date.now();
   const res = await fetch(BASE + '/layout_parsing', {
     method: 'POST',
