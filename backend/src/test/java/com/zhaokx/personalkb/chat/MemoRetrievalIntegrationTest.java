@@ -179,7 +179,7 @@ class MemoRetrievalIntegrationTest extends ChatIntegrationBase {
         // 直接按 17.6.2 的参数形状调检索（memoMax=2），不经配置（配置语义见 effectiveMemoMax 单元断言）
         List<RelevantChunk> mixed = chunkRepository.searchRelevant(new RetrievalQuery(
                 List.of(UUID.fromString(categoryId), UUID.fromString(docCategoryId)),
-                queryVector("体检项目"), 20, 0.5, 0.5, 2, Instant.now(), null, null, 5));
+                queryVector("体检项目"), 20, 0.5, 0.5, 2, Instant.now(), Instant.now(), null, null, 5));
         long memoCount = mixed.stream().filter(r -> r.sourceType() == SourceType.MEMO).count();
         long docCount = mixed.stream().filter(r -> r.sourceType() == SourceType.WEB).count();
         assertThat(memoCount).isEqualTo(2);
@@ -187,13 +187,13 @@ class MemoRetrievalIntegrationTest extends ChatIntegrationBase {
         // 组合 2：只选备忘库（没有文档）→ 不限
         List<RelevantChunk> memoOnly = chunkRepository.searchRelevant(new RetrievalQuery(
                 List.of(UUID.fromString(categoryId)),
-                queryVector("体检项目"), 10, 0.5, 0.5, 2, Instant.now(), null, null, 5));
+                queryVector("体检项目"), 10, 0.5, 0.5, 2, Instant.now(), Instant.now(), null, null, 5));
         assertThat(memoOnly).hasSize(4);
         // 组合 3：备忘库 + 没有文档的库 → 不限（因为没有文档需要保护）
         String emptyCategory = createCategory("限额空库");
         List<RelevantChunk> memoPlusEmpty = chunkRepository.searchRelevant(new RetrievalQuery(
                 List.of(UUID.fromString(categoryId), UUID.fromString(emptyCategory)),
-                queryVector("体检项目"), 20, 0.5, 0.5, 2, Instant.now(), null, null, 5));
+                queryVector("体检项目"), 20, 0.5, 0.5, 2, Instant.now(), Instant.now(), null, null, 5));
         assertThat(memoPlusEmpty).hasSize(4);
     }
 

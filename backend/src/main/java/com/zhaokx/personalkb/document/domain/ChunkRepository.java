@@ -47,6 +47,7 @@ public interface ChunkRepository {
             double memoMinSimilarity,
             Integer memoMax,
             Instant asOf,
+            Instant asOfDayStart,
             Instant rangeFrom,
             Instant rangeUntil,
             int topK) {

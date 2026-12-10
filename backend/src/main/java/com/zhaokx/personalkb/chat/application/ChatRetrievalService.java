@@ -56,13 +56,18 @@ public class ChatRetrievalService {
         String searchQuery = queryRewrite.rewrite(question, history);
         TimeParseService.Result time = timeParse.parse(question, history, now);
         double[] queryVector = embeddingGateway.embed(List.of(searchQuery)).vectors().getFirst();
+        // 17.6.6 步骤 4：解析出时间点时把“现在”换成它（第二批未接线，本批补上）；
+        // 只给日期的时间点另产当天 00:00:00 作为终止型时刻的比较基准（16.9 追加行）。
+        Instant asOf = time.at() != null ? time.at() : now;
+        Instant asOfDayStart = time.pointDayStart() != null ? time.pointDayStart() : asOf;
         List<RelevantChunk> rows = chunkRepository.searchRelevant(new RetrievalQuery(
                 categoryIds, queryVector,
                 candidateLimitFor(categoryIds.size(), ragProperties.candidateLimit()),
                 ragProperties.minSimilarity(),
                 ragProperties.memoMinSimilarity(),
                 effectiveMemoMax(),
-                now,
+                asOf,
+                asOfDayStart,
                 time.rangeFrom(), time.rangeUntil(),
                 ragProperties.topK()));
         return new RetrievalResult(rank(dedupByContent(rows)), searchQuery, time.toTimeFilter(), now);

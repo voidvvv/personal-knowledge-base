@@ -47,9 +47,9 @@ public class TimeParseService {
     }
 
     /** 解析结果：none/point/range 三种之一（17.6.6）。 */
-    public record Result(String type, Instant at, Instant from, Instant to) {
+    public record Result(String type, Instant at, Instant from, Instant to, Instant pointDayStart) {
 
-        public static final Result NONE = new Result("none", null, null, null);
+        public static final Result NONE = new Result("none", null, null, null, null);
 
         public boolean hasFilter() {
             return !"none".equals(type);
@@ -158,13 +158,23 @@ public class TimeParseService {
         };
     }
 
+    /**
+     * 时间点：只给日期的产出两个基准——at=当天 23:59:59（起算型比较用）、
+     * pointDayStart=当天 00:00:00（终止型比较用，16.9 追加行）；带时刻的只有一个基准。
+     */
     private Result validatePoint(tools.jackson.databind.JsonNode node) {
         String raw = node.path("at").asString(null);
         if (raw == null) {
             throw new IllegalArgumentException("时间解析缺 at 字段，当作没有时间意图");
         }
+        if (DATE.matcher(raw).matches()) {
+            LocalDate date = LocalDate.parse(raw);
+            Instant at = requireNotBeforeFloor(date.atTime(23, 59, 59).atZone(BEIJING).toInstant());
+            Instant dayStart = requireNotBeforeFloor(date.atStartOfDay(BEIJING).toInstant());
+            return new Result("point", at, null, null, dayStart);
+        }
         Instant at = parseTimeValue(raw, TimeRole.POINT);
-        return new Result("point", at, null, null);
+        return new Result("point", at, null, null, null);
     }
 
     private Result validateRange(tools.jackson.databind.JsonNode node) {
@@ -178,7 +188,7 @@ public class TimeParseService {
         if (from != null && to != null && !from.isBefore(to)) {
             throw new IllegalArgumentException("时间解析范围颠倒，当作没有时间意图");
         }
-        return new Result("range", null, from, to);
+        return new Result("range", null, from, to, null);
     }
 
     /** JSON null 或缺字段 → null（NullNode.asString 不回退默认值）。 */

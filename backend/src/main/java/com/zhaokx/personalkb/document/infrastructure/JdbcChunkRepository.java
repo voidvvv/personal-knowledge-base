@@ -166,6 +166,7 @@ public class JdbcChunkRepository implements ChunkRepository {
                 .param("memoMinSimilarity", q.memoMinSimilarity())
                 .param("memoMax", q.memoMax())
                 .param("asOf", q.asOf() == null ? null : java.sql.Timestamp.from(q.asOf()))
+                .param("asOfDayStart", q.asOfDayStart() == null ? null : java.sql.Timestamp.from(q.asOfDayStart()))
                 .param("rangeFrom", q.rangeFrom() == null ? null : java.sql.Timestamp.from(q.rangeFrom()))
                 .param("rangeUntil", q.rangeUntil() == null ? null : java.sql.Timestamp.from(q.rangeUntil()))
                 .param("topK", q.topK())
@@ -214,8 +215,8 @@ public class JdbcChunkRepository implements ChunkRepository {
                               AND (d.source_type <> 'MEMO' OR (
                                     d.created_at <= :asOf
                                 AND (m.valid_from   IS NULL OR m.valid_from   <= :asOf)
-                                AND (m.valid_until IS NULL OR m.valid_until >  :asOf)
-                                AND (m.superseded_by IS NULL OR m.superseded_at > :asOf)))
+                                AND (m.valid_until IS NULL OR m.valid_until >  :asOfDayStart)
+                                AND (m.superseded_by IS NULL OR m.superseded_at > :asOfDayStart)))
                               AND (CAST(:rangeFrom AS timestamptz) IS NULL
                                    OR d.created_at >= CAST(:rangeFrom AS timestamptz))
                               AND (CAST(:rangeUntil AS timestamptz) IS NULL
