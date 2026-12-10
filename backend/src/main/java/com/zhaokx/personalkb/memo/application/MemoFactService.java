@@ -152,16 +152,11 @@ public class MemoFactService {
     @Transactional(readOnly = true)
     public List<MemoFact> list(UUID memoId, Instant asOfValid, Instant asOfRecorded) {
         requireMemo(memoId);
-        List<MemoFact> all = factRepository.findByDocument(memoId);
         if (asOfValid == null) {
-            return all;
+            return factRepository.findByDocument(memoId);
         }
-        Instant recorded = asOfRecorded;
-        return all.stream()
-                .filter(fact -> fact.status() == MemoFactStatus.CONFIRMED)
-                .filter(fact -> fact.isValidAt(asOfValid))
-                .filter(fact -> recorded == null || !fact.recordedAt().isAfter(recorded))
-                .toList();
+        // docs/05 §2.4 评审批次：按记录时刻回放区间/状态，补录的过去更替与撤回都能还原。
+        return factRepository.findEffectiveByDocument(memoId, asOfValid, asOfRecorded);
     }
 
     /** 当前值：没有命中明确返回「缺少当前值」，不允许悄悄回退旧值（docs/05 §2.4）。 */
