@@ -158,4 +158,28 @@ class TimeParseServiceTest {
         assertThat(result.to()).isEqualTo(
                 java.time.OffsetDateTime.parse("2026-12-08T00:00:00+08:00").toInstant());
     }
+
+    /**
+     * 17.6.6 校验表：下限 2000-01-01 只查时间点和范围的终点，范围的起点不查——
+     * “从 1999 年项目开始到现在”这类范围照常带着范围去检索，不按解析失败回退。
+     */
+    @Test
+    void rangeFromBeforeFloor_accepted_goesToRetrievalAsRange() {
+        FakeGateway gateway = new FakeGateway();
+        gateway.answer = "{\"type\":\"range\",\"from\":\"1999-06-15\",\"to\":\"2026-12-07\"}";
+        TimeParseService.Result result = service(gateway, props(true, List.of("年")))
+                .parse("从 1999 年项目开始到现在的记录", List.of(), NOW);
+        assertThat(gateway.calls).isEqualTo(1);
+        assertThat(result.type()).isEqualTo("range");
+        assertThat(result.from()).isEqualTo(
+                java.time.OffsetDateTime.parse("1999-06-15T00:00:00+08:00").toInstant());
+        assertThat(result.to()).isEqualTo(
+                java.time.OffsetDateTime.parse("2026-12-08T00:00:00+08:00").toInstant());
+        // 带时刻写法的起点同样不查下限
+        gateway.answer = "{\"type\":\"range\",\"from\":\"1999-06-15T10:30\",\"to\":\"2026-12-07\"}";
+        TimeParseService.Result datetimeResult = service(gateway, props(true, List.of("年")))
+                .parse("从 1999 年项目开始到现在的记录", List.of(), NOW);
+        assertThat(datetimeResult.from()).isEqualTo(
+                java.time.OffsetDateTime.parse("1999-06-15T10:30:00+08:00").toInstant());
+    }
 }

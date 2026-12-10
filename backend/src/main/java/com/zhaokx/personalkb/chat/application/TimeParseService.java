@@ -215,7 +215,8 @@ public class TimeParseService {
     /**
      * 17.6.6 日期/时刻的解析与换算：只接受两种写法，不带时区后缀；只给日期的按北京时间——
      * 起点取当天 00:00，终点取次日 00:00（左闭右开，效果是“到那天 23:59:59 为止”）；
-     * 时间点取当天 23:59:59（“那天”含当天全部记录）。早于 2000-01-01（北京时间）按解析失败处理。
+     * 时间点取当天 23:59:59（“那天”含当天全部记录）。下限 2000-01-01（北京时间）只查
+     * 时间点和范围的终点，范围的起点不查（17.6.6 校验表：“项目开始到现在”这类问法正常）。
      */
     private Instant parseTimeValue(String raw, TimeRole role) {
         if (DATE.matcher(raw).matches()) {
@@ -225,11 +226,12 @@ public class TimeParseService {
                 case RANGE_FROM -> date.atStartOfDay(BEIJING).toInstant();
                 case RANGE_TO -> date.plusDays(1).atStartOfDay(BEIJING).toInstant();
             };
-            return requireNotBeforeFloor(value);
+            return role == TimeRole.RANGE_FROM ? value : requireNotBeforeFloor(value);
         }
         if (DATETIME.matcher(raw).matches()) {
             LocalDateTime time = LocalDateTime.parse(raw);
-            return requireNotBeforeFloor(time.atZone(BEIJING).toInstant());
+            return role == TimeRole.RANGE_FROM ? time.atZone(BEIJING).toInstant()
+                    : requireNotBeforeFloor(time.atZone(BEIJING).toInstant());
         }
         throw new IllegalArgumentException("时间解析写法不符合格式，当作没有时间意图");
     }
