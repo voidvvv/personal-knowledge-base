@@ -35,6 +35,7 @@ const fetchCategoriesMock = vi.fn(async () => ({
     documentCount: 1,
     descriptionPresent: true,
     readyDocumentCount: 1,
+    memoCount: 0,
     chunkCount: 2,
     version: 0,
     createdAt: "",
@@ -117,8 +118,8 @@ describe("ChatPage", () => {
     const CAT2 = '4f2504e0-4f89-11d3-9a0c-0305e82c7777'
     fetchCategoriesMock.mockResolvedValue({
       items: [
-        { id: CAT1, name: '甲库', description: null, documentCount: 1, descriptionPresent: true, readyDocumentCount: 1, chunkCount: 2, version: 0, createdAt: '', updatedAt: '' },
-        { id: CAT2, name: '乙库', description: null, documentCount: 2, descriptionPresent: true, readyDocumentCount: 2, chunkCount: 4, version: 0, createdAt: '', updatedAt: '' },
+        { id: CAT1, name: '甲库', description: null, documentCount: 1, descriptionPresent: true, readyDocumentCount: 1, memoCount: 1, chunkCount: 2, version: 0, createdAt: '', updatedAt: '' },
+        { id: CAT2, name: '乙库', description: null, documentCount: 2, descriptionPresent: true, readyDocumentCount: 2, memoCount: 2, chunkCount: 4, version: 0, createdAt: '', updatedAt: '' },
       ],
       total: 2,
       page: 1,
@@ -167,5 +168,27 @@ describe('ChatPage M5B 评审修改（S1/S2）', () => {
   it('clearSessionButton_leftSmallButton_S2', () => {
     renderWithProviders(<ChatPage />)
     expect(screen.getByTestId('clear-session-button')).toHaveClass('kb-chat-side-clear')
+  })
+})
+
+/** D33/17.10 第 8 行：对话页左栏合计分行显示文档数、备忘数（备忘不并入文档）。 */
+describe('ChatPage 左栏统计行（D33）', () => {
+  it('selectedStats_showsMemoCountSeparately', async () => {
+    const CAT1 = '3f2504e0-4f89-11d3-9a0c-0305e82c8888'
+    fetchCategoriesMock.mockResolvedValue({
+      items: [
+        { id: CAT1, name: '甲库', description: null, documentCount: 1, descriptionPresent: true, readyDocumentCount: 1, memoCount: 4, chunkCount: 2, version: 0, createdAt: '', updatedAt: '' },
+      ],
+      total: 1,
+      page: 1,
+      limit: 100,
+    })
+    useUiStore.setState({ isSidebarCollapsed: false, selectedCategoryIds: [CAT1] })
+    renderWithProviders(<ChatPage />)
+    await screen.findByText((_, element) =>
+      element?.className === 'kb-chat-side-stats' &&
+      (element.textContent ?? '').includes('4 条备忘'))
+    expect(document.querySelector('.kb-chat-side-stats')?.textContent).toContain('1 份文档')
+    expect(document.querySelector('.kb-chat-side-stats')?.textContent).not.toContain('5 份文档')
   })
 })

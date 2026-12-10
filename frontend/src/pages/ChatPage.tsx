@@ -10,16 +10,18 @@ import { useUiStore } from '@/stores/uiStore'
 import { useChatAutoScroll } from '@/shared/hooks/useChatAutoScroll'
 import { useCategories } from '@/features/category/hooks'
 
-/** 左栏统计行：已选 N 个知识库 · N 份文档 · N 切片（16.11 多选语义的只读展示）。 */
+/** 左栏统计行：已选 N 个知识库 · N 份文档 · N 条备忘 · N 切片（16.11 多选语义的只读展示；D33 口径）。 */
 function useSelectedStats(selectedIds: readonly string[]) {
   const data = useCategories({ page: 1, limit: 100 }).data
   return useMemo(() => {
     const selected = (data?.items ?? []).filter((category) => selectedIds.includes(category.id))
     const docs = selected.reduce((sum, c) => sum + c.documentCount, 0)
+    const memos = selected.reduce((sum, c) => sum + c.memoCount, 0)
     const chunks = selected.reduce((sum, c) => sum + c.chunkCount, 0)
     return MESSAGES.chat.selectedStats
       .replace('{n}', String(selected.length))
       .replace('{docs}', String(docs))
+      .replace('{memos}', String(memos))
       .replace('{chunks}', String(chunks))
   }, [data, selectedIds])
 }

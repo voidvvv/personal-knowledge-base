@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { streamChat } from './useChatStream'
-import type { ChatUsage } from './useChatStream'
+import type { ChatCitation, ChatUsage } from './useChatStream'
 
 function sseResponse(events: string[]): Response {
   const stream = new ReadableStream({
@@ -132,5 +132,71 @@ describe('streamChat dispatches 7.7 events', () => {
         new AbortController().signal,
       ),
     ).rejects.toThrow('503')
+  })
+})
+
+/** 17.6.6：sources 事件项带 sourceType/recordedAt；事件带可选 timeFilter；缺 timeFilter 时为 null。 */
+describe('streamChat sources 事件的来源类型与时间筛选（17.6.6）', () => {
+  it('sourcesEvent_withSourceTypeAndTimeFilter_parsesBoth', async () => {
+    let received: { sources: unknown; timeFilter: unknown } | null = null
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(sseResponse([
+      'event: sources\n',
+      'data: {"sources":[{"rank":1,"chunkId":"c1","documentId":"d1","documentTitle":"联系人备忘","chunkIndex":0,"content":"正文","similarity":0.7,"sourceType":"MEMO","recordedAt":"2026-11-20T06:30:00Z"}],"timeFilter":{"type":"range","at":null,"from":"2026-11-30T16:00:00Z","to":"2026-12-07T16:00:00Z"}}\n\n',
+    ])))
+    await streamChat(
+      { sessionId: 's1', question: 'q' },
+      {
+        onSources: (sources, timeFilter) => { received = { sources, timeFilter } },
+        onDelta: () => undefined,
+        onDone: () => undefined,
+        onError: () => undefined,
+      },
+      new AbortController().signal,
+    )
+    const sources = (received as { sources: Array<Record<string, unknown>> } | null)?.sources ?? []
+    expect(sources[0]?.sourceType).toBe('MEMO')
+    expect(sources[0]?.recordedAt).toBe('2026-11-20T06:30:00Z')
+    expect((received as { timeFilter: Record<string, unknown> } | null)?.timeFilter).toEqual({
+      type: 'range', at: null, from: '2026-11-30T16:00:00Z', to: '2026-12-07T16:00:00Z',
+    })
+  })
+
+  it('sourcesEvent_withoutTimeFilter_yieldsNullTimeFilter', async () => {
+    let timeFilter: unknown = 'sentinel'
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(sseResponse([
+      'event: sources\n',
+      'data: {"sources":[]}\n\n',
+    ])))
+    await streamChat(
+      { sessionId: 's1', question: 'q' },
+      {
+        onSources: (_sources, tf) => { timeFilter = tf },
+        onDelta: () => undefined,
+        onDone: () => undefined,
+        onError: () => undefined,
+      },
+      new AbortController().signal,
+    )
+    expect(timeFilter).toBeNull()
+  })
+
+  it('citationLegacy_nullSourceTypeAndRecordedAt', async () => {
+    const holder: { first: ChatCitation | null } = { first: null }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(sseResponse([
+      'event: sources\n',
+      'data: {"sources":[{"rank":1,"chunkId":"c1","documentId":"d1","documentTitle":"老文档","chunkIndex":0,"content":"正文","similarity":0.8}]}\n\n',
+    ])))
+    await streamChat(
+      { sessionId: 's1', question: 'q' },
+      {
+        onSources: (sources) => { holder.first = sources[0] ?? null },
+        onDelta: () => undefined,
+        onDone: () => undefined,
+        onError: () => undefined,
+      },
+      new AbortController().signal,
+    )
+    expect(holder.first?.sourceType).toBeNull()
+    expect(holder.first?.recordedAt).toBeNull()
   })
 })

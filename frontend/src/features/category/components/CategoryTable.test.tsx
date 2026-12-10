@@ -15,6 +15,7 @@ const sample: Category = {
   documentCount: 3,
   descriptionPresent: true,
   readyDocumentCount: 2,
+  memoCount: 2,
   chunkCount: 100,
   version: 1,
   createdAt: '2026-12-05T02:00:00Z',
@@ -39,5 +40,13 @@ describe('CategoryTable M5B 结构', () => {
     const badge = screen.getByText('缺少描述').closest('.kb-status-badge')
     expect(badge).not.toBeNull()
     expect(badge).toHaveClass('kb-status-warning')
+  })
+
+  /** D33/17.10 第 8 行：表格显示备忘数列（文档数不含备忘，备忘数单列）。 */
+  it('memoCountColumn_rendersHeaderAndValue', () => {
+    const data: Page<Category> = { items: [sample], total: 1, page: 1, limit: 20 }
+    renderWithProviders(<CategoryTable data={data} isLoading={false} page={1} limit={20} onPageChange={() => {}} onEdit={() => {}} onDelete={() => {}} />)
+    expect(screen.getByText('备忘数')).toBeInTheDocument()
+    expect(screen.getByText('2')).toBeInTheDocument()
   })
 })

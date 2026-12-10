@@ -43,6 +43,7 @@ export const categorySchema = z.object({
   descriptionPresent: z.boolean(),
   documentCount: z.number(),
   readyDocumentCount: z.number(),
+  memoCount: z.number(),
   chunkCount: z.number(),
   version: z.number().int(),
   createdAt: z.string(),

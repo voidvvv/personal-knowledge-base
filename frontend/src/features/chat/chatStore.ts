@@ -1,9 +1,10 @@
 import { create } from 'zustand'
-import type { ChatCitation, ChatUsage } from '@/shared/sse/useChatStream'
+import type { ChatCitation, ChatTimeFilter, ChatUsage } from '@/shared/sse/useChatStream'
 
 /**
  * 9.4 界面状态（不持久化，刷新即丢——FR-E6）：当前会话 ID、消息列表、
  * 流式状态与当前回答的引用来源。更新永远用新对象替换（12.1 不可变）。
+ * 17.6.6：助手消息带 timeFilter（sources 事件的可选字段），引用面板据此显示「已按时间筛选」。
  */
 export interface ChatMessageView {
   id: string
@@ -13,6 +14,7 @@ export interface ChatMessageView {
   errorMessage: string | null
   usage: ChatUsage | null
   citations: readonly ChatCitation[]
+  timeFilter: ChatTimeFilter | null
 }
 
 interface ChatState {
@@ -25,7 +27,7 @@ interface ChatState {
   appendUserMessage: (content: string) => void
   beginAssistant: (id: string) => void
   appendDelta: (id: string, text: string) => void
-  setSources: (citations: readonly ChatCitation[]) => void
+  setSources: (citations: readonly ChatCitation[], timeFilter: ChatTimeFilter | null) => void
   finishAssistant: (id: string, usage: ChatUsage | null) => void
   failAssistant: (id: string, message: string) => void
   setError: (message: string | null) => void
@@ -71,6 +73,7 @@ export const useChatStore = create<ChatState>((set) => ({
       errorMessage: null,
       usage: null,
       citations: [],
+      timeFilter: null,
     }],
     isStreaming: true,
   })),
@@ -84,6 +87,7 @@ export const useChatStore = create<ChatState>((set) => ({
       errorMessage: null,
       usage: null,
       citations: [],
+      timeFilter: null,
     }],
   })),
   appendDelta: (id, text) => set((s) => {
@@ -107,7 +111,7 @@ export const useChatStore = create<ChatState>((set) => ({
       messages: replaceAt(s.messages, streaming, { ...last, id, content: last.content + text }),
     }
   }),
-  setSources: (citations) => set((s) => {
+  setSources: (citations, timeFilter) => set((s) => {
     const last = s.messages[s.messages.length - 1];
     if (last === undefined || last.role !== "ASSISTANT") {
       return s;
@@ -116,7 +120,7 @@ export const useChatStore = create<ChatState>((set) => ({
       ...s,
       messages: [
         ...s.messages.slice(0, -1),
-        { ...last, citations },
+        { ...last, citations, timeFilter },
       ],
     }
   }),

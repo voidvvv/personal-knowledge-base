@@ -22,6 +22,7 @@ const category: Category = {
   documentCount: 0,
   descriptionPresent: true,
   readyDocumentCount: 0,
+  memoCount: 0,
   chunkCount: 0,
   version: 4,
   createdAt: '2026-12-05T02:00:00Z',

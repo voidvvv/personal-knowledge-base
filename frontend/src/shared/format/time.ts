@@ -17,6 +17,47 @@ export function formatDateTime(value: string | null | undefined): string {
   return parsed.isValid() ? parsed.format(DISPLAY_TIME_FORMAT) : '-'
 }
 
+/** FR-N6/17.6.6：引用的时间按北京时间显示（不随浏览器时区），格式器集中定义一处。 */
+const BEIJING_TZ = 'Asia/Shanghai'
+
+/** 北京时间 YYYY-MM-DD HH:mm 的 formatToParts 取数器。 */
+function beijingParts(value: string): Array<{ type: string; value: string }> | null {
+  const parsed = dayjs(value)
+  if (!value || !parsed.isValid()) {
+    return null
+  }
+  const parts = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: BEIJING_TZ,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(parsed.toDate())
+  return parts.map((part) => ({ type: part.type, value: part.value }))
+}
+
+/** 北京时间日期：YYYY-MM-DD；空值或无法解析返回 null（调用方决定占位文案）。 */
+export function formatBeijingDate(value: string | null | undefined): string | null {
+  const parts = beijingParts(value ?? '')
+  if (parts === null) {
+    return null
+  }
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? ''
+  return `${get('year')}-${get('month')}-${get('day')}`
+}
+
+/** 北京时间日期加时刻：YYYY-MM-DD HH:mm；空值或无法解析返回 null。 */
+export function formatBeijingDateTime(value: string | null | undefined): string | null {
+  const parts = beijingParts(value ?? '')
+  if (parts === null) {
+    return null
+  }
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? ''
+  return `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}`
+}
+
 const MINUTE_MS = 60_000
 const HOUR_MS = 3_600_000
 const DAY_MS = 24 * HOUR_MS

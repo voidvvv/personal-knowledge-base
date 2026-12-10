@@ -2,37 +2,96 @@ import { Button } from 'antd'
 import { ReadOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router'
 import { MESSAGES } from '@/i18n/zh-CN'
-import type { ChatCitation } from '@/shared/sse/useChatStream'
+import { formatBeijingDate, formatBeijingDateTime } from '@/shared/format/time'
+import type { ChatCitation, ChatTimeFilter } from '@/shared/sse/useChatStream'
 
 const PREVIEW_LENGTH = 60
 
-/**
- * 16.13.6 引用来源卡片：页面底色卡 + 左侧 3px 主色描边 + 圆角 10 + 渐变序号圆点；
- * 库名徽标 = 主色浅底胶囊；「查看切片」= 链接色文字按钮（跳转文档页并定位切片，P1）。
- */
-export function CitationPanel({ citations }: { citations: readonly ChatCitation[] }) {
+const MEMO_SOURCE_TYPE = 'MEMO'
+
+/** 17.6.6 时间筛选横幅：时间点显示「某日 当天有效」，范围显示起止，开放端另行措辞。 */
+function timeFilterBannerText(timeFilter: ChatTimeFilter): string {
+  if (timeFilter.type === 'point') {
+    const at = formatBeijingDate(timeFilter.at)
+    if (at !== null) {
+      return MESSAGES.chat.timeFilterPoint.replace('{date}', at)
+    }
+  }
+  if (timeFilter.type === 'range') {
+    const from = timeFilter.from === null ? null : formatBeijingDate(timeFilter.from)
+    const to = timeFilter.to === null ? null : formatBeijingDate(timeFilter.to)
+    if (from !== null && to !== null) {
+      return MESSAGES.chat.timeFilterRange.replace('{from}', from).replace('{to}', to)
+    }
+    if (from !== null) {
+      return MESSAGES.chat.timeFilterOpenEndedFrom.replace('{from}', from)
+    }
+    if (to !== null) {
+      return MESSAGES.chat.timeFilterOpenEndedTo.replace('{to}', to)
+    }
+  }
+  return ''
+}
+
+/** 单条引用的时间文案：备忘显示记录时间（北京时间到分钟），文档显示入库日期；空值返回空串。 */
+function citationTimeText(citation: ChatCitation): string {
+  if (citation.sourceType === MEMO_SOURCE_TYPE) {
+    const time = formatBeijingDateTime(citation.recordedAt)
+    return time === null
+      ? ''
+      : MESSAGES.chat.citeMemoTime.replace('{time}', time)
+  }
+  const date = formatBeijingDate(citation.recordedAt)
+  return date === null
+    ? ''
+    : MESSAGES.chat.citeDocTime.replace('{date}', date)
+}
+
+/** 17.6.6 引用来源卡片 + FR-N6 类型/时间标注。缩略图与点进备忘详情属里程碑四，本批不做。 */
+export function CitationPanel({ citations, timeFilter }: {
+  citations: readonly ChatCitation[]
+  timeFilter?: ChatTimeFilter | null
+}) {
   const navigate = useNavigate()
   if (citations.length === 0) {
     return null
   }
+  const banner = timeFilter === null || timeFilter === undefined ? '' : timeFilterBannerText(timeFilter)
   return (
     <div className="kb-citations" data-testid="citation-panel">
+      {banner !== '' && (
+        <div className="kb-cite-timefilter" data-testid="citation-timefilter">
+          {MESSAGES.chat.timeFilterBanner.replace('{range}', banner)}
+        </div>
+      )}
       <div className="kb-citations-title">
         <ReadOutlined aria-hidden="true" className="kb-citations-title-icon" />
         <span>{MESSAGES.chat.citationsTitle.replace('{n}', String(citations.length))}</span>
       </div>
       {citations.map((citation) => (
-        <div key={`${citation.rank}-${citation.chunkId}`} className="kb-cite-item">
+        <div key={citation.rank + '-' + citation.chunkId} className="kb-cite-item">
           <span className="kb-cite-no" aria-hidden="true">{citation.rank}</span>
           <div className="kb-cite-main">
             <div className="kb-cite-doc">
               <span className="kb-cite-doc-title">{citation.documentTitle}</span>
+              <span
+                className="kb-cite-type"
+                data-testid={citation.sourceType === MEMO_SOURCE_TYPE ? 'citation-type-memo' : 'citation-type-document'}
+              >
+                <span className="kb-cite-type-dot" aria-hidden="true" />
+                {citation.sourceType === MEMO_SOURCE_TYPE
+                  ? MESSAGES.chat.citeBadgeMemo
+                  : MESSAGES.chat.citeBadgeDocument}
+              </span>
               {citation.categoryName !== null && citation.categoryName !== '' && (
                 <span className="kb-cite-kb" data-testid="citation-category-badge">
                   <span className="kb-cite-kb-dot" aria-hidden="true" />
                   {citation.categoryName}
                 </span>
               )}
+            </div>
+            <div className="kb-cite-time" data-testid="citation-time">
+              {citationTimeText(citation)}
             </div>
             <div className="kb-cite-snip">{citation.content.slice(0, PREVIEW_LENGTH)}{citation.content.length > PREVIEW_LENGTH ? '…' : ''}</div>
             {citation.documentExists === false && (
@@ -59,3 +118,4 @@ export function CitationPanel({ citations }: { citations: readonly ChatCitation[
     </div>
   )
 }
+

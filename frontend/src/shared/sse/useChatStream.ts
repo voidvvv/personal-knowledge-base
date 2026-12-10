@@ -1,7 +1,9 @@
 import { fetchEventSource } from '@microsoft/fetch-event-source'
 
 /** 7.7 sources 事件里的引用来源对象。documentExists 仅消息引用携带（F2），实时流缺省视为存在。
- * 16.11：categoryName 为引用所属知识库名称（实时流必带；历史消息引用可能为 null）。 */
+ * 16.11：categoryName 为引用所属知识库名称（实时流必带；历史消息引用可能为 null）。
+ * 17.6.6：sourceType（UPLOAD/WEB/MEMO，老引用为 null）与 recordedAt（ISO 字符串，老引用为 null），
+ * 引用面板据此标出「文档/备忘」与时间（FR-N6），空值按文档处理、不显示时间。 */
 export interface ChatCitation {
   rank: number
   chunkId: string
@@ -12,6 +14,17 @@ export interface ChatCitation {
   content: string
   similarity: number
   documentExists?: boolean
+  sourceType?: string | null
+  recordedAt?: string | null
+}
+
+/** 17.6.6 sources 事件的可选字段 timeFilter：解析出的时间点/范围（换算成世界时后的 ISO 字符串）。
+ * 没有解析出时间（或解析失败、开关关闭）时整个字段不出现，解析为 null。 */
+export interface ChatTimeFilter {
+  type: 'point' | 'range'
+  at: string | null
+  from: string | null
+  to: string | null
 }
 
 /** 7.7 done 事件里的用量。 */
@@ -25,7 +38,7 @@ export interface ChatUsage {
  * 提问是写操作，onerror 抛出异常阻止库自动重连；停止按钮通过 AbortController 中断。
  */
 export interface ChatStreamHandlers {
-  onSources: (sources: readonly ChatCitation[]) => void
+  onSources: (sources: readonly ChatCitation[], timeFilter: ChatTimeFilter | null) => void
   onDelta: (text: string, messageId: string | null) => void
   onDone: (usage: ChatUsage | null) => void
   onError: (message: string) => void
@@ -74,6 +87,8 @@ function toCitations(value: unknown): ChatCitation[] {
         content: record.content,
         similarity: record.similarity,
         documentExists: record.documentExists !== false,
+        sourceType: typeof record.sourceType === 'string' ? record.sourceType : null,
+        recordedAt: typeof record.recordedAt === 'string' ? record.recordedAt : null,
       })
     }
   }
@@ -86,6 +101,26 @@ function toUsage(value: unknown): ChatUsage | null {
     return null
   }
   return { promptTokens: record.promptTokens, completionTokens: record.completionTokens }
+}
+
+/** 17.6.6：timeFilter 校验（type 与对应的时刻/起止均为字符串或 null），不过按无时间过滤处理。 */
+function toTimeFilter(value: unknown): ChatTimeFilter | null {
+  const record = asRecord(value)
+  if (record === null) {
+    return null
+  }
+  const type = record.type === 'point' || record.type === 'range' ? record.type : null
+  if (type === null) {
+    return null
+  }
+  const asIsoOrNull = (input: unknown): string | null =>
+    typeof input === 'string' ? input : null
+  return {
+    type,
+    at: asIsoOrNull(record.at),
+    from: asIsoOrNull(record.from),
+    to: asIsoOrNull(record.to),
+  }
 }
 
 export async function streamChat(
@@ -112,7 +147,7 @@ export async function streamChat(
     onmessage(event) {
       const record = asRecord(parseEventJson(event.data))
       if (event.event === 'sources') {
-        handlers.onSources(toCitations(record?.sources))
+        handlers.onSources(toCitations(record?.sources), toTimeFilter(record?.timeFilter))
       } else if (event.event === 'delta') {
         if (record !== null && typeof record.text === 'string') {
           const messageId = typeof record.messageId === 'string' ? record.messageId : null

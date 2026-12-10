@@ -92,6 +92,7 @@ export default function OverviewPage() {
 
   const kbTotal = categoriesQuery.data?.total ?? 0
   const docTotal = useMemo(() => (categoriesQuery.data?.items ?? []).reduce((sum, c) => sum + c.documentCount, 0), [categoriesQuery.data])
+  const memoTotal = useMemo(() => (categoriesQuery.data?.items ?? []).reduce((sum, c) => sum + c.memoCount, 0), [categoriesQuery.data])
   const chunkTotal = useMemo(() => (categoriesQuery.data?.items ?? []).reduce((sum, c) => sum + c.chunkCount, 0), [categoriesQuery.data])
   const processingCount = processingQuery.data?.total ?? 0
   const failedCount = failedQuery.data?.total ?? 0
@@ -118,6 +119,7 @@ export default function OverviewPage() {
   const statsCards = [
     { key: 'kb', label: MESSAGES.overview.statsKbCount, value: String(kbTotal), icon: <DatabaseOutlined />, tile: 'accent' as const, onClick: () => navigate('/kb') },
     { key: 'doc', label: MESSAGES.overview.statsDocCount, value: String(docTotal), icon: <FileTextOutlined />, tile: 'accent' as const, onClick: () => navigate('/documents') },
+    { key: 'memo', label: MESSAGES.overview.statsMemoCount, value: String(memoTotal), icon: <MessageOutlined />, tile: 'accent' as const, onClick: undefined },
     { key: 'chunk', label: MESSAGES.overview.statsChunkCount, value: String(chunkTotal), icon: <AppstoreOutlined />, tile: 'green' as const, onClick: undefined },
     {
       key: 'active',

@@ -46,12 +46,86 @@ describe('CitationPanel', () => {
 
   it("deletedDocument_showsSnapshotHint_withoutJumpLink", async () => {
     renderWithProviders(
-      <CitationPanel citations={[{ ...citation, documentExists: false }]} />,
+      <CitationPanel citations={[{ ...citation, documentExists: false }]} />
     )
     const user = userEvent.setup()
     // antd Collapse 子内容懒渲染（9.5 坑 7）：先展开折叠头
     await user.click(screen.getByText(/入职指南/))
     expect(screen.getByTestId("citation-deleted-hint").textContent).toContain("已被删除")
     expect(screen.queryByText(/查看切片/)).toBeNull()
+  })
+})
+
+/**
+ * 17.6.6/FR-N6：引用带来源类型（文档/备忘）与时间（文档入库日期、备忘记录时间，北京时间）；
+ * timeFilter 横幅（已按时间筛选）；老引用（两项为空）按文档处理、不显示时间。
+ */
+describe('CitationPanel 来源类型与时间（17.6.6）', () => {
+  const base = {
+    rank: 1,
+    chunkId: '3f2504e0-4f89-11d3-9a0c-0305e82c3301',
+    documentId: '3f2504e0-4f89-11d3-9a0c-0305e82c3302',
+    documentTitle: '入职指南',
+    categoryName: null as string | null,
+    chunkIndex: 2,
+    content: '切片正文',
+    similarity: 0.82,
+  }
+  const memoCitation = {
+    ...base,
+    documentTitle: '联系人备忘',
+    sourceType: 'MEMO' as const,
+    recordedAt: '2026-11-20T06:30:00Z',
+  }
+  const docCitation = {
+    ...base,
+    documentTitle: '团队手册',
+    sourceType: 'UPLOAD' as const,
+    recordedAt: '2026-11-20T06:30:00Z',
+  }
+  const legacy = { ...base }
+
+  it('memoCitation_showsMemoBadgeAndRecordedTime', () => {
+    renderWithProviders(<CitationPanel citations={[memoCitation]} />)
+    expect(screen.getByTestId('citation-type-memo').textContent).toContain('备忘')
+    expect(screen.getByTestId('citation-time').textContent).toContain('记于')
+    expect(screen.getByTestId('citation-time').textContent).toContain('2026-11-20 14:30')
+  })
+
+  it('documentCitation_showsDocumentBadgeAndCreatedDate', () => {
+    renderWithProviders(<CitationPanel citations={[docCitation]} />)
+    expect(screen.getByTestId('citation-type-document').textContent).toContain('文档')
+    expect(screen.getByTestId('citation-time').textContent).toContain('入库于')
+    expect(screen.getByTestId('citation-time').textContent).toContain('2026-11-20')
+  })
+
+  it('legacyCitation_nullFields_treatedAsDocumentWithoutTime', () => {
+    renderWithProviders(<CitationPanel citations={[legacy]} />)
+    expect(screen.getByTestId('citation-type-document')).toBeTruthy()
+    expect(screen.getByTestId('citation-time').textContent).toBe('')
+  })
+
+  it('timeFilterRange_showsBannerWithBothEnds', () => {
+    renderWithProviders(<CitationPanel citations={[legacy]} timeFilter={{ type: 'range', at: null, from: '2026-11-30T16:00:00Z', to: '2026-12-07T16:00:00Z' }} />)
+    const banner = screen.getByTestId('citation-timefilter')
+    expect(banner.textContent).toContain('已按时间筛选')
+    expect(banner.textContent).toContain('2026-12-01 至 2026-12-08')
+  })
+
+  it('timeFilterPoint_showsBannerWithDate', () => {
+    renderWithProviders(<CitationPanel citations={[legacy]} timeFilter={{ type: 'point', at: '2026-11-14T15:59:59Z', from: null, to: null }} />)
+    const banner = screen.getByTestId('citation-timefilter')
+    expect(banner.textContent).toContain('已按时间筛选')
+    expect(banner.textContent).toContain('2026-11-14')
+  })
+
+  it('noTimeFilter_rendersNoBanner', () => {
+    renderWithProviders(<CitationPanel citations={[legacy]} />)
+    expect(screen.queryByTestId('citation-timefilter')).toBeNull()
+  })
+
+  it('openEndedRange_fromOnly_showsSinceWording', () => {
+    renderWithProviders(<CitationPanel citations={[legacy]} timeFilter={{ type: 'range', at: null, from: '2026-11-30T16:00:00Z', to: null }} />)
+    expect(screen.getByTestId('citation-timefilter').textContent).toContain('2026-12-01 以来')
   })
 })

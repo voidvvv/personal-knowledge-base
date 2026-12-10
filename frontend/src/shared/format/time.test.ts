@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import dayjs from 'dayjs'
-import { DISPLAY_TIME_FORMAT, formatDateTime, formatRelativeTime } from './time'
+import { DISPLAY_TIME_FORMAT, formatBeijingDate, formatBeijingDateTime, formatDateTime, formatRelativeTime } from './time'
 
 describe('formatDateTime', () => {
   it('formatsIsoToLocalDateTimeWithoutSecondsOrTimezoneSuffix', () => {
@@ -45,5 +45,21 @@ describe('formatRelativeTime', () => {
   it('showsDashForEmptyAndInvalidInput', () => {
     expect(formatRelativeTime(null, NOW)).toBe('-')
     expect(formatRelativeTime('bad', NOW)).toBe('-')
+  })
+})
+
+/** FR-N6/17.6.6：引用时间按北京时间显示（不随机器时区变化），UTC 固定值断言北京时间读数。 */
+describe('北京时间格式化（FR-N6）', () => {
+  it('formatBeijingDateTime_convertsUtcToBeijingMinute', () => {
+    expect(formatBeijingDateTime('2026-11-20T06:30:00Z')).toBe('2026-11-20 14:30')
+  })
+
+  it('formatBeijingDate_convertsUtcToBeijingDate', () => {
+    expect(formatBeijingDate('2026-11-30T16:00:00Z')).toBe('2026-12-01')
+  })
+
+  it('formatBeijingDateTime_nullOrInvalid_returnsNull', () => {
+    expect(formatBeijingDateTime(null)).toBeNull()
+    expect(formatBeijingDateTime('not-a-date')).toBeNull()
   })
 })

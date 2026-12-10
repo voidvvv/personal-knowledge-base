@@ -9,6 +9,7 @@ const categorySample = {
   documentCount: 12,
   descriptionPresent: true,
   readyDocumentCount: 10,
+  memoCount: 3,
   chunkCount: 1532,
   version: 2,
   createdAt: '2026-12-05T02:00:00Z',

@@ -120,7 +120,7 @@ export function MessageList({
                 {MESSAGES.chat.retry}
               </Button>
             )}
-            <CitationPanel citations={message.citations} />
+            <CitationPanel citations={message.citations} timeFilter={message.timeFilter} />
           </div>
         )
       })}
