@@ -75,7 +75,7 @@ MemoPersistenceIntegrationTest / MemoRollbackDrillIntegrationTest / 三个单元
 # 交接（续）：alice-m3-mcp 工作树（MCP 一侧的检索改动与契约夹具，2026-12-10）
 
 分支 voidvvv/alice-m3-mcp（基于 voidvvv/alice-m3-memo tip 59bd38e）。
-本树提交：419cbaa（检索 SQL+配置）、30dcad9（夹具+契约测试+快照）、3605fb9（本节交接）。
+本树提交：419cbaa（检索 SQL+配置）、30dcad9（夹具+契约测试+快照）、f1533a3（交接）。
 门禁：typecheck / eslint / vitest 33 用例全绿（含连 kb-dev-v2 的契约测试）。
 
 ## 给 Java 侧比对快照要用的约定
@@ -107,7 +107,7 @@ MemoPersistenceIntegrationTest / MemoRollbackDrillIntegrationTest / 三个单元
 
 - 文档 6 篇入库时间统一 2026-06-15T00:00:00Z（同事务同值，s1–s6 并列仍按切片 id 升序，快照不变）。
 - M9 2026-01-10、M4 2026-02-01、M2 2026-03-01（validUntil 2026-06-01）、
-  M5 2026-09-01、M8 2026-09-15、M6 2026-10-01、M1 2026-12-01、M7 2026-2026-11-20、
+  M5 2026-09-01、M8 2026-09-15、M6 2026-10-01、M1 2026-12-01、M7 2026-11-20、
   M3 2026-11-15（validFrom 2026-12-20）。
 - M4 被 M1 取代：supersededAt=2026-12-05T00:00:00Z。
 - 时间点 T1=2026-11-01（s8：M4 有效、M1 未记录）、T2=2026-05-01（s9：M2 有效）。
