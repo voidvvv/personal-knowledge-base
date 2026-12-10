@@ -1,6 +1,7 @@
 import { App, Button, Collapse, Descriptions, Drawer, Empty, Input, Listy, Typography } from 'antd'
 import { useCallback, useState } from 'react'
 import { MESSAGES } from '@/i18n/zh-CN'
+import { copyText } from '@/shared/clipboard/copyText'
 import { formatBytes } from '@/shared/format/formatBytes'
 import { formatDateTime } from '@/shared/format/time'
 import { useChunkVector, useDocument, useDocumentChunks } from '../hooks'
@@ -34,10 +35,10 @@ export function DocumentDetailDrawer({
     if (!vector) {
       return
     }
-    try {
-      await navigator.clipboard.writeText(JSON.stringify(vector.values))
+    const ok = await copyText(JSON.stringify(vector.values))
+    if (ok) {
       message.success(MESSAGES.documents.vectorCopied)
-    } catch {
+    } else {
       message.error(MESSAGES.documents.vectorCopyFailed)
     }
   }, [vectorQuery.data, message])

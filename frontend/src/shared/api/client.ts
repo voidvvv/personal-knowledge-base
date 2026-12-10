@@ -1,4 +1,5 @@
 import type { ZodType } from 'zod'
+import { generateId } from '@/shared/id/generateId'
 import { responseBodySchema } from './schemas'
 
 /**
@@ -40,7 +41,7 @@ export async function request<T>(
     headers: {
       // FormData 时由浏览器自动生成 multipart 边界，不能手动设置 Content-Type
       ...(!isFormData ? { 'Content-Type': 'application/json' } : {}),
-      'X-Request-Id': crypto.randomUUID(),
+      'X-Request-Id': generateId(),
       ...init?.headers,
     },
   })
