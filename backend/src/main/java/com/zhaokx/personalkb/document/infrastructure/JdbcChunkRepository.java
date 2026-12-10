@@ -193,35 +193,69 @@ public class JdbcChunkRepository implements ChunkRepository {
                 .list();
     }
 
+    /**
+     * docs/05 §2.12：检索证据的版本边界。旧事实 f 的后继 nf 可能来自另一条备忘 nd，
+     * 不能把 nf.source_revision 与 f 所属文档的 published_version 比较（各备忘版本序号独立）。
+     * 后继关闭是否生效按“后继自己的文档”判断：
+     *   * 后继文档归档/清除（墓碑）：关闭生效，旧值不复活；
+     *   * 后继文档未发布（published_version 为空）：关闭暂不生效；
+     *   * 后继事实的 source_revision <= 后继文档 published_version：关闭生效。
+     * 关闭暂不生效时，有效期限恢复成 V15 CLOSE 修订里的 previous_valid_until，绝不把
+     * 原本有限期限改成无限期限；没有修订行的迁移前数据只能保守保留当前 valid_until。
+     */
+    private static final String FACT_PROJECTED = """
+            WITH base AS (
+                SELECT f.id, f.document_id, f.subject_key, f.attribute_key, f.value_type, f.value_text,
+                       f.valid_from, f.recorded_at, f.source_revision,
+                       f.evidence_start, f.evidence_end, f.evidence_text,
+                       COALESCE(d.published_version, d.version) AS own_published_version,
+                       CASE
+                           WHEN nf.id IS NULL THEN TRUE
+                           WHEN nm.archived_at IS NOT NULL OR nm.purged_at IS NOT NULL THEN TRUE
+                           WHEN nd.published_version IS NOT NULL
+                                AND nf.source_revision <= nd.published_version THEN TRUE
+                           ELSE FALSE
+                       END AS successor_effective,
+                       CASE
+                           WHEN nf.id IS NULL THEN f.valid_until
+                           WHEN nm.archived_at IS NOT NULL OR nm.purged_at IS NOT NULL THEN f.valid_until
+                           WHEN nd.published_version IS NOT NULL
+                                AND nf.source_revision <= nd.published_version THEN f.valid_until
+                           WHEN close_rev.fact_id IS NOT NULL THEN close_rev.previous_valid_until
+                           ELSE f.valid_until
+                       END AS effective_valid_until
+                FROM kb_memo_fact f
+                JOIN kb_document d ON d.id = f.document_id
+                LEFT JOIN kb_memo_fact nf ON nf.id = f.superseded_by
+                LEFT JOIN kb_document nd ON nd.id = nf.document_id
+                LEFT JOIN kb_memo nm ON nm.document_id = nd.id
+                LEFT JOIN LATERAL (
+                    SELECT rv.fact_id, rv.previous_valid_until
+                    FROM kb_memo_fact_revision rv
+                    WHERE rv.fact_id = f.id AND rv.action = 'CLOSE'
+                      AND rv.new_superseded_by = f.superseded_by
+                    ORDER BY rv.revision_no DESC
+                    LIMIT 1
+                ) close_rev ON TRUE
+                WHERE f.status = 'CONFIRMED'
+            )
+            SELECT id, document_id, subject_key, attribute_key, value_type, value_text,
+                   valid_from, effective_valid_until AS valid_until,
+                   recorded_at, source_revision, evidence_start, evidence_end, evidence_text
+            FROM base
+            """;
+
     @Override
     public List<ContextFact> findVisibleFacts(List<UUID> documentIds, Instant asOfValid, Instant asOfRecorded) {
         if (documentIds == null || documentIds.isEmpty()) {
             return List.of();
         }
-        // docs/05 §2.11：事实证据按已发布版本划界。source_revision 是事实绑定正文的业务版本；
-        // 已发布切片（published_version P）只能附 source_revision <= P 的事实，草稿绑定的事实
-        // 不冒充旧版证据。旧版事实被“更新版本、尚未发布”的事实关闭时，旧切片侧忽略这次关闭
-        // （仍如实标注它自己的 source_revision），避免旧切片突然没有当前值；新版本发布后按
-        // 新 P 重新判断：被同版本或更早版本关闭的事实正常排除。
-        return jdbcClient.sql("""
-                SELECT f.id, f.document_id, f.subject_key, f.attribute_key, f.value_type, f.value_text,
-                       f.valid_from,
-                       CASE WHEN nf.id IS NOT NULL
-                                 AND nf.source_revision > COALESCE(d.published_version, d.version)
-                            THEN NULL ELSE f.valid_until END AS valid_until,
-                       f.recorded_at, f.source_revision,
-                       f.evidence_start, f.evidence_end, f.evidence_text
-                FROM kb_memo_fact f
-                JOIN kb_document d ON d.id = f.document_id
-                LEFT JOIN kb_memo_fact nf ON nf.id = f.superseded_by
-                WHERE f.document_id IN (:documentIds) AND f.status = 'CONFIRMED'
-                  AND f.source_revision <= COALESCE(d.published_version, d.version)
-                  AND f.valid_from <= :asOfValid
-                  AND (f.valid_until IS NULL OR f.valid_until > :asOfValid
-                       OR (nf.id IS NOT NULL
-                           AND nf.source_revision > COALESCE(d.published_version, d.version)))
-                  AND f.recorded_at <= :asOfRecorded
-                ORDER BY f.document_id ASC, f.valid_from DESC, f.recorded_at DESC
+        return jdbcClient.sql(FACT_PROJECTED + """
+                WHERE document_id IN (:documentIds) AND source_revision <= own_published_version
+                  AND valid_from <= :asOfValid
+                  AND (effective_valid_until IS NULL OR effective_valid_until > :asOfValid)
+                  AND recorded_at <= :asOfRecorded
+                ORDER BY document_id ASC, valid_from DESC, recorded_at DESC
                 """)
                 .param("documentIds", documentIds)
                 .param("asOfValid", java.sql.Timestamp.from(asOfValid))
@@ -249,28 +283,15 @@ public class JdbcChunkRepository implements ChunkRepository {
         if (documentIds == null || documentIds.isEmpty()) {
             return List.of();
         }
-        return jdbcClient.sql("""
-                SELECT f.id, f.document_id, f.subject_key, f.attribute_key, f.value_type, f.value_text,
-                       f.valid_from,
-                       CASE WHEN nf.id IS NOT NULL
-                                 AND nf.source_revision > COALESCE(d.published_version, d.version)
-                            THEN NULL ELSE f.valid_until END AS valid_until,
-                       f.recorded_at, f.source_revision,
-                       f.evidence_start, f.evidence_end, f.evidence_text
-                FROM kb_memo_fact f
-                JOIN kb_document d ON d.id = f.document_id
-                LEFT JOIN kb_memo_fact nf ON nf.id = f.superseded_by
-                WHERE f.document_id IN (:documentIds) AND f.status = 'CONFIRMED'
-                  AND f.source_revision <= COALESCE(d.published_version, d.version)
+        return jdbcClient.sql(FACT_PROJECTED + """
+                WHERE document_id IN (:documentIds) AND source_revision <= own_published_version
                   AND (CAST(:untilTime AS timestamptz) IS NULL
-                       OR f.valid_from < CAST(:untilTime AS timestamptz))
-                  AND (CAST(:fromTime AS timestamptz) IS NULL OR f.valid_until IS NULL
-                       OR f.valid_until > CAST(:fromTime AS timestamptz)
-                       OR (nf.id IS NOT NULL
-                           AND nf.source_revision > COALESCE(d.published_version, d.version)))
+                       OR valid_from < CAST(:untilTime AS timestamptz))
+                  AND (CAST(:fromTime AS timestamptz) IS NULL OR effective_valid_until IS NULL
+                       OR effective_valid_until > CAST(:fromTime AS timestamptz))
                   AND (CAST(:asOfRecorded AS timestamptz) IS NULL
-                       OR f.recorded_at <= CAST(:asOfRecorded AS timestamptz))
-                ORDER BY f.document_id ASC, f.valid_from DESC, f.recorded_at DESC
+                       OR recorded_at <= CAST(:asOfRecorded AS timestamptz))
+                ORDER BY document_id ASC, valid_from DESC, recorded_at DESC
                 """)
                 .param("documentIds", documentIds)
                 .param("fromTime", from == null ? null : java.sql.Timestamp.from(from))

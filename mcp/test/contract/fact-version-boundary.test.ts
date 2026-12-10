@@ -55,6 +55,15 @@ beforeAll(async () => {
     [OLD_FACT, NEW_FACT, INDEPENDENT_FACT, MEMO_DOC, MEMO_CATEGORY],
   );
   await admin.query('UPDATE kb_memo_fact SET superseded_by = $1 WHERE id = $2', [NEW_FACT, OLD_FACT]);
+  // V15 CLOSE 快照：草稿关闭暂不生效时，旧证据恢复到这里的前值（NULL=原本无期限）。
+  await admin.query(
+    `INSERT INTO kb_memo_fact_revision (id, fact_id, document_id, action, previous_valid_from,
+        previous_valid_until, previous_status, previous_superseded_by, new_valid_from, new_valid_until,
+        new_status, new_superseded_by, recorded_at)
+     VALUES ($1, $2, $3, 'CLOSE', '2026-01-01T00:00:00Z', NULL, 'CONFIRMED', NULL,
+        '2026-01-01T00:00:00Z', '2026-12-01T00:00:00Z', 'CONFIRMED', $4, '2026-12-02T00:00:00Z')`,
+    ['99999999-9999-4999-8999-999999999904', OLD_FACT, MEMO_DOC, NEW_FACT],
+  );
   client = createDbClient(fixtureDbUrl(DB_NAME));
 });
 

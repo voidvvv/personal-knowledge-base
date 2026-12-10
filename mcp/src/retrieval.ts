@@ -456,30 +456,58 @@ export interface MemoFactRow {
 }
 
 const FACTS_SQL = `
-SELECT f.id, f.document_id, f.subject_key, f.attribute_key, f.value_type, f.value_text,
-       f.valid_from,
-       CASE WHEN nf.id IS NOT NULL AND nf.source_revision > COALESCE(d.published_version, d.version)
-            THEN NULL ELSE f.valid_until END AS valid_until,
-       f.recorded_at, f.source_revision,
-       f.evidence_start, f.evidence_end, f.evidence_text
-FROM kb_memo_fact f
-JOIN kb_document d ON d.id = f.document_id
-LEFT JOIN kb_memo_fact nf ON nf.id = f.superseded_by
-WHERE f.document_id = ANY(CAST($1 AS uuid[])) AND f.status = 'CONFIRMED'
-  AND f.source_revision <= COALESCE(d.published_version, d.version)
+WITH base AS (
+  SELECT f.id, f.document_id, f.subject_key, f.attribute_key, f.value_type, f.value_text,
+         f.valid_from, f.recorded_at, f.source_revision,
+         f.evidence_start, f.evidence_end, f.evidence_text,
+         COALESCE(d.published_version, d.version) AS own_published_version,
+         CASE
+             WHEN nf.id IS NULL THEN TRUE
+             WHEN nm.archived_at IS NOT NULL OR nm.purged_at IS NOT NULL THEN TRUE
+             WHEN nd.published_version IS NOT NULL
+                  AND nf.source_revision <= nd.published_version THEN TRUE
+             ELSE FALSE
+         END AS successor_effective,
+         CASE
+             WHEN nf.id IS NULL THEN f.valid_until
+             WHEN nm.archived_at IS NOT NULL OR nm.purged_at IS NOT NULL THEN f.valid_until
+             WHEN nd.published_version IS NOT NULL
+                  AND nf.source_revision <= nd.published_version THEN f.valid_until
+             WHEN close_rev.fact_id IS NOT NULL THEN close_rev.previous_valid_until
+             ELSE f.valid_until
+         END AS effective_valid_until
+  FROM kb_memo_fact f
+  JOIN kb_document d ON d.id = f.document_id
+  LEFT JOIN kb_memo_fact nf ON nf.id = f.superseded_by
+  LEFT JOIN kb_document nd ON nd.id = nf.document_id
+  LEFT JOIN kb_memo nm ON nm.document_id = nd.id
+  LEFT JOIN LATERAL (
+      SELECT rv.fact_id, rv.previous_valid_until
+      FROM kb_memo_fact_revision rv
+      WHERE rv.fact_id = f.id AND rv.action = 'CLOSE'
+        AND rv.new_superseded_by = f.superseded_by
+      ORDER BY rv.revision_no DESC
+      LIMIT 1
+  ) close_rev ON TRUE
+  WHERE f.status = 'CONFIRMED'
+)
+SELECT id, document_id, subject_key, attribute_key, value_type, value_text,
+       valid_from, effective_valid_until AS valid_until, recorded_at, source_revision,
+       evidence_start, evidence_end, evidence_text
+FROM base
+WHERE document_id = ANY(CAST($1 AS uuid[]))
+  AND source_revision <= own_published_version
   AND (
       (CAST($2 AS timestamptz) IS NOT NULL OR CAST($3 AS timestamptz) IS NOT NULL)
-      AND (CAST($3 AS timestamptz) IS NULL OR f.valid_from < CAST($3 AS timestamptz))
-      AND (CAST($2 AS timestamptz) IS NULL OR f.valid_until IS NULL
-           OR f.valid_until > CAST($2 AS timestamptz)
-           OR (nf.id IS NOT NULL AND nf.source_revision > COALESCE(d.published_version, d.version)))
+      AND (CAST($3 AS timestamptz) IS NULL OR valid_from < CAST($3 AS timestamptz))
+      AND (CAST($2 AS timestamptz) IS NULL OR effective_valid_until IS NULL
+           OR effective_valid_until > CAST($2 AS timestamptz))
     OR
       (CAST($2 AS timestamptz) IS NULL AND CAST($3 AS timestamptz) IS NULL
-       AND f.valid_from <= CAST($4 AS timestamptz)
-       AND (f.valid_until IS NULL OR f.valid_until > CAST($4 AS timestamptz)
-            OR (nf.id IS NOT NULL AND nf.source_revision > COALESCE(d.published_version, d.version))))
+       AND valid_from <= CAST($4 AS timestamptz)
+       AND (effective_valid_until IS NULL OR effective_valid_until > CAST($4 AS timestamptz)))
   )
-ORDER BY f.document_id ASC, f.valid_from DESC, f.recorded_at DESC`;
+ORDER BY document_id ASC, valid_from DESC, recorded_at DESC`;
 
 /** docs/05 §2.5：历史范围按有效区间求交；没有范围时取某一时刻可见的事实。 */
 export async function findMemoFacts(client: DbClient, params: {
