@@ -3,7 +3,6 @@ package com.zhaokx.personalkb.chat.application;
 import com.zhaokx.personalkb.chat.domain.RetrievedChunk;
 import com.zhaokx.personalkb.common.config.RagProperties;
 import com.zhaokx.personalkb.document.domain.Chunk;
-import com.zhaokx.personalkb.document.domain.ChunkRepository;
 import com.zhaokx.personalkb.document.domain.ChunkRepository.RelevantChunk;
 import com.zhaokx.personalkb.document.domain.ChunkRepository.RetrievalQuery;
 import com.zhaokx.personalkb.document.domain.ContextFact;
@@ -17,9 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 8.3/16.11 检索编排：查询改写 → 时间解析（17.6.6）→ 向量化 → 多库向量检索（ANY 过滤）→
@@ -37,15 +34,16 @@ public class ChatRetrievalService {
     private final QueryRewriteService queryRewrite;
     private final TimeParseService timeParse;
     private final EmbeddingGateway embeddingGateway;
-    private final ChunkRepository chunkRepository;
+    private final RetrievalReadService retrievalReadService;
     private final RagProperties ragProperties;
 
     public ChatRetrievalService(QueryRewriteService queryRewrite, TimeParseService timeParse,
-            EmbeddingGateway embeddingGateway, ChunkRepository chunkRepository, RagProperties ragProperties) {
+            EmbeddingGateway embeddingGateway, RetrievalReadService retrievalReadService,
+            RagProperties ragProperties) {
         this.queryRewrite = queryRewrite;
         this.timeParse = timeParse;
         this.embeddingGateway = embeddingGateway;
-        this.chunkRepository = chunkRepository;
+        this.retrievalReadService = retrievalReadService;
         this.ragProperties = ragProperties;
     }
 
@@ -54,7 +52,6 @@ public class ChatRetrievalService {
             ChatSink.TimeFilter timeFilter, Instant now) {
     }
 
-    @Transactional(readOnly = true)
     public RetrievalResult retrieve(List<UUID> categoryIds, String question,
             List<PromptAssembler.HistoryPair> history, Instant now) {
         String searchQuery = queryRewrite.rewrite(question, history);
@@ -66,7 +63,7 @@ public class ChatRetrievalService {
         // 只给日期的时间点另产当天 00:00:00 作为终止型时刻的比较基准（16.9 追加行）。
         Instant asOf = time.at() != null ? time.at() : now;
         Instant asOfDayStart = time.pointDayStart() != null ? time.pointDayStart() : asOf;
-        List<RelevantChunk> rows = chunkRepository.searchRelevant(new RetrievalQuery(
+        RetrievalQuery query = new RetrievalQuery(
                 categoryIds, queryVector,
                 candidateLimitFor(categoryIds.size(), ragProperties.candidateLimit()),
                 ragProperties.minSimilarity(),
@@ -79,37 +76,18 @@ public class ChatRetrievalService {
                 time.validRangeFrom(), time.validRangeUntil(),
                 time.isHistoryField(),
                 embedding.model(),
-                time.occurredRangeFrom(), time.occurredRangeUntil()));
+                time.occurredRangeFrom(), time.occurredRangeUntil());
+        // docs/05 §2.12：向量化在快照之前完成；切片与事实在同一 REPEATABLE READ 只读事务里读，
+        // 发布不会卡在两条 SQL 之间造成“旧切片 + 新事实证据”。
+        RetrievalReadService.ReadResult read = retrievalReadService.read(query, asOf, time);
+        List<RelevantChunk> rows = read.rows();
         // docs/05 §3/§8：先把可见事实挂到候选上，再按「内容 + 事实/版本/区间」去重、消耗备忘配额，
         // 最后才取 topK；事件口径不把业务有效区间当事件时间用，也不拿事实的 valid 区间混筛。
-        Map<UUID, List<ContextFact>> factsByDocument = time.isEventField()
-                ? Map.of()
-                : loadFacts(rows, asOf, time);
+        Map<UUID, List<ContextFact>> factsByDocument = read.factsByDocument();
         boolean hasDocuments = !rows.isEmpty() && rows.getFirst().hasDocuments();
         List<RetrievedChunk> ranked = rank(dedupForTopK(rows, factsByDocument, ragProperties.topK(),
                 effectiveMemoMax(), hasDocuments));
         return new RetrievalResult(ranked, searchQuery, time.toTimeFilter(), now);
-    }
-
-    /**
-     * docs/05 §2.4/§2.5：命中备忘的可见事实按同一查询口径取——记录/当前口径用时间点，
-     * 业务历史口径用有效区间求交；补录过去的事实同样可见。
-     */
-    private Map<UUID, List<ContextFact>> loadFacts(List<RelevantChunk> rows, Instant asOf,
-            TimeParseService.Result time) {
-        List<UUID> memoDocumentIds = rows.stream()
-                .filter(row -> row.sourceType() == SourceType.MEMO)
-                .map(row -> row.chunk().documentId())
-                .distinct()
-                .toList();
-        if (memoDocumentIds.isEmpty()) {
-            return Map.of();
-        }
-        List<ContextFact> facts = time.validRangeFrom() != null || time.validRangeUntil() != null
-                ? chunkRepository.findFactsIntersecting(memoDocumentIds,
-                        time.validRangeFrom(), time.validRangeUntil(), null)
-                : chunkRepository.findVisibleFacts(memoDocumentIds, asOf, null);
-        return facts.stream().collect(Collectors.groupingBy(ContextFact::documentId));
     }
 
     /**

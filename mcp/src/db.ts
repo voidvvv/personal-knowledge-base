@@ -32,9 +32,11 @@ export function createDbClient(connectionString: string): DbClient {
 const SET_EF_SEARCH = 'SET LOCAL hnsw.ef_search = 100';
 const SET_ITERATIVE_SCAN = 'SET LOCAL hnsw.iterative_scan = strict_order';
 
-/** 16.6：检索一律在事务内执行，SET LOCAL ×2 后跑业务 SQL，出错回滚。 */
+/** 16.6：检索一律在事务内执行，SET LOCAL ×2 后跑业务 SQL，出错回滚。
+ * docs/05 §2.12：用 REPEATABLE READ 让“切片查询”和“事实查询”读同一个数据库快照，
+ * 发布不能卡在两条读之间造成旧切片配新事实；远程向量化在进入本事务之前完成。 */
 export async function withRetrievalTransaction<T>(client: DbClient, work: () => Promise<T>): Promise<T> {
-  await client.query('BEGIN');
+  await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
   try {
     await client.query(SET_EF_SEARCH);
     await client.query(SET_ITERATIVE_SCAN);
