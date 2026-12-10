@@ -1,5 +1,5 @@
 {
-  "generator": "TS 侧产出（node scripts 或 vitest CONTRACT_SNAPSHOT_OUT 重生成）",
+  "generator": "TS 侧产出（vitest CONTRACT_SNAPSHOT_OUT 重生成）",
   "scenarios": [
     {
       "id": "s1",
@@ -616,6 +616,27 @@
           "content": "门店 B 的联系人：钱七 13500001238",
           "sourceType": "MEMO",
           "recordedAt": "2026-12-10T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "s20",
+      "categoryIds": [
+        "44444444-4444-4444-8444-444444444444",
+        "11111111-1111-4111-8111-111111111111"
+      ],
+      "chunks": [
+        {
+          "rank": 1,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444406",
+          "documentTitle": "契约夹具备忘M6",
+          "headingPath": "",
+          "content": "备忘夹具：并列对-M6（记录较晚）",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-10-01T00:00:00.000Z"
         }
       ]
     }

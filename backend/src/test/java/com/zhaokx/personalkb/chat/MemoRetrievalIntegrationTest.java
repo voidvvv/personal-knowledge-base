@@ -197,6 +197,81 @@ class MemoRetrievalIntegrationTest extends ChatIntegrationBase {
         assertThat(memoPlusEmpty).hasSize(4);
     }
 
+    // ---------- 备忘限额切分所依赖的窗口排序（2026-12-10 评审批次 F2） ----------
+
+    /** 直接播种一条 READY 的备忘（文档行+备忘行+切片行，向量取「体检」轴，绕过接口，编号与记录时间写死）。 */
+    private void seedMemoWithChunk(String documentId, String categoryId, String content, Instant recordedAt) {
+        jdbc.sql("""
+                INSERT INTO kb_document (id, category_id, source_type, title, status, created_at, char_count, chunk_count)
+                VALUES (?::uuid, ?::uuid, 'MEMO', ?, 'READY', ?, 100, 1)
+                """)
+                .param(documentId)
+                .param(UUID.fromString(categoryId))
+                .param(content)
+                .param(java.sql.Timestamp.from(recordedAt))
+                .update();
+        jdbc.sql("INSERT INTO kb_memo (document_id, content) VALUES (?::uuid, ?)")
+                .param(documentId).param(content).update();
+        // 1024 维全零、只在「体检」轴（轴 1）取 1，与 ChatTestFixtures 的关键词轴一致
+        StringBuilder vector = new StringBuilder("[");
+        for (int i = 0; i < ChatTestFixtures.DIMENSIONS; i++) {
+            if (i > 0) {
+                vector.append(',');
+            }
+            vector.append(i == 1 ? 1 : 0);
+        }
+        vector.append(']');
+        jdbc.sql("""
+                INSERT INTO kb_chunk (id, document_id, category_id, chunk_index, heading_path, content,
+                    char_count, embedding, embedding_model)
+                VALUES (?::uuid, ?::uuid, ?::uuid, 0, '', ?, ?, CAST(? AS vector), 'stub-embedding')
+                """)
+                .param(documentId)
+                .param(documentId)
+                .param(UUID.fromString(categoryId))
+                .param(content)
+                .param(content.length())
+                .param(vector.toString())
+                .update();
+    }
+
+    /**
+     * 17.6.4 限额切分在边界上靠 kept CTE 窗口函数的排序（similarity DESC, recorded_at DESC, id ASC）
+     * 决定留下哪几条：直接对着检索语句验「相似度并列时限额边界上留下记录时间新的那条」，并把
+     * 「选中的知识库里有文档时备忘最多 N 条、没有文档时不限」两条规则连同先后关系一起断言
+     * （限额三种组合本身由 memoQuota_capsOnlyWhenDocumentsExist 盖住，这里不重复）。
+     * 编号写死的直接播种：记录时间新的 newer 切片编号取得更大（…ff02 > …ff01），于是「窗口排序
+     * 丢 recorded_at、按切片 id 升序」的变异会把 rank 1 确定性地判给旧的那条——新测试拦得住，
+     * 不靠随机编号的运气。
+     */
+    @Test
+    void memoQuotaBoundary_tiedSimilarity_keepsNewerRecorded() throws Exception {
+        String docCategoryId = createCategory("限额并列库");
+        UUID docId = ChatTestFixtures.seedDocument(jdbc, UUID.fromString(docCategoryId), "体检手册",
+                new String[][] {{ChatTestFixtures.KEYWORD_MEDICAL, "体检项目包括血常规与胸片。"}});
+        Instant asOf = Instant.now();
+        seedMemoWithChunk("00000000-0000-0000-0000-00000000ff01", categoryId,
+                "体检预约电话 13800000000", asOf.minusSeconds(3600));
+        seedMemoWithChunk("00000000-0000-0000-0000-00000000ff02", categoryId,
+                "体检预约电话 13911111111", asOf);
+
+        // 规则一 + 先后关系：选中的库里有文档 → 限额生效，限额 1 在并列边界上留下记录时间新的 newer，
+        // 旧的那条被切掉；文档切片不受限额影响照常返回（sim 同为 1.0，记录时间居中，排在 newer 之后）
+        List<RelevantChunk> mixed = chunkRepository.searchRelevant(new RetrievalQuery(
+                List.of(UUID.fromString(categoryId), UUID.fromString(docCategoryId)),
+                queryVector("体检项目"), 20, 0.5, 0.5, 1, asOf, asOf, null, null, 5));
+        assertThat(mixed).extracting(r -> r.chunk().documentId())
+                .containsExactly(UUID.fromString("00000000-0000-0000-0000-00000000ff02"), docId);
+
+        // 规则二 + 先后关系：只选备忘库（没有文档）→ 不限，两条并列备忘都在，记录时间新的在前
+        List<RelevantChunk> memoOnly = chunkRepository.searchRelevant(new RetrievalQuery(
+                List.of(UUID.fromString(categoryId)),
+                queryVector("体检项目"), 20, 0.5, 0.5, 1, asOf, asOf, null, null, 5));
+        assertThat(memoOnly).extracting(r -> r.chunk().documentId())
+                .containsExactly(UUID.fromString("00000000-0000-0000-0000-00000000ff02"),
+                        UUID.fromString("00000000-0000-0000-0000-00000000ff01"));
+    }
+
     // ---------- #16：不带时间词的问题不调模型；解析失败照常检索 ----------
 
     @Test

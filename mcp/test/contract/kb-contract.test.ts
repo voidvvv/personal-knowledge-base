@@ -86,6 +86,10 @@ const EXPECTED_KEYS: Record<string, string[]> = {
   s17: [memoDoc(10)],
   s18: [],
   s19: [memoDoc(12), memoDoc(11)],
+  // 备忘限额边界上的并列（2026-12-10 评审批次，F2）：M5/M6 对 q8 相似度并列，限额 1，
+  // 候选带一个有文档的库让限额生效——留下记录时间新的 M6（窗口排序 similarity DESC,
+  // recorded_at DESC, id ASC 把它排在 rank 1）。变异实测：窗口排序丢 recorded_at 时本行失败。
+  s20: [memoDoc(6)],
 };
 
 /** 断言键：documentId + '#' + headingPath（与 EXPECTED_KEYS 同一算法）。 */
