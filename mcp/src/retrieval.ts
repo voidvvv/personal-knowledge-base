@@ -456,22 +456,30 @@ export interface MemoFactRow {
 }
 
 const FACTS_SQL = `
-SELECT id, document_id, subject_key, attribute_key, value_type, value_text,
-       valid_from, valid_until, recorded_at, source_revision,
-       evidence_start, evidence_end, evidence_text
-FROM kb_memo_fact
-WHERE document_id = ANY(CAST($1 AS uuid[])) AND status = 'CONFIRMED'
+SELECT f.id, f.document_id, f.subject_key, f.attribute_key, f.value_type, f.value_text,
+       f.valid_from,
+       CASE WHEN nf.id IS NOT NULL AND nf.source_revision > COALESCE(d.published_version, d.version)
+            THEN NULL ELSE f.valid_until END AS valid_until,
+       f.recorded_at, f.source_revision,
+       f.evidence_start, f.evidence_end, f.evidence_text
+FROM kb_memo_fact f
+JOIN kb_document d ON d.id = f.document_id
+LEFT JOIN kb_memo_fact nf ON nf.id = f.superseded_by
+WHERE f.document_id = ANY(CAST($1 AS uuid[])) AND f.status = 'CONFIRMED'
+  AND f.source_revision <= COALESCE(d.published_version, d.version)
   AND (
       (CAST($2 AS timestamptz) IS NOT NULL OR CAST($3 AS timestamptz) IS NOT NULL)
-      AND (CAST($3 AS timestamptz) IS NULL OR valid_from < CAST($3 AS timestamptz))
-      AND (CAST($2 AS timestamptz) IS NULL OR valid_until IS NULL
-           OR valid_until > CAST($2 AS timestamptz))
+      AND (CAST($3 AS timestamptz) IS NULL OR f.valid_from < CAST($3 AS timestamptz))
+      AND (CAST($2 AS timestamptz) IS NULL OR f.valid_until IS NULL
+           OR f.valid_until > CAST($2 AS timestamptz)
+           OR (nf.id IS NOT NULL AND nf.source_revision > COALESCE(d.published_version, d.version)))
     OR
       (CAST($2 AS timestamptz) IS NULL AND CAST($3 AS timestamptz) IS NULL
-       AND valid_from <= CAST($4 AS timestamptz)
-       AND (valid_until IS NULL OR valid_until > CAST($4 AS timestamptz)))
+       AND f.valid_from <= CAST($4 AS timestamptz)
+       AND (f.valid_until IS NULL OR f.valid_until > CAST($4 AS timestamptz)
+            OR (nf.id IS NOT NULL AND nf.source_revision > COALESCE(d.published_version, d.version))))
   )
-ORDER BY document_id ASC, valid_from DESC, recorded_at DESC`;
+ORDER BY f.document_id ASC, f.valid_from DESC, f.recorded_at DESC`;
 
 /** docs/05 §2.5：历史范围按有效区间求交；没有范围时取某一时刻可见的事实。 */
 export async function findMemoFacts(client: DbClient, params: {

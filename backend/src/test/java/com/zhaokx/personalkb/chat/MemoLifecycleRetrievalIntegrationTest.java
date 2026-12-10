@@ -8,14 +8,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.zhaokx.personalkb.chat.domain.RetrievedChunk;
 import com.zhaokx.personalkb.chat.support.ChatTestFixturesConfig;
+import com.zhaokx.personalkb.document.domain.ContextFact;
 import com.zhaokx.personalkb.document.domain.SourceType;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MvcResult;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * docs/05 §2.9（评审批次）：清除正文与“编辑期间保住最后已发布版本”在真实检索链路上的回归。
@@ -23,6 +27,8 @@ import org.springframework.test.web.servlet.MvcResult;
  */
 @org.springframework.context.annotation.Import(ChatTestFixturesConfig.class)
 class MemoLifecycleRetrievalIntegrationTest extends ChatIntegrationBase {
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     @Autowired
     private com.zhaokx.personalkb.chat.application.ChatRetrievalService retrievalService;
@@ -222,6 +228,88 @@ class MemoLifecycleRetrievalIntegrationTest extends ChatIntegrationBase {
                         .contentType("application/json").content("{}"))
                 .andExpect(status().isOk());
         assertThat(retrieve(List.of(categoryId), "体检预约电话是多少")).hasSize(1);
+    }
+
+    // ---------- docs/05 §2.11：已发布切片的证据按发布版本划界 ----------
+
+    @Test
+    @SuppressWarnings("checkstyle:MethodLength")
+    void draftBoundFactEvidence_notAttachedToOldPublishedChunk_untilPublish() throws Exception {
+        String memoId = createMemo("体检预约电话 13800000000 王工");
+        awaitReady(memoId);
+        String subject = "版本边界-" + UUID.randomUUID().toString().substring(0, 8);
+        createFactViaApi(memoId, subject, "值班电话", "13800000001", "旧证据甲", "2026-01-01");
+        createFactViaApi(memoId, subject, "备用电话", "13800000002", "独立旧证据", "2026-01-01");
+        assertThat(factsByAttribute(retrieve(List.of(categoryId), "体检预约电话是多少").getFirst()))
+                .containsKeys("值班电话", "备用电话");
+        ContextFact oldValue = factsByAttribute(retrieve(List.of(categoryId), "体检预约电话是多少").getFirst())
+                .get("值班电话");
+        assertThat(oldValue.valueText()).isEqualTo("13800000001");
+        assertThat(oldValue.evidenceText()).isEqualTo("旧证据甲");
+        assertThat(oldValue.sourceRevision()).isZero();
+
+        // 模拟编辑事务已提交、发布还停在 PENDING：正文/版本/入库代号进入 v1
+        jdbc.sql("""
+                UPDATE kb_document SET status = 'PENDING', title = '体检预约电话 13911111111 李工',
+                    version = 1, ingest_revision = 1, processing_attempts = 0, updated_at = now()
+                WHERE id = :id
+                """).param("id", UUID.fromString(memoId)).update();
+        jdbc.sql("UPDATE kb_memo SET content = '体检预约电话 13911111111 李工', updated_at = now()"
+                + " WHERE document_id = :id").param("id", UUID.fromString(memoId)).update();
+        // v1 事实绑定到草稿正文，并关闭同一对象的 v0 事实
+        createFactViaApi(memoId, subject, "值班电话", "13900000001", "新证据乙", "2026-12-01");
+
+        // 旧发布切片仍只能看到 v0 事实：被 v1 关闭的那条也保留（如实标注 sourceRevision=0），
+        // 且不能出现 v1 的值/证据；独立旧事实保留。
+        ContextFact draftViewOld = factsByAttribute(
+                retrieve(List.of(categoryId), "体检预约电话是多少").getFirst()).get("值班电话");
+        assertThat(draftViewOld.valueText()).isEqualTo("13800000001");
+        assertThat(draftViewOld.evidenceText()).isEqualTo("旧证据甲");
+        assertThat(draftViewOld.sourceRevision()).isZero();
+        assertThat(draftViewOld.validUntil()).isNull();
+        assertThat(factsByAttribute(retrieve(List.of(categoryId), "体检预约电话是多少").getFirst()))
+                .containsKey("备用电话");
+        assertThat(factsByAttribute(retrieve(List.of(categoryId), "体检预约电话是多少").getFirst()).values())
+                .extracting(ContextFact::valueText)
+                .doesNotContain("13900000001");
+
+        // 入库失败也维持旧证据，不能长期混入 v1 的值/证据
+        jdbc.sql("UPDATE kb_document SET status = 'FAILED' WHERE id = :id")
+                .param("id", UUID.fromString(memoId)).update();
+        assertThat(factsByAttribute(retrieve(List.of(categoryId), "体检预约电话是多少").getFirst())
+                .get("值班电话").valueText()).isEqualTo("13800000001");
+
+        // v1 发布后：新事实接管同一对象；独立 v0 事实仍保留并标注旧来源版本
+        jdbc.sql("UPDATE kb_document SET status = 'PENDING', processing_attempts = 0 WHERE id = :id")
+                .param("id", UUID.fromString(memoId)).update();
+        processingService.process(UUID.fromString(memoId));
+        Map<String, ContextFact> published = factsByAttribute(
+                retrieve(List.of(categoryId), "体检预约电话是多少").getFirst());
+        assertThat(published.get("值班电话").valueText()).isEqualTo("13900000001");
+        assertThat(published.get("值班电话").evidenceText()).isEqualTo("新证据乙");
+        assertThat(published.get("值班电话").sourceRevision()).isEqualTo(1);
+        assertThat(published.get("备用电话").valueText()).isEqualTo("13800000002");
+        assertThat(published.get("备用电话").sourceRevision()).isZero();
+    }
+
+    /** 把一条命中切片的事实按属性键索引（同一对象的不同属性是独立事实）。 */
+    private Map<String, ContextFact> factsByAttribute(RetrievedChunk chunk) {
+        return chunk.facts().stream().collect(java.util.stream.Collectors.toMap(
+                ContextFact::attributeKey, fact -> fact));
+    }
+
+    private JsonNode createFactViaApi(String memoId, String subject, String attribute, String value,
+            String evidence, String validFrom) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/v1/memos/" + memoId + "/facts").with(nextIp())
+                        .contentType("application/json")
+                        .content("""
+                                {"subjectKey":"%s","attributeKey":"%s","valueType":"PHONE",
+                                 "valueText":"%s","validFrom":"%s","evidenceText":"%s","confirm":true}
+                                """.formatted(subject, attribute, value, validFrom, evidence)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return JSON.readTree(result.getResponse().getContentAsString(
+                java.nio.charset.StandardCharsets.UTF_8)).path("data");
     }
 
     private java.util.List<com.zhaokx.personalkb.document.domain.ChunkRepository.RelevantChunk>

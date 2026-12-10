@@ -198,16 +198,30 @@ public class JdbcChunkRepository implements ChunkRepository {
         if (documentIds == null || documentIds.isEmpty()) {
             return List.of();
         }
+        // docs/05 §2.11：事实证据按已发布版本划界。source_revision 是事实绑定正文的业务版本；
+        // 已发布切片（published_version P）只能附 source_revision <= P 的事实，草稿绑定的事实
+        // 不冒充旧版证据。旧版事实被“更新版本、尚未发布”的事实关闭时，旧切片侧忽略这次关闭
+        // （仍如实标注它自己的 source_revision），避免旧切片突然没有当前值；新版本发布后按
+        // 新 P 重新判断：被同版本或更早版本关闭的事实正常排除。
         return jdbcClient.sql("""
-                SELECT id, document_id, subject_key, attribute_key, value_type, value_text,
-                       valid_from, valid_until, recorded_at, source_revision,
-                       evidence_start, evidence_end, evidence_text
-                FROM kb_memo_fact
-                WHERE document_id IN (:documentIds) AND status = 'CONFIRMED'
-                  AND valid_from <= :asOfValid
-                  AND (valid_until IS NULL OR valid_until > :asOfValid)
-                  AND recorded_at <= :asOfRecorded
-                ORDER BY document_id ASC, valid_from DESC, recorded_at DESC
+                SELECT f.id, f.document_id, f.subject_key, f.attribute_key, f.value_type, f.value_text,
+                       f.valid_from,
+                       CASE WHEN nf.id IS NOT NULL
+                                 AND nf.source_revision > COALESCE(d.published_version, d.version)
+                            THEN NULL ELSE f.valid_until END AS valid_until,
+                       f.recorded_at, f.source_revision,
+                       f.evidence_start, f.evidence_end, f.evidence_text
+                FROM kb_memo_fact f
+                JOIN kb_document d ON d.id = f.document_id
+                LEFT JOIN kb_memo_fact nf ON nf.id = f.superseded_by
+                WHERE f.document_id IN (:documentIds) AND f.status = 'CONFIRMED'
+                  AND f.source_revision <= COALESCE(d.published_version, d.version)
+                  AND f.valid_from <= :asOfValid
+                  AND (f.valid_until IS NULL OR f.valid_until > :asOfValid
+                       OR (nf.id IS NOT NULL
+                           AND nf.source_revision > COALESCE(d.published_version, d.version)))
+                  AND f.recorded_at <= :asOfRecorded
+                ORDER BY f.document_id ASC, f.valid_from DESC, f.recorded_at DESC
                 """)
                 .param("documentIds", documentIds)
                 .param("asOfValid", java.sql.Timestamp.from(asOfValid))
@@ -236,18 +250,27 @@ public class JdbcChunkRepository implements ChunkRepository {
             return List.of();
         }
         return jdbcClient.sql("""
-                SELECT id, document_id, subject_key, attribute_key, value_type, value_text,
-                       valid_from, valid_until, recorded_at, source_revision,
-                       evidence_start, evidence_end, evidence_text
-                FROM kb_memo_fact
-                WHERE document_id IN (:documentIds) AND status = 'CONFIRMED'
+                SELECT f.id, f.document_id, f.subject_key, f.attribute_key, f.value_type, f.value_text,
+                       f.valid_from,
+                       CASE WHEN nf.id IS NOT NULL
+                                 AND nf.source_revision > COALESCE(d.published_version, d.version)
+                            THEN NULL ELSE f.valid_until END AS valid_until,
+                       f.recorded_at, f.source_revision,
+                       f.evidence_start, f.evidence_end, f.evidence_text
+                FROM kb_memo_fact f
+                JOIN kb_document d ON d.id = f.document_id
+                LEFT JOIN kb_memo_fact nf ON nf.id = f.superseded_by
+                WHERE f.document_id IN (:documentIds) AND f.status = 'CONFIRMED'
+                  AND f.source_revision <= COALESCE(d.published_version, d.version)
                   AND (CAST(:untilTime AS timestamptz) IS NULL
-                       OR valid_from < CAST(:untilTime AS timestamptz))
-                  AND (CAST(:fromTime AS timestamptz) IS NULL OR valid_until IS NULL
-                       OR valid_until > CAST(:fromTime AS timestamptz))
+                       OR f.valid_from < CAST(:untilTime AS timestamptz))
+                  AND (CAST(:fromTime AS timestamptz) IS NULL OR f.valid_until IS NULL
+                       OR f.valid_until > CAST(:fromTime AS timestamptz)
+                       OR (nf.id IS NOT NULL
+                           AND nf.source_revision > COALESCE(d.published_version, d.version)))
                   AND (CAST(:asOfRecorded AS timestamptz) IS NULL
-                       OR recorded_at <= CAST(:asOfRecorded AS timestamptz))
-                ORDER BY document_id ASC, valid_from DESC, recorded_at DESC
+                       OR f.recorded_at <= CAST(:asOfRecorded AS timestamptz))
+                ORDER BY f.document_id ASC, f.valid_from DESC, f.recorded_at DESC
                 """)
                 .param("documentIds", documentIds)
                 .param("fromTime", from == null ? null : java.sql.Timestamp.from(from))
