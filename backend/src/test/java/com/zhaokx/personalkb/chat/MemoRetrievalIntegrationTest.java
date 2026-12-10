@@ -242,6 +242,86 @@ class MemoRetrievalIntegrationTest extends ChatIntegrationBase {
         }
     }
 
+    // ---------- 只给日期的时间点：那天全天有效（2026-12-10 项目经理追加规则，16.9 追加行） ----------
+
+    @Test
+    void dateOnlyTimePoint_validUntilSameDay_countsValid() throws Exception {
+        // 有效期至 D 日 23:59:59（北京时间）：问「D 号那天」有效；问「D+1 号那天」已过期
+        java.time.LocalDate d = java.time.LocalDate.now();
+        java.time.ZoneId beijing = java.time.ZoneId.of("Asia/Shanghai");
+        String memoId = createMemo("体检预约电话 13800138000", categoryId, null,
+                d.atTime(23, 59, 59).atZone(beijing).toInstant());
+        awaitReady(memoId);
+        chatGateway.timeParseAnswer.set("{\"type\":\"point\",\"at\":\"" + d + "\"}");
+        try {
+            List<RetrievedChunk> onD = retrieve(List.of(categoryId), "那天体检的电话是多少");
+            assertThat(onD).extracting(RetrievedChunk::documentId).containsExactly(UUID.fromString(memoId));
+        } finally {
+            chatGateway.timeParseAnswer.set(null);
+        }
+        chatGateway.timeParseAnswer.set("{\"type\":\"point\",\"at\":\"" + d.plusDays(1) + "\"}");
+        try {
+            List<RetrievedChunk> onD1 = retrieve(List.of(categoryId), "那天体检的电话是多少");
+            assertThat(onD1).isEmpty();
+        } finally {
+            chatGateway.timeParseAnswer.set(null);
+        }
+    }
+
+    @Test
+    void dateOnlyTimePoint_recordedAndValidFrom_dayBoundaries() throws Exception {
+        // 记录时间是 D 日：问「D 号那天」查得到，问「D-1 号那天」查不到；
+        // 生效时间是 D 日 00:00（记录在 D-1）：同样 D 查得到、D-1 查不到
+        java.time.LocalDate d = java.time.LocalDate.now();
+        java.time.ZoneId beijing = java.time.ZoneId.of("Asia/Shanghai");
+        String recordedOnD = createMemo("体检预约电话 13800001111", categoryId, null, null);
+        awaitReady(recordedOnD);
+        jdbc.sql("UPDATE kb_document SET created_at = :ts WHERE id = :id")
+                .param("ts", java.sql.Timestamp.from(d.atTime(8, 0).atZone(beijing).toInstant()))
+                .param("id", UUID.fromString(recordedOnD)).update();
+        String effectiveOnD = createMemo("体检预约电话 13800002222", categoryId,
+                d.atStartOfDay(beijing).toInstant(), null);
+        awaitReady(effectiveOnD);
+        jdbc.sql("UPDATE kb_document SET created_at = :ts WHERE id = :id")
+                .param("ts", java.sql.Timestamp.from(d.minusDays(1).atTime(8, 0).atZone(beijing).toInstant()))
+                .param("id", UUID.fromString(effectiveOnD)).update();
+
+        chatGateway.timeParseAnswer.set("{\"type\":\"point\",\"at\":\"" + d + "\"}");
+        try {
+            List<RetrievedChunk> onD = retrieve(List.of(categoryId), "那天体检的电话是多少");
+            assertThat(onD).extracting(RetrievedChunk::documentId).containsExactlyInAnyOrder(
+                    UUID.fromString(recordedOnD), UUID.fromString(effectiveOnD));
+        } finally {
+            chatGateway.timeParseAnswer.set(null);
+        }
+        chatGateway.timeParseAnswer.set("{\"type\":\"point\",\"at\":\"" + d.minusDays(1) + "\"}");
+        try {
+            List<RetrievedChunk> onDm1 = retrieve(List.of(categoryId), "那天体检的电话是多少");
+            assertThat(onDm1).isEmpty();
+        } finally {
+            chatGateway.timeParseAnswer.set(null);
+        }
+    }
+
+    @Test
+    void timeOfDayPoint_exactValidUntilBoundary_unchanged() throws Exception {
+        // 带时刻的时间点行为不变（17.3 边界）：有效期至 D 日 23:59:59，问 23:59:59 那一刻已过期、23:58:59 仍有效
+        java.time.LocalDate d = java.time.LocalDate.now();
+        java.time.ZoneId beijing = java.time.ZoneId.of("Asia/Shanghai");
+        Instant boundary = d.atTime(23, 59, 59).atZone(beijing).toInstant();
+        String memoId = createMemo("体检预约电话 13800003333", categoryId, null, boundary);
+        awaitReady(memoId);
+        double[] vector = queryVector("那天体检的电话是多少");
+        List<UUID> ids = List.of(UUID.fromString(categoryId));
+        List<RelevantChunk> atBoundary = chunkRepository.searchRelevant(new RetrievalQuery(
+                ids, vector, 10, 0.5, 0.5, null, boundary, boundary, null, null, 5));
+        assertThat(atBoundary).isEmpty();
+        List<RelevantChunk> justBefore = chunkRepository.searchRelevant(new RetrievalQuery(
+                ids, vector, 10, 0.5, 0.5, null, boundary.minusSeconds(1), boundary.minusSeconds(1), null, null, 5));
+        assertThat(justBefore).extracting(r -> r.chunk().documentId())
+                .containsExactly(UUID.fromString(memoId));
+    }
+
     // ---------- sources 事件与引用快照的新字段 ----------
 
     @Test
