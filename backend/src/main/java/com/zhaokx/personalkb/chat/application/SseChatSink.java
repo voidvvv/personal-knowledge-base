@@ -61,6 +61,8 @@ public final class SseChatSink implements ChatSink {
             tf.put("at", timeFilter.at());
             tf.put("from", timeFilter.from());
             tf.put("to", timeFilter.to());
+            tf.put("field", timeFilter.field());
+            tf.put("status", timeFilter.status());
             payload.put("timeFilter", tf);
         }
         send(EVENT_SOURCES, payload);
@@ -83,7 +85,29 @@ public final class SseChatSink implements ChatSink {
         item.put("similarity", chunk.similarity());
         item.put("sourceType", chunk.sourceType() == null ? null : chunk.sourceType().name());
         item.put("recordedAt", chunk.recordedAt());
+        // docs/05 §2.4：同一套可见事实及证据字段随引用返回；没有事实时为空数组。
+        item.put("facts", chunk.facts() == null ? List.of() : chunk.facts().stream()
+                .map(SseChatSink::factPayload)
+                .toList());
         return item;
+    }
+
+    private static Map<String, Object> factPayload(
+            com.zhaokx.personalkb.document.domain.ContextFact fact) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("factId", fact.factId());
+        payload.put("subjectKey", fact.subjectKey());
+        payload.put("attributeKey", fact.attributeKey());
+        payload.put("valueType", fact.valueType());
+        payload.put("valueText", fact.valueText());
+        payload.put("validFrom", fact.validFrom());
+        payload.put("validUntil", fact.validUntil());
+        payload.put("recordedAt", fact.recordedAt());
+        payload.put("sourceRevision", fact.sourceRevision());
+        payload.put("evidenceStart", fact.evidenceStart());
+        payload.put("evidenceEnd", fact.evidenceEnd());
+        payload.put("evidenceText", fact.evidenceText());
+        return payload;
     }
 
     @Override

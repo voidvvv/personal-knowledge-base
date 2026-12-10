@@ -89,6 +89,17 @@ class MemoApiIntegrationTest extends AbstractIntegrationTest {
                 .update();
     }
 
+    /** docs/05 §2.2：取代目标必须当前可用于检索（READY 且已发布）。 */
+    private void markRetrievable(String memoId) {
+        jdbcClient.sql("""
+                UPDATE kb_document
+                SET status = 'READY', published_ingest_revision = ingest_revision
+                WHERE id = :id
+                """)
+                .param("id", UUID.fromString(memoId))
+                .update();
+    }
+
     private void insertForeignDocument(String categoryId, String title) {
         jdbcClient.sql("""
                 INSERT INTO kb_document (id, category_id, source_type, title, status,
@@ -205,6 +216,30 @@ class MemoApiIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void update_keepsRevisionSnapshot_andAppendVersionDoesNotOverwriteOld() throws Exception {
+        String id = createSimpleMemo("原始版本正文");
+        perform(put(BASE + "/" + id).contentType("application/json")
+                .content("{\"version\":0,\"content\":\"纠错后的正文\"}"), 200);
+        JsonNode revisions = perform(get(BASE + "/" + id + "/revisions"), 200).path("data");
+        assertThat(revisions).hasSize(1);
+        assertThat(revisions.get(0).path("version").asInt()).isZero();
+        assertThat(revisions.get(0).path("content").asString()).isEqualTo("原始版本正文");
+        assertThat(revisions.get(0).path("changeType").asString()).isEqualTo("CORRECTION");
+
+        // 追加业务版本：新建一条，不覆盖旧条，旧条仍然有效
+        JsonNode appended = perform(post(BASE + "/" + id + "/versions")
+                .contentType("application/json")
+                .content("{\"content\":\"第二版业务内容\"}"), 201).path("data");
+        String newId = appended.path("id").asString();
+        assertThat(newId).isNotEqualTo(id);
+        assertThat(getMemo(id).path("data").path("content").asString()).isEqualTo("纠错后的正文");
+        assertThat(getMemo(id).path("data").path("validity").asString()).isEqualTo("VALID");
+        JsonNode versionNotes = perform(get(BASE + "/" + id + "/revisions"), 200).path("data");
+        assertThat(versionNotes).extracting(node -> node.path("changeType").asString())
+                .contains("VERSION", "CORRECTION");
+    }
+
+    @Test
     void update_clearsKindAndTimes_whenNullPassed() throws Exception {
         String categoryId = createCategory("备忘-清除-" + UUID.randomUUID().toString().substring(0, 8));
         JsonNode created = postMemo("""
@@ -238,23 +273,54 @@ class MemoApiIntegrationTest extends AbstractIntegrationTest {
     // ---------- 17.4.2 删除、有效期、失效、取代 ----------
 
     @Test
-    void delete_whileProcessing_succeeds_andCascades() throws Exception {
+    void delete_whileProcessing_archivesAndHidesFromList() throws Exception {
         String id = createSimpleMemo("处理中也能删");
         setDocumentStatus(id, "PROCESSING");
         JsonNode response = perform(delete(BASE + "/" + id), 200);
         assertThat(response.path("data").isNull()).isTrue();
-        perform(get(BASE + "/" + id), 404);
+        // docs/05 §2.1：删除改为归档，详情仍可看，只是不在默认列表里
+        JsonNode detail = getMemo(id);
+        assertThat(detail.path("data").path("archivedAt").asString()).isNotEmpty();
+        assertThat(idsOf(listMemos(Map.of()))).doesNotContain(id);
+        assertThat(idsOf(listMemos(Map.of("includeArchived", "true")))).contains(id);
     }
 
     @Test
-    void delete_clearsSupersedeRelations_pointingToIt() throws Exception {
+    void delete_keepsSupersedeRelations_oldMemoStaysInvalidated() throws Exception {
         String oldId = createSimpleMemo("旧联系人王工");
         String newId = createSimpleMemo("新联系人李工");
+        markRetrievable(newId);
         perform(put(BASE + "/" + oldId + "/supersede").contentType("application/json")
                 .content("{\"byMemoId\":\"" + newId + "\"}"), 200);
-        perform(delete(BASE + "/" + oldId), 200);
-        JsonNode newMemo = getMemo(newId);
-        assertThat(newMemo.path("data").path("supersededBy").asString()).isEmpty();
+        perform(delete(BASE + "/" + newId), 200);
+        // docs/05 §2.1：删掉新证据不再自动恢复旧值；旧备忘保持 SUPERSEDED，要恢复必须显式撤销取代
+        JsonNode oldMemo = getMemo(oldId);
+        assertThat(oldMemo.path("data").path("supersededBy").asString()).isEqualTo(newId);
+        assertThat(oldMemo.path("data").path("validity").asString()).isEqualTo("SUPERSEDED");
+    }
+
+    @Test
+    void purge_clearsContentAndCitationText() throws Exception {
+        String id = createSimpleMemo("需要彻底清除的敏感内容");
+        jdbcClient.sql("UPDATE kb_document SET status = 'READY' WHERE id = :id")
+                .param("id", UUID.fromString(id)).update();
+        JsonNode purged = perform(post(BASE + "/" + id + "/purge"), 200).path("data");
+        assertThat(purged.path("purgedAt").asString()).isNotEmpty();
+        assertThat(purged.path("content").asString()).isEmpty();
+        assertThat(jdbcClient.sql("SELECT content FROM kb_memo WHERE document_id = :id")
+                .param("id", UUID.fromString(id)).query(String.class).single()).isEmpty();
+        // 清除后不能恢复
+        assertThat(perform(post(BASE + "/" + id + "/restore"), 409).path("code").asString())
+                .isEqualTo("MEMO_ARCHIVE_CONFLICT");
+    }
+
+    @Test
+    void restore_archivedMemo_makesItVisibleAgain() throws Exception {
+        String id = createSimpleMemo("先归档再恢复");
+        perform(delete(BASE + "/" + id), 200);
+        JsonNode restored = perform(post(BASE + "/" + id + "/restore"), 200).path("data");
+        assertThat(restored.path("archivedAt").asString()).isEmpty();
+        assertThat(idsOf(listMemos(Map.of()))).contains(id);
     }
 
     @Test
@@ -305,12 +371,47 @@ class MemoApiIntegrationTest extends AbstractIntegrationTest {
     void supersede_success_returnsOldMemo_withRelation() throws Exception {
         String oldId = createSimpleMemo("旧联系人王工");
         String newId = createSimpleMemo("新联系人李工");
+        markRetrievable(newId);
         JsonNode result = perform(put(BASE + "/" + oldId + "/supersede").contentType("application/json")
                 .content("{\"byMemoId\":\"" + newId + "\"}"), 200);
         assertThat(result.path("data").path("id").asString()).isEqualTo(oldId);
         assertThat(result.path("data").path("supersededBy").asString()).isEqualTo(newId);
         assertThat(result.path("data").path("supersededAt").asString()).isNotEmpty();
         assertThat(result.path("data").path("validity").asString()).isEqualTo("SUPERSEDED");
+    }
+
+    @Test
+    void supersede_rejectsTargetNotYetRetrievable_sameScopeAndCycle() throws Exception {
+        String oldId = createSimpleMemo("取代加严-旧");
+        String pendingId = createSimpleMemo("取代加严-未入库");
+        // 目标未入库（PENDING）：拒绝，旧备忘保持有效
+        JsonNode pending = perform(put(BASE + "/" + oldId + "/supersede").contentType("application/json")
+                .content("{\"byMemoId\":\"" + pendingId + "\"}"), 409);
+        assertThat(pending.path("code").asString()).isEqualTo("MEMO_SUPERSEDE_CONFLICT");
+        assertThat(getMemo(oldId).path("data").path("validity").asString()).isEqualTo("VALID");
+
+        // 目标属于别的知识库：拒绝
+        String otherCategory = createCategory("取代加严-别的库-" + UUID.randomUUID().toString().substring(0, 8));
+        String foreignTarget = postMemo("{\"content\":\"别的库的备忘\",\"categoryId\":\"" + otherCategory + "\"}", 201)
+                .path("data").path("id").asString();
+        markRetrievable(foreignTarget);
+        JsonNode crossScope = perform(put(BASE + "/" + oldId + "/supersede").contentType("application/json")
+                .content("{\"byMemoId\":\"" + foreignTarget + "\"}"), 409);
+        assertThat(crossScope.path("code").asString()).isEqualTo("MEMO_SUPERSEDE_CONFLICT");
+
+        // 传递成环：B 取代 A 后，再让 A 取代 B 必须拒绝
+        String aId = createSimpleMemo("成环-A");
+        String bId = createSimpleMemo("成环-B");
+        markRetrievable(bId);
+        perform(put(BASE + "/" + aId + "/supersede").contentType("application/json")
+                .content("{\"byMemoId\":\"" + bId + "\"}"), 200);
+        markRetrievable(aId);
+        JsonNode cycle = perform(put(BASE + "/" + bId + "/supersede").contentType("application/json")
+                .content("{\"byMemoId\":\"" + aId + "\"}"), 409);
+        // 目标 A 已被 B 取代时先被「目标已被取代」拦住；成环检查是同一把范围锁下的兜底，
+        // 两种 409 都表示这次会形成循环，行为上都不写入。
+        assertThat(cycle.path("code").asString())
+                .isIn("MEMO_SUPERSEDE_CYCLE", "MEMO_SUPERSEDE_CONFLICT");
     }
 
     @Test
@@ -333,9 +434,11 @@ class MemoApiIntegrationTest extends AbstractIntegrationTest {
                 .content("{\"byMemoId\":\"" + oldId + "\"}"), 400)
                 .path("code").asString()).isEqualTo("VALIDATION_FAILED");
         // 第 4 步：已被别的备忘取代 → 409
+        markRetrievable(newId);
         perform(put(BASE + "/" + oldId + "/supersede").contentType("application/json")
                 .content("{\"byMemoId\":\"" + newId + "\"}"), 200);
         String thirdId = createSimpleMemo("取代核对-第三条");
+        markRetrievable(thirdId);
         JsonNode conflict = perform(put(BASE + "/" + oldId + "/supersede").contentType("application/json")
                 .content("{\"byMemoId\":\"" + thirdId + "\"}"), 409);
         assertThat(conflict.path("code").asString()).isEqualTo("MEMO_SUPERSEDE_CONFLICT");
@@ -345,6 +448,7 @@ class MemoApiIntegrationTest extends AbstractIntegrationTest {
     void unsupersede_restoresRelation_andIsIdempotent() throws Exception {
         String oldId = createSimpleMemo("撤销取代-旧");
         String newId = createSimpleMemo("撤销取代-新");
+        markRetrievable(newId);
         perform(put(BASE + "/" + oldId + "/supersede").contentType("application/json")
                 .content("{\"byMemoId\":\"" + newId + "\"}"), 200);
         JsonNode restored = perform(delete(BASE + "/" + oldId + "/supersede"), 200);
@@ -356,16 +460,20 @@ class MemoApiIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void supersede_deletedNewMemo_clearsRelationViaCascade() throws Exception {
-        String oldId = createSimpleMemo("取代后删除新备忘");
-        String newId = createSimpleMemo("取代后删除新备忘-新");
+    void supersede_deletedNewTarget_oldStaysInvalidated() throws Exception {
+        String oldId = createSimpleMemo("取代后归档新备忘");
+        String newId = createSimpleMemo("取代后归档新备忘-新");
+        markRetrievable(newId);
         perform(put(BASE + "/" + oldId + "/supersede").contentType("application/json")
                 .content("{\"byMemoId\":\"" + newId + "\"}"), 200);
-        // 删掉新备忘：外键 ON DELETE SET NULL 置空 superseded_by（superseded_at 残留，17.2.1）
+        // docs/05 §2.1：归档新备忘不再把旧值自动复活（D24 行为已改）
         perform(delete(BASE + "/" + newId), 200);
         JsonNode oldMemo = getMemo(oldId);
-        assertThat(oldMemo.path("data").path("supersededBy").asString()).isEmpty();
-        assertThat(oldMemo.path("data").path("validity").asString()).isEqualTo("VALID");
+        assertThat(oldMemo.path("data").path("supersededBy").asString()).isEqualTo(newId);
+        assertThat(oldMemo.path("data").path("validity").asString()).isEqualTo("SUPERSEDED");
+        // 显式撤销取代才恢复旧值
+        perform(delete(BASE + "/" + oldId + "/supersede"), 200);
+        assertThat(getMemo(oldId).path("data").path("validity").asString()).isEqualTo("VALID");
     }
 
     // ---------- 17.4.1 列表筛选与翻页 ----------
@@ -387,6 +495,7 @@ class MemoApiIntegrationTest extends AbstractIntegrationTest {
                 .path("data").path("id").asString();
         String replacerId = postMemo("{\"content\":\"筛选测试取代者\",\"categoryId\":\"" + categoryId + "\"}", 201)
                 .path("data").path("id").asString();
+        markRetrievable(replacerId);
         perform(put(BASE + "/" + supersededId).contentType("application/json")
                 .content("""
                         {"version":0,"content":"筛选测试被取代条","kind":"FACT"}

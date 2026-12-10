@@ -133,7 +133,10 @@ class McpContractSnapshotTest {
                     "db/migration/V5__chat_session_categories.sql",
                     "db/migration/V6__mcp_tables.sql",
                     "db/migration/V7__kb_memo.sql",
-                    "db/migration/V8__chat_citation_source.sql")) {
+                    "db/migration/V8__chat_citation_source.sql",
+                    "db/migration/V9__memo_lifecycle.sql",
+                    "db/migration/V10__memo_fact.sql",
+                    "db/migration/V11__chat_message_reply_to.sql")) {
                 st.execute(readClasspathText(script));
             }
         }

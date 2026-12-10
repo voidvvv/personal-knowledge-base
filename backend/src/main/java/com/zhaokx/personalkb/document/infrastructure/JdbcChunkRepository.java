@@ -4,6 +4,7 @@ import com.pgvector.PGvector;
 import com.zhaokx.personalkb.document.domain.Chunk;
 import com.zhaokx.personalkb.document.domain.ChunkInsert;
 import com.zhaokx.personalkb.document.domain.ChunkRepository;
+import com.zhaokx.personalkb.document.domain.ContextFact;
 import com.zhaokx.personalkb.document.domain.SourceType;
 import java.time.Instant;
 import java.util.List;
@@ -136,13 +137,13 @@ public class JdbcChunkRepository implements ChunkRepository {
                             JOIN kb_document d ON d.id = k.document_id
                             JOIN kb_category c ON c.id = k.category_id
                             LEFT JOIN kb_memo m ON m.document_id = d.id
-                            WHERE k.category_id = ANY(CAST(:categoryIds AS uuid[]))%s%s
+                            WHERE k.category_id = ANY(CAST(:categoryIds AS uuid[]))%s%s%s
                             ORDER BY k.embedding <=> CAST(:queryVector AS vector)
                             LIMIT :limit
                         )
                         SELECT * FROM nearest
                         ORDER BY similarity DESC, recorded_at DESC, id ASC
-                        """.formatted(memoColumns, excludeCondition, validityCondition);
+                        """.formatted(memoColumns, excludeCondition, MEMO_ALWAYS_FILTER, validityCondition);
         return jdbcClient.sql(sqlText)
                 .param("queryVector", query)
                 .param("categoryIds", uuidArrayLiteral(List.of(categoryId)))
@@ -169,6 +170,12 @@ public class JdbcChunkRepository implements ChunkRepository {
                 .param("asOfDayStart", q.asOfDayStart() == null ? null : java.sql.Timestamp.from(q.asOfDayStart()))
                 .param("rangeFrom", q.rangeFrom() == null ? null : java.sql.Timestamp.from(q.rangeFrom()))
                 .param("rangeUntil", q.rangeUntil() == null ? null : java.sql.Timestamp.from(q.rangeUntil()))
+                .param("validRangeFrom", q.validRangeFrom() == null
+                        ? null : java.sql.Timestamp.from(q.validRangeFrom()))
+                .param("validRangeUntil", q.validRangeUntil() == null
+                        ? null : java.sql.Timestamp.from(q.validRangeUntil()))
+                .param("historyMode", q.historyMode())
+                .param("queryEmbeddingModel", q.queryEmbeddingModel())
                 .param("topK", q.topK())
                 .query((rs, rowNum) -> new RelevantChunk(rowMapper.mapRow(rs, rowNum),
                         rs.getString("document_title"), rs.getString("category_name"), rs.getDouble("similarity"),
@@ -177,8 +184,84 @@ public class JdbcChunkRepository implements ChunkRepository {
                 .list();
     }
 
-    /** 17.10 第 2 行 includeInvalid=true 时的备忘维度列（17.3 四态判定）。 */
-    private static final String SIMILAR_MEMO_COLUMNS = """
+    @Override
+    public List<ContextFact> findVisibleFacts(List<UUID> documentIds, Instant asOfValid, Instant asOfRecorded) {
+        if (documentIds == null || documentIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbcClient.sql("""
+                SELECT id, document_id, subject_key, attribute_key, value_type, value_text,
+                       valid_from, valid_until, recorded_at, source_revision,
+                       evidence_start, evidence_end, evidence_text
+                FROM kb_memo_fact
+                WHERE document_id IN (:documentIds) AND status = 'CONFIRMED'
+                  AND valid_from <= :asOfValid
+                  AND (valid_until IS NULL OR valid_until > :asOfValid)
+                  AND recorded_at <= :asOfRecorded
+                ORDER BY document_id ASC, valid_from DESC, recorded_at DESC
+                """)
+                .param("documentIds", documentIds)
+                .param("asOfValid", java.sql.Timestamp.from(asOfValid))
+                .param("asOfRecorded", java.sql.Timestamp.from(asOfRecorded == null ? asOfValid : asOfRecorded))
+                .query((rs, rowNum) -> new ContextFact(
+                        rs.getObject("id", UUID.class),
+                        rs.getObject("document_id", UUID.class),
+                        rs.getString("subject_key"),
+                        rs.getString("attribute_key"),
+                        rs.getString("value_type"),
+                        rs.getString("value_text"),
+                        toInstant(rs.getTimestamp("valid_from")),
+                        toInstant(rs.getTimestamp("valid_until")),
+                        toInstant(rs.getTimestamp("recorded_at")),
+                        rs.getInt("source_revision"),
+                        rs.getInt("evidence_start"),
+                        (Integer) rs.getObject("evidence_end"),
+                        rs.getString("evidence_text")))
+                .list();
+    }
+
+    @Override
+    public List<ContextFact> findFactsIntersecting(List<UUID> documentIds, Instant from, Instant until,
+            Instant asOfRecorded) {
+        if (documentIds == null || documentIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbcClient.sql("""
+                SELECT id, document_id, subject_key, attribute_key, value_type, value_text,
+                       valid_from, valid_until, recorded_at, source_revision,
+                       evidence_start, evidence_end, evidence_text
+                FROM kb_memo_fact
+                WHERE document_id IN (:documentIds) AND status = 'CONFIRMED'
+                  AND (CAST(:untilTime AS timestamptz) IS NULL
+                       OR valid_from < CAST(:untilTime AS timestamptz))
+                  AND (CAST(:fromTime AS timestamptz) IS NULL OR valid_until IS NULL
+                       OR valid_until > CAST(:fromTime AS timestamptz))
+                  AND (CAST(:asOfRecorded AS timestamptz) IS NULL
+                       OR recorded_at <= CAST(:asOfRecorded AS timestamptz))
+                ORDER BY document_id ASC, valid_from DESC, recorded_at DESC
+                """)
+                .param("documentIds", documentIds)
+                .param("fromTime", from == null ? null : java.sql.Timestamp.from(from))
+                .param("untilTime", until == null ? null : java.sql.Timestamp.from(until))
+                .param("asOfRecorded", asOfRecorded == null ? null : java.sql.Timestamp.from(asOfRecorded))
+                .query((rs, rowNum) -> new ContextFact(
+                        rs.getObject("id", UUID.class),
+                        rs.getObject("document_id", UUID.class),
+                        rs.getString("subject_key"),
+                        rs.getString("attribute_key"),
+                        rs.getString("value_type"),
+                        rs.getString("value_text"),
+                        toInstant(rs.getTimestamp("valid_from")),
+                        toInstant(rs.getTimestamp("valid_until")),
+                        toInstant(rs.getTimestamp("recorded_at")),
+                        rs.getInt("source_revision"),
+                        rs.getInt("evidence_start"),
+                        (Integer) rs.getObject("evidence_end"),
+                        rs.getString("evidence_text")))
+                .list();
+    }
+
+    /** 17.10 第 2 行 includeInvalid=true 时的备忘维度列（17.3 四态判定）。 */    private static final String SIMILAR_MEMO_COLUMNS = """
                 , CASE WHEN d.source_type = 'MEMO' THEN
                     CASE WHEN m.superseded_by IS NOT NULL THEN 'SUPERSEDED'
                          WHEN m.valid_until IS NOT NULL AND m.valid_until <= :asOf THEN 'EXPIRED'
@@ -199,6 +282,17 @@ public class JdbcChunkRepository implements ChunkRepository {
                     AND (m.superseded_by IS NULL OR m.superseded_at > :asOf)))
                   """;
 
+    /**
+     * docs/05 §2.1/§2.3：归档/清除正文的备忘与尚未发布的草稿索引任何情况下都不召回；
+     * includeInvalid=true 只放开「过期/未生效/被取代」，不放开删除与清除。
+     */
+    private static final String MEMO_ALWAYS_FILTER = """
+
+                  AND (d.source_type <> 'MEMO' OR (
+                        m.archived_at IS NULL
+                    AND d.published_ingest_revision = d.ingest_revision))
+                  """;
+
     /** 17.6.2 会话检索 SQL（16.9 约定表形状）。 */
     private static final String RELEVANT_SQL = """
                         WITH nearest AS MATERIALIZED (
@@ -212,11 +306,30 @@ public class JdbcChunkRepository implements ChunkRepository {
                             JOIN kb_category c ON c.id = k.category_id
                             LEFT JOIN kb_memo m ON m.document_id = d.id
                             WHERE k.category_id = ANY(CAST(:categoryIds AS uuid[]))
+                              AND (CAST(:queryEmbeddingModel AS text) IS NULL
+                                   OR k.embedding_model = CAST(:queryEmbeddingModel AS text))
                               AND (d.source_type <> 'MEMO' OR (
-                                    d.created_at <= :asOf
-                                AND (m.valid_from   IS NULL OR m.valid_from   <= :asOf)
-                                AND (m.valid_until IS NULL OR m.valid_until >  :asOfDayStart)
-                                AND (m.superseded_by IS NULL OR m.superseded_at > :asOfDayStart)))
+                                    m.archived_at IS NULL
+                                AND d.published_ingest_revision = d.ingest_revision
+                                AND (
+                                    ((CAST(:validRangeFrom AS timestamptz) IS NOT NULL
+                                      OR CAST(:validRangeUntil AS timestamptz) IS NOT NULL)
+                                     AND (CAST(:validRangeUntil AS timestamptz) IS NULL
+                                          OR m.valid_from IS NULL
+                                          OR m.valid_from < CAST(:validRangeUntil AS timestamptz))
+                                     AND (CAST(:validRangeFrom AS timestamptz) IS NULL
+                                          OR m.valid_until IS NULL
+                                          OR m.valid_until > CAST(:validRangeFrom AS timestamptz))
+                                     AND (m.superseded_by IS NULL
+                                          OR m.superseded_at > CAST(:validRangeFrom AS timestamptz)))
+                                    OR
+                                    ((CAST(:validRangeFrom AS timestamptz) IS NULL
+                                      AND CAST(:validRangeUntil AS timestamptz) IS NULL)
+                                     AND (:historyMode = TRUE OR d.created_at <= :asOf)
+                                     AND (m.valid_from   IS NULL OR m.valid_from   <= :asOf)
+                                     AND (m.valid_until IS NULL OR m.valid_until >  :asOfDayStart)
+                                     AND (m.superseded_by IS NULL OR m.superseded_at > :asOfDayStart))
+                                )))
                               AND (CAST(:rangeFrom AS timestamptz) IS NULL
                                    OR d.created_at >= CAST(:rangeFrom AS timestamptz))
                               AND (CAST(:rangeUntil AS timestamptz) IS NULL

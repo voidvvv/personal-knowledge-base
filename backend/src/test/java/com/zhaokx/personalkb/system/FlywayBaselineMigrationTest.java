@@ -130,7 +130,7 @@ class FlywayBaselineMigrationTest {
                 startApp(url, "--FLYWAY_BASELINE_ON_MIGRATE=true", "--FLYWAY_BASELINE_VERSION=3");
         try {
             List<String[]> history = readHistory(url);
-            assertThat(history).hasSize(6);
+            assertThat(history).hasSize(9);
             assertThat(history.get(1)[0]).isEqualTo("4");
             assertThat(history.get(1)[1]).isEqualTo("SQL");
             assertThat(history.get(2)[0]).isEqualTo("5");
@@ -141,6 +141,12 @@ class FlywayBaselineMigrationTest {
             assertThat(history.get(4)[1]).isEqualTo("SQL");
             assertThat(history.get(5)[0]).isEqualTo("8");
             assertThat(history.get(5)[1]).isEqualTo("SQL");
+            assertThat(history.get(6)[0]).isEqualTo("9");
+            assertThat(history.get(6)[1]).isEqualTo("SQL");
+            assertThat(history.get(7)[0]).isEqualTo("10");
+            assertThat(history.get(7)[1]).isEqualTo("SQL");
+            assertThat(history.get(8)[0]).isEqualTo("11");
+            assertThat(history.get(8)[1]).isEqualTo("SQL");
             assertThat(history.get(0)[0]).isEqualTo("3");
             assertThat(history.get(0)[1]).isEqualTo("BASELINE");
             // 基线之后只追加比基线新的迁移（v2 起含 V5/V6，v3 起含 V7/V8），绝不重放 V1-V3
@@ -184,7 +190,7 @@ class FlywayBaselineMigrationTest {
         ConfigurableApplicationContext ctx = startApp(url);
         try {
             List<String[]> history = readHistory(url);
-            assertThat(history).hasSize(9);
+            assertThat(history).hasSize(12);
             assertThat(history.get(0)[1]).isEqualTo("SCHEMA");
             assertThat(history.get(1)[0]).isEqualTo("1");
             assertThat(history.get(2)[0]).isEqualTo("2");
@@ -194,6 +200,9 @@ class FlywayBaselineMigrationTest {
             assertThat(history.get(6)[0]).isEqualTo("6");
             assertThat(history.get(7)[0]).isEqualTo("7");
             assertThat(history.get(8)[0]).isEqualTo("8");
+            assertThat(history.get(9)[0]).isEqualTo("9");
+            assertThat(history.get(10)[0]).isEqualTo("10");
+            assertThat(history.get(11)[0]).isEqualTo("11");
             assertThat(countRows(url, "public.kb_mcp_token")).isZero();
             assertThat(countRows(url, "public.kb_mcp_call_log")).isZero();
             assertThat(countRows(url, "public.kb_category")).isEqualTo(2);

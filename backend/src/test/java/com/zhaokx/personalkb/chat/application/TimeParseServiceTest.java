@@ -80,17 +80,19 @@ class TimeParseServiceTest {
     }
 
     @Test
-    void invalidJson_treatedAsNone_withoutRetry() {
+    void invalidJson_treatedAsFailed_withoutRetry() {
         FakeGateway gateway = new FakeGateway();
         gateway.answer = "上周记了什么";
         TimeParseService.Result result = service(gateway, props(true, List.of("周")))
                 .parse("上周记了什么", List.of(), NOW);
         assertThat(gateway.calls).isEqualTo(1);
-        assertThat(result).isEqualTo(TimeParseService.Result.NONE);
+        assertThat(result).isEqualTo(TimeParseService.Result.FAILED);
+        // docs/05 §2.5：解析失败与「没有时间意图」区分，UI 用 status 字段提示
+        assertThat(result.status()).isEqualTo("FAILED");
     }
 
     @Test
-    void modelFailure_treatedAsNone() {
+    void modelFailure_treatedAsFailed() {
         TimeParseService s = new TimeParseService(new ChatGateway() {
             @Override
             public void stream(ChatRequest request, ChatStreamListener listener) {
@@ -99,7 +101,7 @@ class TimeParseServiceTest {
             }
         }, props(true, List.of("周")));
         TimeParseService.Result result = s.parse("上周记了什么", List.of(), NOW);
-        assertThat(result).isEqualTo(TimeParseService.Result.NONE);
+        assertThat(result).isEqualTo(TimeParseService.Result.FAILED);
     }
 
     @Test
@@ -130,8 +132,30 @@ class TimeParseServiceTest {
             gateway.answer = answer;
             assertThat(s.parse("上周记了什么", List.of(), NOW))
                     .as("answer=" + answer)
-                    .isEqualTo(TimeParseService.Result.NONE);
+                    .isEqualTo(TimeParseService.Result.FAILED);
         });
+    }
+
+    @Test
+    void timeField_distinguishesRecordedValidEvent_andUnknownDisablesFilter() {
+        FakeGateway gateway = new FakeGateway();
+        TimeParseService s = service(gateway, props(true, List.of("周")));
+        gateway.answer = "{\"type\":\"range\",\"from\":\"2026-12-01\",\"to\":\"2026-12-07\","
+                + "\"field\":\"valid\"}";
+        TimeParseService.Result valid = s.parse("上周有效的是哪条", List.of(), NOW);
+        assertThat(valid.field()).isEqualTo("valid");
+        assertThat(valid.isHistoryField()).isTrue();
+        assertThat(valid.recordedRangeFrom()).isNull();
+        assertThat(valid.validRangeFrom()).isNotNull();
+
+        gateway.answer = "{\"type\":\"point\",\"at\":\"2026-10-01\",\"field\":\"event\"}";
+        TimeParseService.Result event = s.parse("上周项目是什么时候开始的", List.of(), NOW);
+        assertThat(event.field()).isEqualTo("event");
+        assertThat(event.isHistoryField()).isTrue();
+
+        // 缺事件时间：模型说 unknown 时不筛选，避免把入库时间当发生时间
+        gateway.answer = "{\"type\":\"point\",\"at\":\"2026-10-01\",\"field\":\"unknown\"}";
+        assertThat(s.parse("上周项目是什么时候开始的", List.of(), NOW)).isEqualTo(TimeParseService.Result.NONE);
     }
 
     @Test

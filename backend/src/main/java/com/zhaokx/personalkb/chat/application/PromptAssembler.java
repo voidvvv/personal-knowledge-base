@@ -62,12 +62,35 @@ public class PromptAssembler {
                 }
             }
             sb.append('\n').append(source.content()).append('\n');
+            appendFacts(sb, source);
         }
         sb.append("</reference_materials>\n\n")
                 .append("当前时间：").append(MINUTE_FORMAT.format(now))
                 .append("（北京时间，").append(weekday(now)).append("）\n\n")
                 .append("<question>\n").append(question).append("\n</question>");
         return sb.toString();
+    }
+
+    /**
+     * docs/05 §2.4/§2.5：事实版本与原文一起进参考资料，并附实际业务有效区间与记录时间。
+     * 同一天午间更替会给出两段区间，模型能按时间取舍；避免把入库时间当成发生时间。
+     */
+    private static void appendFacts(StringBuilder sb, RetrievedChunk source) {
+        if (source.facts() == null || source.facts().isEmpty()) {
+            return;
+        }
+        sb.append("（可见事实）\n");
+        for (com.zhaokx.personalkb.document.domain.ContextFact fact : source.facts()) {
+            sb.append("- ").append(fact.subjectKey()).append(" / ").append(fact.attributeKey())
+                    .append(" = ").append(fact.valueText())
+                    .append("（有效 ").append(MINUTE_FORMAT.format(fact.validFrom())).append(" 至 ")
+                    .append(fact.validUntil() == null ? "现在" : MINUTE_FORMAT.format(fact.validUntil()))
+                    .append("，记录于 ").append(MINUTE_FORMAT.format(fact.recordedAt())).append("）");
+            if (fact.evidenceText() != null && !fact.evidenceText().isBlank()) {
+                sb.append("｜原文依据：").append(fact.evidenceText());
+            }
+            sb.append('\n');
+        }
     }
 
     /** 星期几的中文全名（北京时间）。 */

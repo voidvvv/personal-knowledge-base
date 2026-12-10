@@ -37,9 +37,11 @@ public interface ChatSink {
     void onAbort(Runnable action);
 
     /**
-     * 17.6.6 sources 事件的可选字段：type=point/range；point 带 at，range 带 from/to
-     * （换算成世界时后的起止，ISO-8601）。没有解析出时间时整个字段不出现。
+     * 17.6.6 / docs/05 §2.5 sources 事件的可选字段：type=point/range/none；
+     * point 带 at，range 带 from/to（换算成世界时后的起止，ISO-8601）。
+     * field=recorded/valid/event/unknown 写明按哪个口径筛；status=OK/FAILED 区分
+     * 「没有时间意图」（事件里不出现该字段）与「解析失败」（字段出现且 status=FAILED）。
      */
-    record TimeFilter(String type, Instant at, Instant from, Instant to) {
+    record TimeFilter(String type, Instant at, Instant from, Instant to, String field, String status) {
     }
 }

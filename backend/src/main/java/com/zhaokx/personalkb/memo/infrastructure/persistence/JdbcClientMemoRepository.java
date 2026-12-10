@@ -4,6 +4,7 @@ import com.zhaokx.personalkb.memo.domain.Memo;
 import com.zhaokx.personalkb.memo.domain.MemoKind;
 import com.zhaokx.personalkb.memo.domain.MemoQuery;
 import com.zhaokx.personalkb.memo.domain.MemoRepository;
+import com.zhaokx.personalkb.memo.domain.MemoRevision;
 import com.zhaokx.personalkb.memo.domain.MemoSort;
 import com.zhaokx.personalkb.memo.domain.MemoView;
 import com.zhaokx.personalkb.memo.domain.MemoValidity;
@@ -37,7 +38,8 @@ public class JdbcClientMemoRepository implements MemoRepository {
                    d.version, m.kind, m.valid_from, m.valid_until,
                    m.superseded_by, m.superseded_at,
                    d.status AS processing_status, d.error_code, d.error_message,
-                   d.chunk_count, m.organize_status, m.organize_suggestions::text AS organize_suggestions
+                   d.chunk_count, m.organize_status, m.organize_suggestions::text AS organize_suggestions,
+                   m.archived_at, m.purged_at
             FROM kb_memo m
             JOIN kb_document d ON d.id = m.document_id
             JOIN kb_category c ON c.id = d.category_id
@@ -207,6 +209,120 @@ public class JdbcClientMemoRepository implements MemoRepository {
     }
 
     @Override
+    public void lockScope(UUID categoryId) {
+        // 事务级 advisory lock：同一知识库的更替与相关写入串行化，提交/回滚时自动释放。
+        jdbcClient.sql("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))")
+                .param("key", categoryId.toString())
+                .query((rs, rowNum) -> 1)
+                .single();
+    }
+
+    @Override
+    public boolean supersedeChainContains(UUID startId, UUID needle) {
+        Boolean found = jdbcClient.sql("""
+                WITH RECURSIVE chain AS (
+                    SELECT document_id, superseded_by FROM kb_memo WHERE document_id = :startId
+                    UNION
+                    SELECT m.document_id, m.superseded_by
+                    FROM kb_memo m JOIN chain c ON m.document_id = c.superseded_by
+                )
+                SELECT EXISTS (SELECT 1 FROM chain WHERE document_id = :needle)
+                """)
+                .param("startId", startId)
+                .param("needle", needle)
+                .query(Boolean.class)
+                .single();
+        return Boolean.TRUE.equals(found);
+    }
+
+    @Override
+    public void archive(UUID id) {
+        jdbcClient.sql("""
+                UPDATE kb_memo SET archived_at = COALESCE(archived_at, now()), updated_at = now()
+                WHERE document_id = :id
+                """)
+                .param("id", id)
+                .update();
+    }
+
+    @Override
+    public void restore(UUID id) {
+        jdbcClient.sql("""
+                UPDATE kb_memo SET archived_at = NULL, updated_at = now()
+                WHERE document_id = :id AND purged_at IS NULL
+                """)
+                .param("id", id)
+                .update();
+    }
+
+    @Override
+    public void markPurged(UUID id, String tombstoneTitle) {
+        jdbcClient.sql("""
+                UPDATE kb_memo SET archived_at = COALESCE(archived_at, now()), purged_at = now(),
+                    content = '', organize_suggestions = '[]', updated_at = now()
+                WHERE document_id = :id
+                """)
+                .param("id", id)
+                .update();
+        jdbcClient.sql("UPDATE kb_document_text SET content = '', updated_at = now() WHERE document_id = :id")
+                .param("id", id)
+                .update();
+        jdbcClient.sql("""
+                UPDATE kb_document SET title = :title, char_count = 0, chunk_count = 0, updated_at = now()
+                WHERE id = :id AND source_type = 'MEMO'
+                """)
+                .param("id", id)
+                .param("title", tombstoneTitle)
+                .update();
+        // 隐私：历史引用快照里的正文一起清掉，避免被清除的内容继续从会话历史露出。
+        jdbcClient.sql("UPDATE chat_citation SET content = '' WHERE document_id = :id")
+                .param("id", id)
+                .update();
+    }
+
+    @Override
+    public void insertRevision(MemoRevision revision) {
+        jdbcClient.sql("""
+                INSERT INTO kb_memo_revision (id, document_id, version, content, kind,
+                    valid_from, valid_until, change_type, change_note)
+                VALUES (:id, :documentId, :version, :content, :kind,
+                    :validFrom, :validUntil, :changeType, :changeNote)
+                """)
+                .param("id", revision.id())
+                .param("documentId", revision.documentId())
+                .param("version", revision.version())
+                .param("content", revision.content())
+                .param("kind", revision.kind() == null ? null : revision.kind().name())
+                .param("validFrom", asOffsetDateTime(revision.validFrom()))
+                .param("validUntil", asOffsetDateTime(revision.validUntil()))
+                .param("changeType", revision.changeType())
+                .param("changeNote", revision.changeNote())
+                .update();
+    }
+
+    @Override
+    public List<MemoRevision> findRevisions(UUID documentId) {
+        return jdbcClient.sql("""
+                SELECT id, document_id, version, content, kind, valid_from, valid_until,
+                       change_type, change_note, created_at
+                FROM kb_memo_revision WHERE document_id = :id ORDER BY version DESC, created_at DESC
+                """)
+                .param("id", documentId)
+                .query((rs, rowNum) -> new MemoRevision(
+                        rs.getObject("id", UUID.class),
+                        rs.getObject("document_id", UUID.class),
+                        rs.getInt("version"),
+                        rs.getString("content"),
+                        rs.getString("kind") == null ? null : MemoKind.valueOf(rs.getString("kind")),
+                        toInstant(rs.getTimestamp("valid_from")),
+                        toInstant(rs.getTimestamp("valid_until")),
+                        rs.getString("change_type"),
+                        rs.getString("change_note"),
+                        toInstant(rs.getTimestamp("created_at"))))
+                .list();
+    }
+
+    @Override
     public boolean rebuildPresetCategory(UUID presetCategoryId, String name, String description) {
         try {
             jdbcClient.sql("INSERT INTO kb_category (id, name, description, version) VALUES (:id, :name, :description, 0)")
@@ -238,15 +354,23 @@ public class JdbcClientMemoRepository implements MemoRepository {
         return instant == null ? null : java.time.OffsetDateTime.ofInstant(instant, java.time.ZoneOffset.UTC);
     }
 
+    private static Instant toInstant(java.sql.Timestamp timestamp) {
+        return timestamp == null ? null : timestamp.toInstant();
+    }
+
     /** 17.4.1 列表筛选的 SQL 组装（validity 用 :asOf 现算，排序走 MemoSort 白名单）。 */
     private record FilterSql(String where, Map<String, Object> params) {
 
         private static FilterSql of(MemoQuery query, Instant asOf) {
             List<String> conditions = new ArrayList<>();
             Map<String, Object> params = new HashMap<>();
-            if (query.categoryId() != null) {
+            UUID categoryId = query.categoryId();
+            if (categoryId != null) {
                 conditions.add("d.category_id = :categoryId");
-                params.put("categoryId", query.categoryId());
+                params.put("categoryId", categoryId);
+            }
+            if (!query.includeArchived()) {
+                conditions.add("m.archived_at IS NULL");
             }
             if (query.contentPattern() != null) {
                 conditions.add("m.content ILIKE :contentPattern");

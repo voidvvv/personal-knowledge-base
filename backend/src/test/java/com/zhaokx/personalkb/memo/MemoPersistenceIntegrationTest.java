@@ -116,20 +116,20 @@ class MemoPersistenceIntegrationTest extends AbstractIntegrationTest {
         return literal.append("]").toString();
     }
 
-    // ---------- 17.2.1 级联删除的三种情形 ----------
+    // ---------- docs/05 §2.1：归档与显式清除正文 ----------
 
     @Test
-    void cascade_deleteMemo_removesMemoRowChunksAndText() throws Exception {
-        String categoryId = createCategoryViaApi("级联-删备忘-" + UUID.randomUUID().toString().substring(0, 8));
-        String memoId = createMemoViaApi("级联删除的备忘", categoryId);
+    void archive_deleteMemo_keepsRowsAndHidesFromRetrieval() throws Exception {
+        String categoryId = createCategoryViaApi("归档-删备忘-" + UUID.randomUUID().toString().substring(0, 8));
+        String memoId = createMemoViaApi("归档保留的备忘", categoryId);
         jdbcClient.sql("INSERT INTO kb_document_text (document_id, content) VALUES (:id, :content)")
                 .param("id", UUID.fromString(memoId))
-                .param("content", "级联删除的备忘")
+                .param("content", "归档保留的备忘")
                 .update();
         jdbcClient.sql("""
                 INSERT INTO kb_chunk (id, document_id, category_id, chunk_index, heading_path,
                     content, char_count, embedding, embedding_model)
-                VALUES (:id, :documentId, :categoryId, 0, NULL, '级联删除的备忘', 7, CAST(:embedding AS vector), 'test-model')
+                VALUES (:id, :documentId, :categoryId, 0, NULL, '归档保留的备忘', 7, CAST(:embedding AS vector), 'test-model')
                 """)
                 .param("id", UUID.randomUUID())
                 .param("documentId", UUID.fromString(memoId))
@@ -140,10 +140,41 @@ class MemoPersistenceIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(MockMvcRequestBuilders.delete("/api/v1/memos/" + memoId).with(nextIp()))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().is(200));
 
-        assertThat(count("SELECT count(*) FROM kb_memo WHERE document_id = '" + memoId + "'")).isZero();
-        assertThat(count("SELECT count(*) FROM kb_document WHERE id = '" + memoId + "'")).isZero();
+        // 软删除：行、正文、切片都还在，但 archived_at 非空，列表默认不显示
+        assertThat(count("SELECT count(*) FROM kb_memo WHERE document_id = '" + memoId
+                + "' AND archived_at IS NOT NULL")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM kb_document WHERE id = '" + memoId + "'")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM kb_chunk WHERE document_id = '" + memoId + "'")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM kb_document_text WHERE document_id = '" + memoId + "'")).isEqualTo(1);
+    }
+
+    @Test
+    void purge_deleteMemo_clearsContentAndChunksButKeepsTombstone() throws Exception {
+        String categoryId = createCategoryViaApi("清除-删备忘-" + UUID.randomUUID().toString().substring(0, 8));
+        String memoId = createMemoViaApi("需要彻底清除的内容", categoryId);
+        jdbcClient.sql("INSERT INTO kb_document_text (document_id, content) VALUES (:id, :content)")
+                .param("id", UUID.fromString(memoId))
+                .param("content", "需要彻底清除的内容")
+                .update();
+        jdbcClient.sql("""
+                INSERT INTO kb_chunk (id, document_id, category_id, chunk_index, heading_path,
+                    content, char_count, embedding, embedding_model)
+                VALUES (:id, :documentId, :categoryId, 0, NULL, '需要彻底清除的内容', 9, CAST(:embedding AS vector), 'test-model')
+                """)
+                .param("id", UUID.randomUUID())
+                .param("documentId", UUID.fromString(memoId))
+                .param("categoryId", UUID.fromString(categoryId))
+                .param("embedding", randomVectorLiteral())
+                .update();
+
+        mockMvc.perform(MockMvcRequestBuilders.post("/api/v1/memos/" + memoId + "/purge").with(nextIp()))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().is(200));
+
+        assertThat(count("SELECT count(*) FROM kb_memo WHERE document_id = '" + memoId
+                + "' AND purged_at IS NOT NULL AND content = ''")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM kb_chunk WHERE document_id = '" + memoId + "'")).isZero();
-        assertThat(count("SELECT count(*) FROM kb_document_text WHERE document_id = '" + memoId + "'")).isZero();
+        assertThat(count("SELECT count(*) FROM kb_document_text WHERE document_id = '" + memoId
+                + "' AND content = ''")).isEqualTo(1);
     }
 
     @Test

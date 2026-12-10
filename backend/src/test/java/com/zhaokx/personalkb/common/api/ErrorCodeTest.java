@@ -29,6 +29,10 @@ class ErrorCodeTest {
         m.put("MEMO_VERSION_CONFLICT", 409);
         m.put("MEMO_SUPERSEDE_CONFLICT", 409);
         m.put("MEMO_SUGGESTION_CONFLICT", 409);
+        m.put("MEMO_ARCHIVE_CONFLICT", 409);
+        m.put("MEMO_SUPERSEDE_CYCLE", 409);
+        m.put("MEMO_FACT_CONFLICT", 409);
+        m.put("MEMO_CURRENT_VALUE_MISSING", 404);
         m.put("FILE_TOO_LARGE", 413);
         m.put("UNSUPPORTED_FILE_TYPE", 415);
         m.put("WEB_URL_INVALID", 422);

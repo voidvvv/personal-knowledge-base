@@ -16,6 +16,13 @@ class MemoUpdatedAtIntegrationTest extends AbstractIntegrationTest {
     @org.springframework.beans.factory.annotation.Autowired
     private org.springframework.test.web.servlet.MockMvc mockMvc;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.jdbc.core.simple.JdbcClient jdbcClient;
+
+    private org.springframework.jdbc.core.simple.JdbcClient jdbcClient() {
+        return jdbcClient;
+    }
+
     @Test
     void updatedAt_advancesAfterEveryEditOperation() throws Exception {
         String id = createMemo("原始正文");
@@ -41,8 +48,12 @@ class MemoUpdatedAtIntegrationTest extends AbstractIntegrationTest {
         Instant t4 = updatedAtOf(id);
         assertThat(t4).isAfter(t3);
 
-        // 取代（另建一条）
+        // 取代（另建一条；目标必须已就绪，docs/05 §2.2）
         String byId = createMemo("取代用的那条");
+        jdbcClient().sql("""
+                UPDATE kb_document SET status = 'READY', published_ingest_revision = ingest_revision
+                WHERE id = :id
+                """).param("id", java.util.UUID.fromString(byId)).update();
         put(id + "/supersede", "{\"byMemoId\":\"" + byId + "\"}");
         Instant t5 = updatedAtOf(id);
         assertThat(t5).isAfter(t4);

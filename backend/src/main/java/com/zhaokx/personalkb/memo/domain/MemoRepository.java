@@ -56,6 +56,33 @@ public interface MemoRepository {
     boolean presetCategoryExists(UUID presetCategoryId);
 
     /**
+     * docs/05 §2.2：按更替范围序列化。拿事务级 advisory lock（按知识库编号），
+     * 取代、修改、归档、恢复、清除正文与事实写入都先拿它，再复查状态。
+     */
+    void lockScope(UUID categoryId);
+
+    /** docs/05 §2.2：沿 superseded_by 链上溯，判断 startId 的链里是否有 needle（传递成环检查）。 */
+    boolean supersedeChainContains(UUID startId, UUID needle);
+
+    /** docs/05 §2.1：归档（软删除）。不删行、不动取代关系，旧备忘保持失效。 */
+    void archive(UUID id);
+
+    /** docs/05 §2.1：显式恢复归档。 */
+    void restore(UUID id);
+
+    /**
+     * docs/05 §2.1：显式清除正文（隐私动作）。清空备忘正文、解析文本、切片与引用快照正文，
+     * 保留归档墓碑行与取代链。切片由调用方在同一事务里先通过切片仓储删除。
+     */
+    void markPurged(UUID id, String tombstoneTitle);
+
+    /** docs/05 §2.3：纠错前保存原文快照。 */
+    void insertRevision(MemoRevision revision);
+
+    /** docs/05 §2.3：按版本倒序列出修订快照。 */
+    List<MemoRevision> findRevisions(UUID documentId);
+
+    /**
      * 17.2.3 重建预置库：按固定编号插入。名称被占用（唯一约束）时返回 false，
      * 由调用方记警告、应用照常启动。
      */

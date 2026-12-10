@@ -38,6 +38,19 @@ public interface ChunkRepository {
      */
     List<RelevantChunk> searchRelevant(RetrievalQuery query);
 
+    /**
+     * docs/05 §2.4/§2.5：检索命中的备忘文档在某一时刻可见的事实版本（已确认）。
+     * asOfValid 判业务有效区间，asOfRecorded 判「当时已记录」视角；为空时退回 asOfValid。
+     */
+    List<ContextFact> findVisibleFacts(List<UUID> documentIds, Instant asOfValid, Instant asOfRecorded);
+
+    /**
+     * docs/05 §2.5：业务历史范围按有效区间求交，补录的过去事实同样可见；
+     * from/until 为空表示该端不设限。
+     */
+    List<ContextFact> findFactsIntersecting(List<UUID> documentIds, Instant from, Instant until,
+            Instant asOfRecorded);
+
     /** 17.6.2 检索参数（形状对应 16.9 约定表；memoMax 为 null 表示不限）。 */
     record RetrievalQuery(
             List<UUID> categoryIds,
@@ -50,7 +63,29 @@ public interface ChunkRepository {
             Instant asOfDayStart,
             Instant rangeFrom,
             Instant rangeUntil,
-            int topK) {
+            int topK,
+            Instant validRangeFrom,
+            Instant validRangeUntil,
+            boolean historyMode,
+            String queryEmbeddingModel) {
+
+        /** 兼容旧构造：按记录时间范围、当前有效口径（docs/05 §2.5 之前的调用）。 */
+        public RetrievalQuery(List<UUID> categoryIds, double[] queryVector, int candidateLimit,
+                double minSimilarity, double memoMinSimilarity, Integer memoMax, Instant asOf,
+                Instant asOfDayStart, Instant rangeFrom, Instant rangeUntil, int topK) {
+            this(categoryIds, queryVector, candidateLimit, minSimilarity, memoMinSimilarity, memoMax,
+                    asOf, asOfDayStart, rangeFrom, rangeUntil, topK, null, null, false, null);
+        }
+
+        /** 不按模型隔离候选的旧构造（历史契约夹具用同一模型）。 */
+        public RetrievalQuery(List<UUID> categoryIds, double[] queryVector, int candidateLimit,
+                double minSimilarity, double memoMinSimilarity, Integer memoMax, Instant asOf,
+                Instant asOfDayStart, Instant rangeFrom, Instant rangeUntil, int topK,
+                Instant validRangeFrom, Instant validRangeUntil, boolean historyMode) {
+            this(categoryIds, queryVector, candidateLimit, minSimilarity, memoMinSimilarity, memoMax,
+                    asOf, asOfDayStart, rangeFrom, rangeUntil, topK, validRangeFrom, validRangeUntil,
+                    historyMode, null);
+        }
     }
 
     /** 结果行：切片 + 文档标题 + 知识库名称 + 余弦相似度 + 来源类型与记录时间（17.6.3/17.6.6）。 */

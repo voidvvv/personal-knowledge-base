@@ -173,6 +173,7 @@ public class JdbcDocumentRepository implements DocumentRepository {
                 SET status = 'READY', error_code = NULL, error_message = NULL,
                     char_count = :charCount, chunk_count = :chunkCount,
                     embedding_model = :embeddingModel, embedding_dimensions = :embeddingDimensions,
+                    published_ingest_revision = :expectedRevision,
                     processed_at = now(), updated_at = now()
                 WHERE id = :id AND status = 'PROCESSING' AND processing_attempts = :expectedAttempts
                   AND ingest_revision = :expectedRevision

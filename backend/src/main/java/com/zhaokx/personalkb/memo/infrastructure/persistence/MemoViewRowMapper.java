@@ -36,7 +36,9 @@ public class MemoViewRowMapper implements RowMapper<MemoView> {
                 rs.getString("error_message"),
                 rs.getLong("chunk_count"),
                 parseOrganizeStatus(rs.getString("organize_status")),
-                rs.getString("organize_suggestions"));
+                rs.getString("organize_suggestions"),
+                toInstant(rs, "archived_at"),
+                toInstant(rs, "purged_at"));
     }
 
     private static Instant toInstant(ResultSet rs, String column) throws SQLException {

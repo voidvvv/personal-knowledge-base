@@ -63,4 +63,27 @@ class FlywayMigrationTest extends AbstractIntegrationTest {
                 "SELECT indexname FROM pg_indexes WHERE tablename = 'kb_memo'", String.class);
         assertThat(memoIndexes).contains("idx_memo_superseded_by", "idx_memo_valid_until");
     }
+
+    /** docs/05 §3：V9 归档/修订、V10 事实版本与排他约束、V11 聊天轮次显式关联。 */
+    @Test
+    void lifecycleFactReplyMigration_appliesV9V10V11() {
+        List<String> memoColumns = jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_name = 'kb_memo'", String.class);
+        assertThat(memoColumns).contains("archived_at", "purged_at");
+        List<String> documentColumns = jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_name = 'kb_document'",
+                String.class);
+        assertThat(documentColumns).contains("published_ingest_revision");
+        List<String> messageColumns = jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_name = 'chat_message'",
+                String.class);
+        assertThat(messageColumns).contains("reply_to_message_id");
+        List<String> tables = jdbcTemplate.queryForList(
+                "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'", String.class);
+        assertThat(tables).contains("kb_memo_revision", "kb_memo_fact");
+        String exclusion = jdbcTemplate.queryForObject(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ex_memo_fact_single_value'",
+                String.class);
+        assertThat(exclusion).contains("EXCLUDE").contains("CONFIRMED");
+    }
 }

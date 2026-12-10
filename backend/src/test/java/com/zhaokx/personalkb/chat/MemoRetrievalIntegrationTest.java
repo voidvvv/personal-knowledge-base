@@ -98,11 +98,12 @@ class MemoRetrievalIntegrationTest extends ChatIntegrationBase {
                 now.plusSeconds(86400), now.plusSeconds(86400 * 2));
         String oldMemo = createMemo("体检预约电话 13700000000 旧号码", categoryId, null, null);
         String newMemo = createMemo("体检预约电话 13800000000 新号码", categoryId, null, null);
-        supersede(oldMemo, newMemo);
         awaitReady(expired);
         awaitReady(notStarted);
         awaitReady(oldMemo);
         awaitReady(newMemo);
+        // docs/05 §2.2：取代目标必须已入库并可检索
+        supersede(oldMemo, newMemo);
 
         List<RetrievedChunk> sources = retrieve(List.of(categoryId), "体检预约电话是多少");
         assertThat(sources).extracting(RetrievedChunk::documentId)
@@ -147,6 +148,21 @@ class MemoRetrievalIntegrationTest extends ChatIntegrationBase {
         List<RetrievedChunk> after = retrieve(List.of(categoryId), "体检联系人是谁");
         assertThat(after).extracting(RetrievedChunk::documentId)
                 .containsExactly(UUID.fromString(newMemo));
+    }
+
+    // ---------- docs/05 §2.6：两端向量模型对齐，不兼容模型隔离候选 ----------
+
+    @Test
+    void retrieval_isolatesChunksWrittenByAnotherEmbeddingModel() throws Exception {
+        String memoId = createMemo("体检预约电话 13800000000", categoryId, null, null);
+        awaitReady(memoId);
+        assertThat(retrieve(List.of(categoryId), "体检预约电话是多少"))
+                .extracting(RetrievedChunk::documentId)
+                .containsExactly(UUID.fromString(memoId));
+        // 模拟历史模型写入的切片：查询向量来自 mock-embedding，旧模型切片必须被隔离而不是混进结果
+        jdbc.sql("UPDATE kb_chunk SET embedding_model = 'legacy-embedding' WHERE document_id = :id")
+                .param("id", UUID.fromString(memoId)).update();
+        assertThat(retrieve(List.of(categoryId), "体检预约电话是多少")).isEmpty();
     }
 
     // ---------- #13：相似度并列的两条，记录时间新的在前 ----------

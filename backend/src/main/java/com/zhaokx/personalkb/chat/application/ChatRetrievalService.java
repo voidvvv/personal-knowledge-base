@@ -55,7 +55,9 @@ public class ChatRetrievalService {
             List<PromptAssembler.HistoryPair> history, Instant now) {
         String searchQuery = queryRewrite.rewrite(question, history);
         TimeParseService.Result time = timeParse.parse(question, history, now);
-        double[] queryVector = embeddingGateway.embed(List.of(searchQuery)).vectors().getFirst();
+        com.zhaokx.personalkb.llm.EmbeddingBatch embedding =
+                embeddingGateway.embed(List.of(searchQuery));
+        double[] queryVector = embedding.vectors().getFirst();
         // 17.6.6 步骤 4：解析出时间点时把“现在”换成它（第二批未接线，本批补上）；
         // 只给日期的时间点另产当天 00:00:00 作为终止型时刻的比较基准（16.9 追加行）。
         Instant asOf = time.at() != null ? time.at() : now;
@@ -68,9 +70,45 @@ public class ChatRetrievalService {
                 effectiveMemoMax(),
                 asOf,
                 asOfDayStart,
-                time.rangeFrom(), time.rangeUntil(),
-                ragProperties.topK()));
-        return new RetrievalResult(rank(dedupByContent(rows)), searchQuery, time.toTimeFilter(), now);
+                time.recordedRangeFrom(), time.recordedRangeUntil(),
+                ragProperties.topK(),
+                time.validRangeFrom(), time.validRangeUntil(),
+                time.isHistoryField(),
+                embedding.model()));
+        List<RetrievedChunk> ranked = attachFacts(rank(dedupByContent(rows)), asOf, time);
+        return new RetrievalResult(ranked, searchQuery, time.toTimeFilter(), now);
+    }
+
+    /**
+     * docs/05 §2.4/§2.5：命中备忘的可见事实按同一查询口径挂到引用上——记录/当前口径用
+     * 时间点，业务历史口径用有效区间求交；补录过去的过事实在历史查询里同样可见。
+     */
+    private List<RetrievedChunk> attachFacts(List<RetrievedChunk> ranked, Instant asOf,
+            TimeParseService.Result time) {
+        List<UUID> memoDocumentIds = ranked.stream()
+                .filter(chunk -> chunk.sourceType() == com.zhaokx.personalkb.document.domain.SourceType.MEMO)
+                .map(RetrievedChunk::documentId)
+                .distinct()
+                .toList();
+        if (memoDocumentIds.isEmpty()) {
+            return ranked;
+        }
+        List<com.zhaokx.personalkb.document.domain.ContextFact> facts =
+                time.validRangeFrom() != null || time.validRangeUntil() != null
+                        ? chunkRepository.findFactsIntersecting(memoDocumentIds,
+                                time.validRangeFrom(), time.validRangeUntil(), null)
+                        : chunkRepository.findVisibleFacts(memoDocumentIds, asOf, null);
+        java.util.Map<UUID, List<com.zhaokx.personalkb.document.domain.ContextFact>> byDocument =
+                facts.stream().collect(java.util.stream.Collectors.groupingBy(
+                        com.zhaokx.personalkb.document.domain.ContextFact::documentId));
+        return ranked.stream()
+                .map(chunk -> chunk.facts().isEmpty()
+                        ? new RetrievedChunk(chunk.chunkId(), chunk.documentId(), chunk.documentTitle(),
+                                chunk.categoryName(), chunk.chunkIndex(), chunk.headingPath(), chunk.content(),
+                                chunk.rank(), chunk.similarity(), chunk.sourceType(), chunk.recordedAt(),
+                                byDocument.getOrDefault(chunk.documentId(), List.of()))
+                        : chunk)
+                .toList();
     }
 
     /**
@@ -130,7 +168,7 @@ public class ChatRetrievalService {
             RetrievedChunk source = chunks.get(i);
             ranked.add(new RetrievedChunk(source.chunkId(), source.documentId(), source.documentTitle(),
                     source.categoryName(), source.chunkIndex(), source.headingPath(), source.content(),
-                    i + 1, source.similarity(), source.sourceType(), source.recordedAt()));
+                    i + 1, source.similarity(), source.sourceType(), source.recordedAt(), source.facts()));
         }
         return ranked;
     }
