@@ -5,6 +5,7 @@ import com.zhaokx.personalkb.common.api.ErrorCode;
 import com.zhaokx.personalkb.document.domain.Document;
 import com.zhaokx.personalkb.document.domain.DocumentRepository;
 import com.zhaokx.personalkb.document.domain.DocumentStatus;
+import com.zhaokx.personalkb.document.domain.SourceType;
 import com.zhaokx.personalkb.document.domain.FileStorage;
 import java.util.List;
 import java.util.UUID;
@@ -39,6 +40,9 @@ public class DocumentLifecycleService implements CategoryDocumentCleanupPort {
     @Transactional
     public Document delete(UUID id) {
         Document document = requireDocument(id);
+        if (document.sourceType() == SourceType.MEMO) {
+            throw new ApiException(ErrorCode.DOCUMENT_STATE_CONFLICT, "请通过备忘删除入口删除此备忘");
+        }
         if (document.status() == DocumentStatus.PROCESSING) {
             throw new ApiException(ErrorCode.DOCUMENT_STATE_CONFLICT, "文档处理中，不能删除");
         }
@@ -73,11 +77,14 @@ public class DocumentLifecycleService implements CategoryDocumentCleanupPort {
         }
     }
 
-    /** 7.4：force 删除知识库前，取该知识库下全部原始文件键。 */
     @Override
-    @Transactional(readOnly = true)
-    public List<String> findStorageKeys(UUID categoryId) {
-        return List.copyOf(documentRepository.findStorageKeysByCategory(categoryId));
+    public void lockCategory(UUID categoryId) {
+        documentRepository.lockCategory(categoryId);
+    }
+
+    @Override
+    public List<String> prepareCategoryDeletion(UUID categoryId) {
+        return documentRepository.prepareCategoryDeletion(categoryId);
     }
 
     /** 7.4：删除原始文件（尽力而为，失败只记日志；文件不存在视为成功，保证幂等）。 */

@@ -4,6 +4,7 @@ import com.zhaokx.personalkb.document.domain.Document;
 import com.zhaokx.personalkb.document.domain.DocumentQuery;
 import com.zhaokx.personalkb.document.domain.DocumentRepository;
 import com.zhaokx.personalkb.document.domain.DocumentSort;
+import com.zhaokx.personalkb.document.domain.SourceType;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -210,15 +211,27 @@ public class JdbcDocumentRepository implements DocumentRepository {
     }
 
     @Override
-    public void deleteById(UUID id) {
-        jdbcClient.sql("DELETE FROM kb_document WHERE id = :id")
+    public void lockCategory(UUID categoryId) {
+        jdbcClient.sql("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))")
+                .param("key", categoryId.toString())
+                .query((rs, rowNum) -> 1)
+                .single();
+    }
+
+    @Override
+    public boolean deleteMemoDocument(UUID id) {
+        return jdbcClient.sql("SELECT delete_memo_document(:id)")
                 .param("id", id)
-                .update();
+                .query(Boolean.class)
+                .single();
     }
 
     @Override
     public boolean deleteIfNotProcessing(UUID id) {
-        int affected = jdbcClient.sql("DELETE FROM kb_document WHERE id = :id AND status <> 'PROCESSING'")
+        int affected = jdbcClient.sql("""
+                DELETE FROM kb_document WHERE id = :id
+                  AND source_type <> 'MEMO' AND status <> 'PROCESSING'
+                """)
                 .param("id", id)
                 .update();
         return affected == 1;
@@ -257,12 +270,27 @@ public class JdbcDocumentRepository implements DocumentRepository {
     }
 
     @Override
-    public List<String> findStorageKeysByCategory(UUID categoryId) {
-        return jdbcClient.sql(
-                "SELECT storage_key FROM kb_document WHERE category_id = :categoryId AND storage_key IS NOT NULL")
+    public List<String> prepareCategoryDeletion(UUID categoryId) {
+        // Same document-ID ordering as citation writers. Lock documents before
+        // the category cascade, so a final ingestion transaction can finish first.
+        List<CategoryDocument> documents = jdbcClient.sql("""
+                SELECT id, source_type, storage_key FROM kb_document
+                WHERE category_id = :categoryId ORDER BY id FOR UPDATE
+                """)
                 .param("categoryId", categoryId)
-                .query(String.class)
+                .query((rs, rowNum) -> new CategoryDocument(rs.getObject("id", UUID.class),
+                        SourceType.valueOf(rs.getString("source_type")), rs.getString("storage_key")))
                 .list();
+        for (CategoryDocument document : documents) {
+            if (document.sourceType() == SourceType.MEMO) {
+                deleteMemoDocument(document.id());
+            }
+        }
+        return documents.stream().map(CategoryDocument::storageKey)
+                .filter(java.util.Objects::nonNull).toList();
+    }
+
+    private record CategoryDocument(UUID id, SourceType sourceType, String storageKey) {
     }
 
     @Override

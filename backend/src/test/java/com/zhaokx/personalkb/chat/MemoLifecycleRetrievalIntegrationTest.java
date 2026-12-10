@@ -63,9 +63,10 @@ class MemoLifecycleRetrievalIntegrationTest extends ChatIntegrationBase {
         return retrievalService.retrieve(ids, question, List.of(), Instant.now()).sources();
     }
 
-    @Test
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
     @SuppressWarnings("checkstyle:MethodLength")
-    void delete_clearsSavedCitationWithoutChangingAnswer() throws Exception {
+    void delete_clearsSavedCitationWithoutChangingAnswer(boolean force) throws Exception {
         String memoId = createMemo("体检预约电话 13800000000 王工");
         awaitReady(memoId);
         // 先编辑并发布新版
@@ -94,7 +95,8 @@ class MemoLifecycleRetrievalIntegrationTest extends ChatIntegrationBase {
         assertThat(before.get("content")).isEqualTo("体检预约电话 13800000000 李工");
 
         // 另一条无关备忘的引用：清除不能误伤（内容带体检关键词，受控向量才能入库）
-        String unrelated = createMemo("无关体检备忘 13911111111");
+        String unrelatedCategoryId = createCategory("不删的库-" + UUID.randomUUID());
+        String unrelated = createMemoInCategory("无关体检备忘 13911111111", unrelatedCategoryId);
         awaitReady(unrelated);
         UUID unrelatedId = UUID.fromString(unrelated);
         chatMessageStore.saveCompleteAnswer(UUID.randomUUID(), UUID.fromString(sessionId), null,
@@ -102,8 +104,15 @@ class MemoLifecycleRetrievalIntegrationTest extends ChatIntegrationBase {
                         "无关体检备忘 13911111111", "M4测试库", 0, "", "无关体检备忘 13911111111", 1, 0.9f,
                         SourceType.MEMO, Instant.now())));
 
-        mockMvc.perform(delete("/api/v1/memos/" + memoId).with(nextIp()))
-                .andExpect(status().isOk());
+        mockMvc.perform(delete("/api/v1/documents/" + memoId).with(nextIp()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DOCUMENT_STATE_CONFLICT"));
+        assertThat(jdbc.sql("SELECT content FROM chat_citation WHERE document_id = :id")
+                .param("id", memoDocId).query(String.class).single()).isEqualTo(before.get("content"));
+        assertThat(jdbc.sql("SELECT 1 FROM kb_memo WHERE document_id = :id")
+                .param("id", memoDocId).query(Integer.class).optional()).contains(1);
+
+        removeMemo(memoId, force);
 
         // 1) 旧引用快照正文与标题清空；无关聊天原样保留
         java.util.Map<String, Object> purgedCitation = jdbc.sql(
@@ -127,8 +136,8 @@ class MemoLifecycleRetrievalIntegrationTest extends ChatIntegrationBase {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
-    void deleteAndCitationWrite_areSerializedInEitherOrder(boolean citationFirst) throws Exception {
+    @org.junit.jupiter.params.provider.CsvSource({"true,true", "true,false", "false,true", "false,false"})
+    void deleteAndCitationWrite_areSerializedInEitherOrder(boolean force, boolean citationFirst) throws Exception {
         UUID memoId = UUID.randomUUID();
         jdbc.sql("""
                 INSERT INTO kb_document (id, category_id, source_type, status, title)
@@ -141,33 +150,75 @@ class MemoLifecycleRetrievalIntegrationTest extends ChatIntegrationBase {
                 "旧回答正文", "mock-chat", null, List.of(new RetrievedChunk(UUID.randomUUID(), memoId,
                         "并发引用回归专用标题", "M4测试库", 0, "", "并发引用回归专用正文",
                         1, 0.9f, SourceType.MEMO, Instant.now())));
-        Runnable remove = () -> {
-            try {
-                mockMvc.perform(delete("/api/v1/memos/" + memoId).with(nextIp())).andExpect(status().isOk());
-            } catch (Exception ex) {
-                throw new IllegalStateException(ex);
-            }
-        };
-        var transaction = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
-        var contenderPid = new java.util.concurrent.CompletableFuture<Integer>();
-        try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
-            var contender = transaction.execute(owner -> {
-                (citationFirst ? save : remove).run();
-                var pending = executor.submit(() -> transaction.executeWithoutResult(status -> {
-                    contenderPid.complete(jdbc.sql("SELECT pg_backend_pid()").query(Integer.class).single());
-                    (citationFirst ? remove : save).run();
-                }));
-                awaitPostgresLock(contenderPid, pending);
-                return pending;
-            });
-            contender.get(10, java.util.concurrent.TimeUnit.SECONDS);
-        }
+        Runnable remove = () -> removeMemo(memoId.toString(), force);
+        runInCommitOrder(citationFirst ? save : remove, citationFirst ? remove : save, false);
         assertThat(jdbc.sql("SELECT content FROM chat_citation WHERE message_id = :id")
                 .param("id", messageId).query(String.class).single()).isEmpty();
         assertThat(jdbc.sql("SELECT document_title FROM chat_citation WHERE message_id = :id")
                 .param("id", messageId).query(String.class).single()).isEqualTo("已删除的备忘");
         assertThat(jdbc.sql("SELECT content FROM chat_message WHERE id = :id")
                 .param("id", messageId).query(String.class).single()).isEqualTo("旧回答正文");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void categoryDeleteAndMemoCreation_areSerializedInEitherOrder(boolean createFirst) throws Exception {
+        var createdId = new java.util.concurrent.atomic.AtomicReference<UUID>();
+        Runnable remove = () -> removeMemo(null, true);
+        Runnable create = () -> {
+            try {
+                var response = mockMvc.perform(post("/api/v1/memos").with(nextIp())
+                                .contentType("application/json")
+                                .content("""
+                                        {"categoryId":"%s","content":"体检并发新增备忘"}
+                                        """.formatted(categoryId)))
+                        .andExpect(status().is(createFirst ? 201 : 404))
+                        .andReturn();
+                if (createFirst) {
+                    createdId.set(UUID.fromString(JSON.readTree(response.getResponse().getContentAsString())
+                            .path("data").path("id").asString()));
+                }
+            } catch (Exception ex) {
+                throw new IllegalStateException(ex);
+            }
+        };
+        runInCommitOrder(createFirst ? create : remove, createFirst ? remove : create, !createFirst);
+        assertThat(jdbc.sql("SELECT 1 FROM kb_category WHERE id = :id")
+                .param("id", UUID.fromString(categoryId)).query(Integer.class).optional()).isEmpty();
+        if (createFirst) {
+            assertThat(jdbc.sql("SELECT 1 FROM kb_deleted_memo WHERE document_id = :id")
+                    .param("id", createdId.get()).query(Integer.class).optional()).contains(1);
+        }
+    }
+
+    private void removeMemo(String memoId, boolean force) {
+        String path = force ? "/api/v1/categories/" + categoryId + "?force=true" : "/api/v1/memos/" + memoId;
+        try {
+            mockMvc.perform(delete(path).with(nextIp())).andExpect(status().isOk());
+        } catch (Exception ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    private void runInCommitOrder(Runnable first, Runnable second, boolean secondRollsBack) throws Exception {
+        var transaction = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        var contenderPid = new java.util.concurrent.CompletableFuture<Integer>();
+        try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            var contender = transaction.execute(owner -> {
+                first.run();
+                var pending = executor.submit(() -> transaction.executeWithoutResult(status -> {
+                    contenderPid.complete(jdbc.sql("SELECT pg_backend_pid()").query(Integer.class).single());
+                    second.run();
+                    if (secondRollsBack) {
+                        assertThat(status.isRollbackOnly()).isTrue();
+                        status.setRollbackOnly();
+                    }
+                }));
+                awaitPostgresLock(contenderPid, pending);
+                return pending;
+            });
+            contender.get(10, java.util.concurrent.TimeUnit.SECONDS);
+        }
     }
 
     private void awaitPostgresLock(java.util.concurrent.CompletableFuture<Integer> contenderPid,
@@ -383,10 +434,19 @@ class MemoLifecycleRetrievalIntegrationTest extends ChatIntegrationBase {
         return createMemo(content, null, null, null);
     }
 
+    private String createMemoInCategory(String content, String targetCategory) throws Exception {
+        return createMemo(content, targetCategory, null, null, null);
+    }
+
     private String createMemo(String content, Instant validFrom, Instant validUntil, Instant occurredAt)
             throws Exception {
+        return createMemo(content, categoryId, validFrom, validUntil, occurredAt);
+    }
+
+    private String createMemo(String content, String targetCategory, Instant validFrom, Instant validUntil,
+            Instant occurredAt) throws Exception {
         StringBuilder body = new StringBuilder("{\"content\":\"").append(content)
-                .append("\",\"categoryId\":\"").append(categoryId).append("\"");
+                .append("\",\"categoryId\":\"").append(targetCategory).append("\"");
         if (validFrom != null) {
             body.append(",\"validFrom\":\"").append(validFrom).append("\"");
         }

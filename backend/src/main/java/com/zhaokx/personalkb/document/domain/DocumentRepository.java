@@ -62,7 +62,11 @@ public interface DocumentRepository {
      */
     boolean refreshProcessingHeartbeat(UUID id, int expectedAttempts, int expectedRevision);
 
-    void deleteById(UUID id);
+    /** 在当前事务内锁住知识库，协调创建、备忘变更和删库。 */
+    void lockCategory(UUID categoryId);
+
+    /** 在当前事务内清理 MEMO 内容和引用，并保留删除标记。 */
+    boolean deleteMemoDocument(UUID id);
 
     /** 删除状态非 PROCESSING 的文档，返回是否删除成功（7.5：处理中不可删除）。 */
     boolean deleteIfNotProcessing(UUID id);
@@ -76,8 +80,8 @@ public interface DocumentRepository {
     /** 8.1 自动重试：因瞬时错误失败且 attempts 未达上限的 FAILED 重置为 PENDING。 */
     int resetFailedForAutoRetry(List<String> transientErrorCodes, int maxAttempts);
 
-    /** 7.4 force 删除知识库时取待清理的原始文件键。 */
-    List<String> findStorageKeysByCategory(UUID categoryId);
+    /** 同一事务内按顺序锁住库内文档、清理备忘并返回待清理的原始文件键。 */
+    List<String> prepareCategoryDeletion(UUID categoryId);
 
     /** 批量取知识库名称（7.5 文档响应带 categoryName；SQL 级联表，不依赖 category 模块）。 */
     java.util.Map<UUID, String> findCategoryNames(java.util.Set<UUID> categoryIds);

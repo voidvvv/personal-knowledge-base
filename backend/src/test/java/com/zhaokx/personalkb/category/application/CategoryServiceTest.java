@@ -274,7 +274,11 @@ class CategoryServiceTest {
     private static com.zhaokx.personalkb.document.application.CategoryDocumentCleanupPort noOpCleanupPort() {
         return new com.zhaokx.personalkb.document.application.CategoryDocumentCleanupPort() {
             @Override
-            public java.util.List<String> findStorageKeys(java.util.UUID categoryId) {
+            public void lockCategory(java.util.UUID categoryId) {
+            }
+
+            @Override
+            public java.util.List<String> prepareCategoryDeletion(java.util.UUID categoryId) {
                 return java.util.List.of();
             }
 

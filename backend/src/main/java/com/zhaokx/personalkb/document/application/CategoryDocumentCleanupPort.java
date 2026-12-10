@@ -9,8 +9,11 @@ import java.util.UUID;
  */
 public interface CategoryDocumentCleanupPort {
 
-    /** 事务内调用：取该知识库下全部原始文件键（删除前收集）。 */
-    List<String> findStorageKeys(UUID categoryId);
+    /** 事务内调用：先与该知识库的文档创建和备忘写入串行化。 */
+    void lockCategory(UUID categoryId);
+
+    /** 事务内调用：清理备忘并收集普通文档的原始文件键。 */
+    List<String> prepareCategoryDeletion(UUID categoryId);
 
     /** 事务提交后调用：删除原始文件（尽力而为，幂等）。 */
     void deleteFiles(List<String> storageKeys);

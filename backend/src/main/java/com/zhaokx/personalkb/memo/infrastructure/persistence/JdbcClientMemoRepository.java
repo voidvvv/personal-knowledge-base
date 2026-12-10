@@ -1,5 +1,6 @@
 package com.zhaokx.personalkb.memo.infrastructure.persistence;
 
+import com.zhaokx.personalkb.document.domain.DocumentRepository;
 import com.zhaokx.personalkb.memo.domain.Memo;
 import com.zhaokx.personalkb.memo.domain.MemoKind;
 import com.zhaokx.personalkb.memo.domain.MemoQuery;
@@ -44,10 +45,12 @@ public class JdbcClientMemoRepository implements MemoRepository {
             """;
 
     private final JdbcClient jdbcClient;
+    private final DocumentRepository documentRepository;
     private final MemoViewRowMapper viewMapper = new MemoViewRowMapper();
 
-    public JdbcClientMemoRepository(JdbcClient jdbcClient) {
+    public JdbcClientMemoRepository(JdbcClient jdbcClient, DocumentRepository documentRepository) {
         this.jdbcClient = jdbcClient;
+        this.documentRepository = documentRepository;
     }
 
     @Override
@@ -131,10 +134,7 @@ public class JdbcClientMemoRepository implements MemoRepository {
 
     @Override
     public boolean deleteMemoDocument(UUID id) {
-        return jdbcClient.sql("SELECT delete_memo_document(:id)")
-                .param("id", id)
-                .query(Boolean.class)
-                .single();
+        return documentRepository.deleteMemoDocument(id);
     }
 
     @Override
@@ -212,11 +212,7 @@ public class JdbcClientMemoRepository implements MemoRepository {
 
     @Override
     public void lockScope(UUID categoryId) {
-        // 事务级 advisory lock：同一知识库的更替与相关写入串行化，提交/回滚时自动释放。
-        jdbcClient.sql("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))")
-                .param("key", categoryId.toString())
-                .query((rs, rowNum) -> 1)
-                .single();
+        documentRepository.lockCategory(categoryId);
     }
 
     @Override

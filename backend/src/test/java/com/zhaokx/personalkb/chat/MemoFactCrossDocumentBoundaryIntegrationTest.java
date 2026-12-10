@@ -76,22 +76,30 @@ class MemoFactCrossDocumentBoundaryIntegrationTest extends AbstractIntegrationTe
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
-    void deletedSuccessorPreservesPreviousPublicationResult(boolean published) {
+    @org.junit.jupiter.params.provider.CsvSource({"false,false", "true,false", "false,true", "true,true"})
+    void deletedSuccessorPreservesPreviousPublicationResult(boolean published, boolean force) throws Exception {
         UUID category = createCategory("跨界版本-墓碑");
         UUID docA = seedMemoDocument(category, 2, 2);
-        UUID docB = seedMemoDocument(category, 0, published ? 0 : null);
+        UUID successorCategory = force ? createCategory("待删后继库") : category;
+        UUID docB = seedMemoDocument(successorCategory, 0, published ? 0 : null);
         UUID factA = insertFact(docA, category, "值班电话", "13800000003",
                 Instant.parse("2026-01-01T00:00:00Z"), Instant.parse("2026-12-31T00:00:00Z"), 2);
         confirmFact(factA);
-        UUID factB = insertFact(docB, category, "值班电话", "13900000003",
+        UUID factB = insertFact(docB, successorCategory, "值班电话", "13900000003",
                 Instant.parse("2026-06-01T00:00:00Z"), null, 0);
         closeFact(factA, docA, Instant.parse("2026-06-01T00:00:00Z"),
                 Instant.parse("2026-12-31T00:00:00Z"), factB, Instant.parse("2026-06-02T00:00:00Z"));
         confirmFact(factB);
         List<ContextFact> before = facts(docA);
-        assertThat(jdbcClient.sql("SELECT delete_memo_document(:id)")
-                .param("id", docB).query(Boolean.class).single()).isTrue();
+        String path = force ? "/api/v1/categories/" + successorCategory + "?force=true" : "/api/v1/memos/" + docB;
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(path)
+                        .with(request -> {
+                            request.setRemoteAddr("10.42.1.81");
+                            return request;
+                        }))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
+        assertThat(jdbcClient.sql("SELECT replacement_effective FROM kb_deleted_memo_fact WHERE fact_id = :id")
+                .param("id", factB).query(Boolean.class).single()).isEqualTo(published);
         assertThat(facts(docA)).isEqualTo(before);
         if (published) {
             assertThat(before).isEmpty();

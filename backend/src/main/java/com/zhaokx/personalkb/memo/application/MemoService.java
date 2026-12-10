@@ -25,12 +25,11 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * 17.4 / 17.5 备忘的写侧：保存、修改、删除（归档）、恢复、清除正文、有效期、标失效、取代与撤销取代。
+ * 17.4 / 17.5 备忘的写侧：保存、修改、物理删除、有效期、标失效、取代与撤销取代。
  * 事务边界在本层（12.2）。保存与修改在事务提交以后交给后台入库（17.5.1），
  * 入队失败不影响响应，文档行停在待处理，巡检会重新入队。
  *
- * <p>docs/05 §2.1–§2.3：删除改成归档（旧备忘保持失效、不自动恢复）；清除正文是显式隐私动作；
- * 编辑先留修订快照；取代在范围锁内复查目标状态并拒绝传递成环。
+ * 删除与取代在知识库锁内执行，取代拒绝传递成环。
  */
 @Service
 public class MemoService {
@@ -59,6 +58,9 @@ public class MemoService {
     public MemoView create(String rawContent, UUID categoryIdParam, MemoKind kind,
             Instant validFrom, Instant validUntil, Instant occurredAt) {
         String content = contentValidator.requireValidContent(rawContent);
+        UUID requestedCategoryId = categoryIdParam == null
+                ? JdbcClientMemoRepository.PRESET_MEMO_CATEGORY_ID : categoryIdParam;
+        memoRepository.lockScope(requestedCategoryId);
         UUID categoryId = requireCategoryId(categoryIdParam);
         MemoContentValidator.requireValidFromBeforeValidUntil(validFrom, validUntil);
         UUID id = UUID.randomUUID();
