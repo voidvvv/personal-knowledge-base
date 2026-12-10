@@ -15,7 +15,7 @@ import com.zhaokx.personalkb.document.support.SampleFiles;
  */
 class FileValidatorTest {
 
-    private final FileValidator validator = new FileValidator(new IngestProperties(20, 5, 2));
+    private final FileValidator validator = new FileValidator(new IngestProperties(20, 5, 2, 60000));
 
     @Test
     void validate_acceptsAllSupportedFormats() {
@@ -57,7 +57,7 @@ class FileValidatorTest {
 
     @Test
     void validate_rejectsOversizeFile() {
-        var validator = new FileValidator(new IngestProperties(1, 5, 2));
+        var validator = new FileValidator(new IngestProperties(1, 5, 2, 60000));
         byte[] big = new byte[1024 * 1024 + 1];
         assertThatThrownBy(() -> validator.validate("大.txt", big))
                 .isInstanceOfSatisfying(ApiException.class, ex ->

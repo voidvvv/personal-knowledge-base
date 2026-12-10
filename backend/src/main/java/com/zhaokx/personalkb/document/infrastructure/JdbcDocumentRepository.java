@@ -107,27 +107,32 @@ public class JdbcDocumentRepository implements DocumentRepository {
     }
 
     @Override
-    public boolean claimPending(UUID id) {
-        int affected = jdbcClient.sql("""
+    public Optional<DocumentRepository.Claim> claimPending(UUID id) {
+        return jdbcClient.sql("""
                 UPDATE kb_document
                 SET status = 'PROCESSING', processing_attempts = processing_attempts + 1, updated_at = now()
                 WHERE id = :id AND status = 'PENDING'
+                RETURNING processing_attempts, ingest_revision
                 """)
                 .param("id", id)
-                .update();
-        return affected == 1;
+                .query((rs, rowNum) -> new DocumentRepository.Claim(id, rs.getInt("processing_attempts"),
+                        rs.getInt("ingest_revision")))
+                .optional();
     }
 
     @Override
-    public boolean markFailed(UUID id, int expectedAttempts, String errorCode, String errorMessage) {
+    public boolean markFailed(UUID id, int expectedAttempts, int expectedRevision, String errorCode,
+            String errorMessage) {
         int affected = jdbcClient.sql("""
                 UPDATE kb_document
                 SET status = 'FAILED', error_code = :errorCode, error_message = :errorMessage,
                     processed_at = now(), updated_at = now()
                 WHERE id = :id AND status = 'PROCESSING' AND processing_attempts = :expectedAttempts
+                  AND ingest_revision = :expectedRevision
                 """)
                 .param("id", id)
                 .param("expectedAttempts", expectedAttempts)
+                .param("expectedRevision", expectedRevision)
                 .param("errorCode", errorCode)
                 .param("errorMessage", errorMessage)
                 .update();
@@ -161,7 +166,7 @@ public class JdbcDocumentRepository implements DocumentRepository {
     }
 
     @Override
-    public boolean markReady(UUID id, int expectedAttempts, long charCount, long chunkCount,
+    public boolean markReady(UUID id, int expectedAttempts, int expectedRevision, long charCount, long chunkCount,
             String embeddingModel, int embeddingDimensions) {
         int affected = jdbcClient.sql("""
                 UPDATE kb_document
@@ -170,9 +175,11 @@ public class JdbcDocumentRepository implements DocumentRepository {
                     embedding_model = :embeddingModel, embedding_dimensions = :embeddingDimensions,
                     processed_at = now(), updated_at = now()
                 WHERE id = :id AND status = 'PROCESSING' AND processing_attempts = :expectedAttempts
+                  AND ingest_revision = :expectedRevision
                 """)
                 .param("id", id)
                 .param("expectedAttempts", expectedAttempts)
+                .param("expectedRevision", expectedRevision)
                 .param("charCount", charCount)
                 .param("chunkCount", chunkCount)
                 .param("embeddingModel", embeddingModel)
@@ -182,14 +189,16 @@ public class JdbcDocumentRepository implements DocumentRepository {
     }
 
     @Override
-    public boolean refreshProcessingHeartbeat(UUID id, int expectedAttempts) {
+    public boolean refreshProcessingHeartbeat(UUID id, int expectedAttempts, int expectedRevision) {
         int affected = jdbcClient.sql("""
                 UPDATE kb_document
                 SET updated_at = now()
                 WHERE id = :id AND status = 'PROCESSING' AND processing_attempts = :expectedAttempts
+                  AND ingest_revision = :expectedRevision
                 """)
                 .param("id", id)
                 .param("expectedAttempts", expectedAttempts)
+                .param("expectedRevision", expectedRevision)
                 .update();
         return affected == 1;
     }
@@ -283,7 +292,8 @@ public class JdbcDocumentRepository implements DocumentRepository {
                 SET title = :title, final_url = :finalUrl, file_size = :fileSize,
                     content_sha256 = :contentSha256, status = 'PENDING',
                     error_code = NULL, error_message = NULL,
-                    processing_attempts = 0, processed_at = NULL, updated_at = now()
+                    processing_attempts = 0, ingest_revision = ingest_revision + 1,
+                    processed_at = NULL, updated_at = now()
                 WHERE id = :id
                 """)
                 .param("id", id)

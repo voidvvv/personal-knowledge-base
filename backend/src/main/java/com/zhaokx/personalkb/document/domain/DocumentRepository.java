@@ -22,15 +22,24 @@ public interface DocumentRepository {
 
     List<Document> findByIds(List<UUID> ids);
 
-    /** 6.5 原子认领：PENDING → PROCESSING 且 attempts+1；返回是否认领成功。 */
-    boolean claimPending(UUID id);
+    /**
+     * 6.5 原子认领：PENDING → PROCESSING 且 attempts+1；认领失败返回 empty。
+     * 17.5.3：认领时记下 attempts 与入库代号（ingest_revision），写前核对用。
+     */
+    Optional<Claim> claimPending(UUID id);
+
+    /** 认领结果：认领那一刻的尝试次数与入库代号（17.5.3）。 */
+    record Claim(UUID documentId, int attempts, int ingestRevision) {
+    }
 
     /**
-     * 8.1 失败落库：写错误码/消息，置 FAILED。条件写入（A1）：仅当文档仍处于
-     * 本处理者认领的状态（PROCESSING 且 attempts 匹配认领时的值）才生效，
-     * 返回是否写入；为 false 表示期间被巡检重置或被其他处理者认领，调用方放弃写入。
+     * 8.1 失败落库：写错误码/消息，置 FAILED。条件写入（A1 + 17.5.3）：仅当文档仍处于
+     * 本处理者认领的状态（PROCESSING、attempts 与入库代号都匹配认领时的值）才生效，
+     * 返回是否写入；为 false 表示处理权已丢失（被巡检重置、被他人认领、或认领后被修改
+     * 重新入队），调用方丢弃本次结果，不报错。
      */
-    boolean markFailed(UUID id, int expectedAttempts, String errorCode, String errorMessage);
+    boolean markFailed(UUID id, int expectedAttempts, int expectedRevision,
+            String errorCode, String errorMessage);
 
     /** 处理者兜底失败（processSafely）：仅当文档处于 PROCESSING 时置 FAILED（尽力而为的状态守卫）。 */
     boolean markFailedIfProcessing(UUID id, String errorCode, String errorMessage);
@@ -39,18 +48,19 @@ public interface DocumentRepository {
     void resetToPending(UUID id);
 
     /**
-     * 8.1 原子写入的最后一步：置 READY。条件写入（A1）：仅当文档仍处于本处理者
-     * 认领的状态（PROCESSING 且 attempts 匹配认领时的值）才生效，返回是否写入。
+     * 8.1 原子写入的最后一步：置 READY。条件写入（A1 + 17.5.3）：仅当文档仍处于本处理者
+     * 认领的状态（PROCESSING、attempts 与入库代号都匹配认领时的值）才生效，返回是否写入。
      */
-    boolean markReady(UUID id, int expectedAttempts, long charCount, long chunkCount,
+    boolean markReady(UUID id, int expectedAttempts, int expectedRevision, long charCount, long chunkCount,
             String embeddingModel, int embeddingDimensions);
 
     /**
-     * A1 处理心跳：仅当文档仍处于认领状态（PROCESSING 且 attempts 匹配）时刷新
-     * updated_at，返回是否仍持有处理权（false = 已被巡检重置或被他人认领，处理应中止）。
+     * A1 处理心跳：仅当文档仍处于认领状态（PROCESSING、attempts 与入库代号都匹配，
+     * 17.5.3 三项核对）时刷新 updated_at，返回是否仍持有处理权
+     * （false = 已被巡检重置、被他人认领、或认领后被修改重新入队，处理应中止）。
      * 巡检的 10 分钟阈值因此限定为"真无进展"。
      */
-    boolean refreshProcessingHeartbeat(UUID id, int expectedAttempts);
+    boolean refreshProcessingHeartbeat(UUID id, int expectedAttempts, int expectedRevision);
 
     void deleteById(UUID id);
 
@@ -75,7 +85,7 @@ public interface DocumentRepository {
     /** M3 网页去重：按（知识库, 规范化 source_url）找已有 WEB 文档（uk_document_web_url）。 */
     Optional<Document> findWebByCategoryAndUrl(UUID categoryId, String sourceUrl);
 
-    /** M3 同 URL 内容变化：更新网页文档并重置为待处理（清错误、attempts 归零）。 */
+    /** M3 同 URL 内容变化：更新网页文档并重置为待处理（清错误、attempts 归零、入库代号+1，17.5.3）。 */
     void updateWebContentForReprocess(UUID id, String title, String finalUrl, long fileSize, String contentSha256);
 
     /** M3 页面无正文（8.2）：把网页文档置为 FAILED(WEB_PAGE_NO_TEXT)，失败原因可读。 */

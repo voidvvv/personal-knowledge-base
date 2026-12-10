@@ -20,8 +20,9 @@ import org.springframework.stereotype.Component;
 /**
  * 8.1 后台 Worker：平台线程池（INGEST_WORKER_THREADS 个线程，队列 100）。
  * 入队失败（队列满）不报错——文档保持 PENDING，由巡检任务稍后重新入队。
- * 应用启动时与之后每 60 秒执行一次巡检：重置卡住的任务、自动重试瞬时失败、
- * 重新入队待处理文档。
+ * 应用启动时执行一次巡检，之后默认每 15 分钟一次（20.8/D94，INGEST_INSPECTION_INTERVAL_MS）：
+ * 重置卡住的任务、自动重试瞬时失败、重新入队待处理文档。上传后的处理触发不依赖巡检
+ * （保存后直接入队），中断恢复靠启动巡检与定时巡检兜底。
  */
 @Component
 public class IngestionWorker {
@@ -82,8 +83,8 @@ public class IngestionWorker {
         inspect();
     }
 
-    /** 巡检间隔可在测试中通过 app.ingest.inspection-interval-ms 调大。 */
-    @Scheduled(fixedDelayString = "${app.ingest.inspection-interval-ms:60000}")
+    /** 巡检间隔默认 15 分钟（20.8，D94）；测试可通过 app.ingest.inspection-interval-ms 调大。 */
+    @Scheduled(fixedDelayString = "${app.ingest.inspection-interval-ms:900000}")
     public void inspect() {
         int resetStale = documentRepository.resetStaleProcessing(STALE_PROCESSING_MINUTES);
         int resetFailed = documentRepository.resetFailedForAutoRetry(TRANSIENT_ERROR_CODES, MAX_PROCESSING_ATTEMPTS);

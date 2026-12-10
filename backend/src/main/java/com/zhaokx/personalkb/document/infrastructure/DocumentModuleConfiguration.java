@@ -35,4 +35,12 @@ public class DocumentModuleConfiguration {
         return new com.zhaokx.personalkb.document.application.DocumentProcessingService.ProcessingSettings(
                 chunk, ingest, zhipu);
     }
+
+    @Bean
+    public com.zhaokx.personalkb.document.application.DocumentProcessingService.ContentStores contentStores(
+            com.zhaokx.personalkb.document.domain.WebPageContentStore webPageContentStore,
+            com.zhaokx.personalkb.document.domain.MemoContentReader memoContentReader) {
+        return new com.zhaokx.personalkb.document.application.DocumentProcessingService.ContentStores(
+                webPageContentStore, memoContentReader);
+    }
 }
