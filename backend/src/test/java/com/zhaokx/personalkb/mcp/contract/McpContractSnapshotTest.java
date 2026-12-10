@@ -13,6 +13,7 @@ import java.util.Map;
 import javax.sql.DataSource;
 import com.zhaokx.personalkb.chat.application.ChatRetrievalService;
 import com.zhaokx.personalkb.chat.domain.RetrievedChunk;
+import com.zhaokx.personalkb.document.domain.ChunkRepository.RetrievalQuery;
 import com.zhaokx.personalkb.document.domain.ChunkRepository.RelevantChunk;
 import com.zhaokx.personalkb.document.infrastructure.JdbcChunkRepository;
 import tools.jackson.databind.JsonNode;
@@ -176,8 +177,9 @@ class McpContractSnapshotTest {
                 categoryIds.add(id.asString());
             }
             List<RelevantChunk> rows = tx.execute(status -> repository.searchRelevant(
-                    toUuids(categoryIds), queryVector,
-                    ChatRetrievalService.candidateLimitFor(categoryIds.size(), 10), 0.5, 5));
+                    new RetrievalQuery(toUuids(categoryIds), queryVector,
+                            ChatRetrievalService.candidateLimitFor(categoryIds.size(), 10),
+                            0.5, 0.5, null, java.time.Instant.now(), null, null, 5)));
             List<RetrievedChunk> ranked = ChatRetrievalService.rank(ChatRetrievalService.dedupByContent(rows));
             produced.add(fingerprint(scenarioId, categoryIds, ranked, rows));
             expected.add(canonicalFingerprint(scenarioId, categoryIds, scenario.path("chunks")));

@@ -16,6 +16,7 @@ import com.zhaokx.personalkb.llm.ChatStreamHandle;
 import com.zhaokx.personalkb.llm.ChatStreamListener;
 import com.zhaokx.personalkb.llm.ChatUsage;
 import com.zhaokx.personalkb.llm.LlmException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -82,9 +83,12 @@ public class ChatOrchestrationService {
                     handle.cancel();
                 }
             });
+            // 17.3 末尾/17.6.1：“现在”在一次请求里只取一次，时间解析、检索条件、
+            // 提示词里的当前时间（17.7，第三批）都用这一个值
+            Instant now = Instant.now();
             ChatRetrievalService.RetrievalResult retrieval =
-                    retrievalService.retrieve(session.categoryIds(), question, history);
-            sink.sendSources(retrieval.sources());
+                    retrievalService.retrieve(session.categoryIds(), question, history, now);
+            sink.sendSources(retrieval.sources(), retrieval.timeFilter());
             String systemPrompt = promptAssembler.systemPrompt(sessionService.categoryNames(session.categoryIds()));
             String finalUserMessage = promptAssembler.finalUserMessage(question, retrieval.sources());
             ChatRequest chatRequest = new ChatRequest(systemPrompt,

@@ -5,7 +5,9 @@ import com.zhaokx.personalkb.common.config.RagProperties;
 import com.zhaokx.personalkb.document.domain.Chunk;
 import com.zhaokx.personalkb.document.domain.ChunkRepository;
 import com.zhaokx.personalkb.document.domain.ChunkRepository.RelevantChunk;
+import com.zhaokx.personalkb.document.domain.ChunkRepository.RetrievalQuery;
 import com.zhaokx.personalkb.llm.EmbeddingGateway;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -16,9 +18,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 8.3/16.11 检索编排：查询改写 → 向量化 → 多库向量检索（ANY 过滤）→ 相同内容去重
- * （保留相似度最高的一个）→ 按相似度从高到低编号。
+ * 8.3/16.11 检索编排：查询改写 → 时间解析（17.6.6）→ 向量化 → 多库向量检索（ANY 过滤）→
+ * 相同内容去重（保留相似度最高的一个）→ 按相似度从高到低编号。
  * 候选数按 16.11：min(RAG_CANDIDATE_LIMIT × 库数, 50)，阈值与 topK 不随库数变。
+ * “现在”由调用方在一次请求里取一次传入（17.3 末尾/17.6.1），时间解析、检索条件共用。
  * 检索 SQL 在只读事务内执行（SET LOCAL 生效）。
  */
 @Service
@@ -28,31 +31,52 @@ public class ChatRetrievalService {
     static final int CANDIDATE_CAP = 50;
 
     private final QueryRewriteService queryRewrite;
+    private final TimeParseService timeParse;
     private final EmbeddingGateway embeddingGateway;
     private final ChunkRepository chunkRepository;
     private final RagProperties ragProperties;
 
-    public ChatRetrievalService(QueryRewriteService queryRewrite, EmbeddingGateway embeddingGateway,
-            ChunkRepository chunkRepository, RagProperties ragProperties) {
+    public ChatRetrievalService(QueryRewriteService queryRewrite, TimeParseService timeParse,
+            EmbeddingGateway embeddingGateway, ChunkRepository chunkRepository, RagProperties ragProperties) {
         this.queryRewrite = queryRewrite;
+        this.timeParse = timeParse;
         this.embeddingGateway = embeddingGateway;
         this.chunkRepository = chunkRepository;
         this.ragProperties = ragProperties;
     }
 
-    /** 检索结果：编号后的引用来源与实际用于检索的查询（排障日志用）。 */
-    public record RetrievalResult(List<RetrievedChunk> sources, String searchQuery) {
+    /** 检索结果：编号后的引用来源、实际用于检索的查询（排障日志用）、解析出的时间（sources 事件用）。 */
+    public record RetrievalResult(List<RetrievedChunk> sources, String searchQuery,
+            ChatSink.TimeFilter timeFilter, Instant now) {
     }
 
     @Transactional(readOnly = true)
     public RetrievalResult retrieve(List<UUID> categoryIds, String question,
-            List<PromptAssembler.HistoryPair> history) {
+            List<PromptAssembler.HistoryPair> history, Instant now) {
         String searchQuery = queryRewrite.rewrite(question, history);
+        TimeParseService.Result time = timeParse.parse(question, history, now);
         double[] queryVector = embeddingGateway.embed(List.of(searchQuery)).vectors().getFirst();
-        List<RelevantChunk> rows = chunkRepository.searchRelevant(categoryIds, queryVector,
+        List<RelevantChunk> rows = chunkRepository.searchRelevant(new RetrievalQuery(
+                categoryIds, queryVector,
                 candidateLimitFor(categoryIds.size(), ragProperties.candidateLimit()),
-                ragProperties.minSimilarity(), ragProperties.topK());
-        return new RetrievalResult(rank(dedupByContent(rows)), searchQuery);
+                ragProperties.minSimilarity(),
+                ragProperties.memoMinSimilarity(),
+                effectiveMemoMax(),
+                now,
+                time.rangeFrom(), time.rangeUntil(),
+                ragProperties.topK()));
+        return new RetrievalResult(rank(dedupByContent(rows)), searchQuery, time.toTimeFilter(), now);
+    }
+
+    /**
+     * 17.11：备忘限额 0 = 不限；大于 RAG_TOP_K 时等同不限。两种情况都传 null 给 SQL。
+     */
+    public Integer effectiveMemoMax() {
+        int max = ragProperties.memoMaxInContext();
+        if (max <= 0 || max > ragProperties.topK()) {
+            return null;
+        }
+        return max;
     }
 
     /**
@@ -70,7 +94,8 @@ public class ChatRetrievalService {
     /**
      * 8.3 检索第 3 步：内容完全相同的切片只保留相似度最高的一个
      * （同名文件重复上传会产生内容相同的切片）。输入按相似度降序；
-     * 16.9：相似度并列时按 chunk id 升序，保证确定性。
+     * 17.6.5：去重前的内存排序按“相似度降序、记录时间降序、切片 id 升序”——
+     * 与检索 SQL 的并列顺序一致，两边保留同一条。
      */
     public static List<RetrievedChunk> dedupByContent(List<RelevantChunk> rows) {
         List<RelevantChunk> sorted = new ArrayList<>(rows);
@@ -85,9 +110,11 @@ public class ChatRetrievalService {
         return result;
     }
 
-    /** 16.9 去重排序：similarity 降序，并列时 chunkId 升序。 */
+    /** 17.6.5 去重排序：similarity 降序、recordedAt 降序（null 视为最旧）、chunkId 升序。 */
     private static Comparator<RelevantChunk> dedupOrder() {
         return Comparator.comparingDouble(RelevantChunk::similarity).reversed()
+                .thenComparing(RelevantChunk::recordedAt,
+                        Comparator.nullsLast(Comparator.reverseOrder()))
                 .thenComparing(row -> row.chunk().id());
     }
 
@@ -98,7 +125,7 @@ public class ChatRetrievalService {
             RetrievedChunk source = chunks.get(i);
             ranked.add(new RetrievedChunk(source.chunkId(), source.documentId(), source.documentTitle(),
                     source.categoryName(), source.chunkIndex(), source.headingPath(), source.content(),
-                    i + 1, source.similarity()));
+                    i + 1, source.similarity(), source.sourceType(), source.recordedAt()));
         }
         return ranked;
     }
@@ -106,6 +133,7 @@ public class ChatRetrievalService {
     private static RetrievedChunk toRetrievedChunk(RelevantChunk row) {
         Chunk chunk = row.chunk();
         return new RetrievedChunk(chunk.id(), chunk.documentId(), row.documentTitle(), row.categoryName(),
-                chunk.chunkIndex(), chunk.headingPath(), chunk.content(), 0, (float) row.similarity());
+                chunk.chunkIndex(), chunk.headingPath(), chunk.content(), 0, (float) row.similarity(),
+                row.sourceType(), row.recordedAt());
     }
 }

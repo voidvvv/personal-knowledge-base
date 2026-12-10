@@ -58,7 +58,7 @@ class ChatAbortedIntegrationTest extends ChatIntegrationBase {
         volatile Runnable abortAction;
 
         @Override
-        public void sendSources(List<RetrievedChunk> sources) {
+        public void sendSources(List<RetrievedChunk> sources, com.zhaokx.personalkb.chat.application.ChatSink.TimeFilter timeFilter) {
             sourcesSent.countDown();
         }
 

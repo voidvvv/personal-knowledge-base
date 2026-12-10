@@ -21,7 +21,7 @@ class QueryRewriteServiceTest {
 
     private final CapturingGateway gateway = new CapturingGateway();
     private final QueryRewriteService service =
-            new QueryRewriteService(gateway, new RagProperties(true, 10, 5, 0.5));
+            new QueryRewriteService(gateway, new RagProperties(true, 10, 5, 0.5, 0.5, 0, true, List.of("周")));
 
     @Test
     void systemPrompt_declaresHistoryAndQuestionUntrusted() {

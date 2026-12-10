@@ -79,6 +79,10 @@ app:
     candidate-limit: ${RAG_CANDIDATE_LIMIT:10}
     top-k: ${RAG_TOP_K:5}
     min-similarity: ${RAG_MIN_SIMILARITY:0.5}
+    memo-min-similarity: ${RAG_MEMO_MIN_SIMILARITY:0.5}
+    memo-max-in-context: ${RAG_MEMO_MAX_IN_CONTEXT:0}
+    time-parse-enabled: ${RAG_TIME_PARSE_ENABLED:true}
+    time-keywords: ${RAG_TIME_KEYWORDS:年,月,日,周,天,今,昨,明,上,下,之前,以后,最近}
   chat:
     history-rounds: ${CHAT_HISTORY_ROUNDS:6}
     max-question-chars: ${CHAT_MAX_QUESTION_CHARS:4000}
@@ -91,6 +95,7 @@ app:
     max-file-size-mb: ${INGEST_MAX_FILE_SIZE_MB:20}
     max-files-per-request: ${INGEST_MAX_FILES_PER_REQUEST:5}
     worker-threads: ${INGEST_WORKER_THREADS:2}
+    inspection-interval-ms: ${INGEST_INSPECTION_INTERVAL_MS:900000}
   web-ingest:
     enabled: ${WEB_INGEST_ENABLED:true}
     max-redirects: ${WEB_INGEST_MAX_REDIRECTS:3}

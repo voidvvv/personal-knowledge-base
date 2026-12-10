@@ -68,7 +68,9 @@ public class ChatMessageStore {
         for (RetrievedChunk source : sources) {
             citations.add(new ChatCitation(messageId, source.rank(), source.chunkId(), source.documentId(),
                     source.documentTitle(), source.categoryName(), source.chunkIndex(),
-                    source.content(), source.similarity()));
+                    source.content(), source.similarity(),
+                    source.sourceType() == null ? null : source.sourceType().name(),
+                    source.recordedAt()));
         }
         return citations;
     }

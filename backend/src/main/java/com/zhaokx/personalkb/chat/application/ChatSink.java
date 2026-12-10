@@ -3,6 +3,7 @@ package com.zhaokx.personalkb.chat.application;
 import com.zhaokx.personalkb.chat.domain.RetrievedChunk;
 import com.zhaokx.personalkb.common.api.ErrorCode;
 import com.zhaokx.personalkb.llm.ChatUsage;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -12,8 +13,12 @@ import java.util.UUID;
  */
 public interface ChatSink {
 
-    /** 检索完成后、调用模型之前发一次；没有命中也发空数组。 */
-    void sendSources(List<RetrievedChunk> sources);
+    /**
+     * 检索完成后、调用模型之前发一次；没有命中也发空数组。
+     * 17.6.6：timeFilter 非空时多带一个可选字段，写明解析出的时间点/范围与换算后的起止；
+     * 没有解析出时间（或解析失败）时为 null，事件里不出现这个字段。
+     */
+    void sendSources(List<RetrievedChunk> sources, TimeFilter timeFilter);
 
     void sendDelta(String text, UUID messageId);
 
@@ -30,4 +35,11 @@ public interface ChatSink {
 
     /** 注册用户断开时要执行的动作（停止上游）；注册时已断开则立即执行。 */
     void onAbort(Runnable action);
+
+    /**
+     * 17.6.6 sources 事件的可选字段：type=point/range；point 带 at，range 带 from/to
+     * （换算成世界时后的起止，ISO-8601）。没有解析出时间时整个字段不出现。
+     */
+    record TimeFilter(String type, Instant at, Instant from, Instant to) {
+    }
 }

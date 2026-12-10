@@ -52,15 +52,24 @@ public final class SseChatSink implements ChatSink {
     }
 
     @Override
-    public void sendSources(List<RetrievedChunk> sources) {
+    public void sendSources(List<RetrievedChunk> sources, ChatSink.TimeFilter timeFilter) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("sources", sources.stream().map(SseChatSink::sourcePayload).toList());
+        if (timeFilter != null) {
+            Map<String, Object> tf = new LinkedHashMap<>();
+            tf.put("type", timeFilter.type());
+            tf.put("at", timeFilter.at());
+            tf.put("from", timeFilter.from());
+            tf.put("to", timeFilter.to());
+            payload.put("timeFilter", tf);
+        }
         send(EVENT_SOURCES, payload);
     }
 
     /**
      * 7.7 sources 事件项形状：rank/chunkId/documentId/documentTitle/chunkIndex/content/similarity
-     * （F10：不带 headingPath）。16.11：带 categoryName 供前端库名徽标。
+     * （F10：不带 headingPath）。16.11：categoryName；17.6.6：sourceType 与 recordedAt，
+     * 老的前端读到多了字段不影响。
      */
     private static Map<String, Object> sourcePayload(RetrievedChunk chunk) {
         Map<String, Object> item = new LinkedHashMap<>();
@@ -72,6 +81,8 @@ public final class SseChatSink implements ChatSink {
         item.put("chunkIndex", chunk.chunkIndex());
         item.put("content", chunk.content());
         item.put("similarity", chunk.similarity());
+        item.put("sourceType", chunk.sourceType() == null ? null : chunk.sourceType().name());
+        item.put("recordedAt", chunk.recordedAt());
         return item;
     }
 

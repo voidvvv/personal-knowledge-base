@@ -4,7 +4,8 @@ import com.pgvector.PGvector;
 import com.zhaokx.personalkb.document.domain.Chunk;
 import com.zhaokx.personalkb.document.domain.ChunkInsert;
 import com.zhaokx.personalkb.document.domain.ChunkRepository;
-import java.util.ArrayList;
+import com.zhaokx.personalkb.document.domain.SourceType;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -116,61 +117,151 @@ public class JdbcChunkRepository implements ChunkRepository {
     }
 
     @Override
-    public List<SimilarChunk> searchSimilar(UUID categoryId, double[] queryVector, UUID excludeChunkId, int limit) {
-        List<RelevantChunk> rows = search(List.of(categoryId), queryVector, excludeChunkId, limit, MIN_SIMILARITY, limit);
-        List<SimilarChunk> result = new ArrayList<>();
-        for (RelevantChunk row : rows) {
-            result.add(new SimilarChunk(row.chunk(), row.similarity()));
-        }
-        return result;
-    }
-
-    @Override
-    public List<RelevantChunk> searchRelevant(List<UUID> categoryIds, double[] queryVector,
-            int candidateLimit, double minSimilarity, int topK) {
-        return search(categoryIds, queryVector, null, candidateLimit, minSimilarity, topK);
-    }
-
-    /**
-     * 6.5/16.11 检索 SQL（物化 CTE + 迭代扫描，SET LOCAL 在调用方事务内生效）。
-     * /similar 与会话检索共用：/similar 无阈值（-1，兼容 mock 随机向量余弦为负），
-     * 会话检索带 RAG_MIN_SIMILARITY。SELECT 带 d.title 与 c.name 供引用快照使用。
-     * 16.11：过滤条件为 category_id = ANY(:categoryIds)（多库 ANY 过滤，单库同形状）；
-     * 16.9：相似度并列时按 chunk id 升序（外层 ORDER BY similarity DESC, id ASC）。
-     */
-    private List<RelevantChunk> search(List<UUID> categoryIds, double[] queryVector, UUID excludeChunkId,
-            int candidateLimit, double minSimilarity, int topK) {
+    public List<SimilarChunk> searchSimilar(UUID categoryId, double[] queryVector, UUID excludeChunkId,
+            int limit, boolean includeInvalid, Instant asOf) {
         jdbcClient.sql("SET LOCAL hnsw.ef_search = 100").update();
         jdbcClient.sql("SET LOCAL hnsw.iterative_scan = strict_order").update();
         PGvector query = toFloatVector(queryVector);
         String excludeCondition = excludeChunkId == null ? "" : " AND k.id <> :excludeChunkId";
-        return jdbcClient.sql("""
+        String validityCondition = includeInvalid ? "" : SIMILAR_VALIDITY;
+        String memoColumns = SIMILAR_MEMO_COLUMNS;
+        String sqlText = """
                         WITH nearest AS MATERIALIZED (
                             SELECT k.id, k.document_id, k.category_id, k.chunk_index, k.heading_path,
                                    k.content, k.char_count, k.embedding_model, d.embedding_dimensions,
                                    d.title AS document_title, c.name AS category_name, k.created_at,
+                                   d.created_at AS recorded_at,
+                                   1 - (k.embedding <=> CAST(:queryVector AS vector)) AS similarity%s
+                            FROM kb_chunk k
+                            JOIN kb_document d ON d.id = k.document_id
+                            JOIN kb_category c ON c.id = k.category_id
+                            LEFT JOIN kb_memo m ON m.document_id = d.id
+                            WHERE k.category_id = ANY(CAST(:categoryIds AS uuid[]))%s%s
+                            ORDER BY k.embedding <=> CAST(:queryVector AS vector)
+                            LIMIT :limit
+                        )
+                        SELECT * FROM nearest
+                        ORDER BY similarity DESC, recorded_at DESC, id ASC
+                        """.formatted(memoColumns, excludeCondition, validityCondition);
+        return jdbcClient.sql(sqlText)
+                .param("queryVector", query)
+                .param("categoryIds", uuidArrayLiteral(List.of(categoryId)))
+                .param("excludeChunkId", excludeChunkId)
+                .param("limit", limit)
+                .param("asOf", asOf == null ? null : java.sql.Timestamp.from(asOf))
+                .query(this::mapSimilarRow)
+                .list();
+    }
+
+    @Override
+    public List<RelevantChunk> searchRelevant(RetrievalQuery q) {
+        jdbcClient.sql("SET LOCAL hnsw.ef_search = 100").update();
+        jdbcClient.sql("SET LOCAL hnsw.iterative_scan = strict_order").update();
+        PGvector query = toFloatVector(q.queryVector());
+        return jdbcClient.sql(RELEVANT_SQL)
+                .param("queryVector", query)
+                .param("categoryIds", uuidArrayLiteral(q.categoryIds()))
+                .param("candidateLimit", q.candidateLimit())
+                .param("minSimilarity", q.minSimilarity())
+                .param("memoMinSimilarity", q.memoMinSimilarity())
+                .param("memoMax", q.memoMax())
+                .param("asOf", q.asOf() == null ? null : java.sql.Timestamp.from(q.asOf()))
+                .param("rangeFrom", q.rangeFrom() == null ? null : java.sql.Timestamp.from(q.rangeFrom()))
+                .param("rangeUntil", q.rangeUntil() == null ? null : java.sql.Timestamp.from(q.rangeUntil()))
+                .param("topK", q.topK())
+                .query((rs, rowNum) -> new RelevantChunk(rowMapper.mapRow(rs, rowNum),
+                        rs.getString("document_title"), rs.getString("category_name"), rs.getDouble("similarity"),
+                        SourceType.valueOf(rs.getString("source_type")),
+                        toInstant(rs.getTimestamp("recorded_at"))))
+                .list();
+    }
+
+    /** 17.10 第 2 行 includeInvalid=true 时的备忘维度列（17.3 四态判定）。 */
+    private static final String SIMILAR_MEMO_COLUMNS = """
+                , CASE WHEN d.source_type = 'MEMO' THEN
+                    CASE WHEN m.superseded_by IS NOT NULL THEN 'SUPERSEDED'
+                         WHEN m.valid_until IS NOT NULL AND m.valid_until <= :asOf THEN 'EXPIRED'
+                         WHEN m.valid_from IS NOT NULL AND m.valid_from > :asOf THEN 'NOT_STARTED'
+                         ELSE 'VALID' END
+                  END AS memo_status
+                , m.valid_from AS memo_valid_from, m.valid_until AS memo_valid_until
+                , m.superseded_by AS memo_superseded_by
+                """;
+
+    /** 17.10 第 2 行 默认的有效性条件（includeInvalid=false）。 */
+    private static final String SIMILAR_VALIDITY = """
+
+                  AND (d.source_type <> 'MEMO' OR (
+                        d.created_at <= :asOf
+                    AND (m.valid_from   IS NULL OR m.valid_from   <= :asOf)
+                    AND (m.valid_until IS NULL OR m.valid_until >  :asOf)
+                    AND (m.superseded_by IS NULL OR m.superseded_at > :asOf)))
+                  """;
+
+    /** 17.6.2 会话检索 SQL（16.9 约定表形状）。 */
+    private static final String RELEVANT_SQL = """
+                        WITH nearest AS MATERIALIZED (
+                            SELECT k.id, k.document_id, k.category_id, k.chunk_index, k.heading_path,
+                                   k.content, k.char_count, k.embedding_model, d.embedding_dimensions,
+                                   d.title AS document_title, c.name AS category_name, k.created_at,
+                                   d.source_type, d.created_at AS recorded_at,
                                    1 - (k.embedding <=> CAST(:queryVector AS vector)) AS similarity
                             FROM kb_chunk k
                             JOIN kb_document d ON d.id = k.document_id
                             JOIN kb_category c ON c.id = k.category_id
-                            WHERE k.category_id = ANY(CAST(:categoryIds AS uuid[]))%s
+                            LEFT JOIN kb_memo m ON m.document_id = d.id
+                            WHERE k.category_id = ANY(CAST(:categoryIds AS uuid[]))
+                              AND (d.source_type <> 'MEMO' OR (
+                                    d.created_at <= :asOf
+                                AND (m.valid_from   IS NULL OR m.valid_from   <= :asOf)
+                                AND (m.valid_until IS NULL OR m.valid_until >  :asOf)
+                                AND (m.superseded_by IS NULL OR m.superseded_at > :asOf)))
+                              AND (CAST(:rangeFrom AS timestamptz) IS NULL
+                                   OR d.created_at >= CAST(:rangeFrom AS timestamptz))
+                              AND (CAST(:rangeUntil AS timestamptz) IS NULL
+                                   OR d.created_at < CAST(:rangeUntil AS timestamptz))
                             ORDER BY k.embedding <=> CAST(:queryVector AS vector)
                             LIMIT :candidateLimit
+                        ),
+                        scope AS MATERIALIZED (
+                            SELECT EXISTS (
+                                SELECT 1 FROM kb_document d
+                                WHERE d.category_id = ANY(CAST(:categoryIds AS uuid[]))
+                                  AND d.source_type <> 'MEMO') AS has_documents
+                        ),
+                        kept AS MATERIALIZED (
+                            SELECT n.*, row_number() OVER (PARTITION BY n.source_type = 'MEMO'
+                                                           ORDER BY n.similarity DESC, n.recorded_at DESC, n.id ASC)
+                                       AS memo_rank
+                            FROM nearest n
+                            WHERE (n.source_type <> 'MEMO' AND n.similarity >= :minSimilarity)
+                               OR (n.source_type = 'MEMO' AND n.similarity >= :memoMinSimilarity)
                         )
-                        SELECT * FROM nearest
-                        WHERE similarity >= :minSimilarity
-                        ORDER BY similarity DESC, id ASC
+                        SELECT kept.id, kept.document_id, kept.category_id, kept.chunk_index, kept.heading_path,
+                               kept.content, kept.char_count, kept.embedding_model, kept.embedding_dimensions,
+                               kept.created_at, kept.document_title, kept.category_name, kept.similarity,
+                               kept.source_type, kept.recorded_at
+                        FROM kept
+                        WHERE kept.source_type <> 'MEMO'
+                           OR CAST(:memoMax AS integer) IS NULL
+                           OR NOT (SELECT has_documents FROM scope)
+                           OR kept.memo_rank <= :memoMax
+                        ORDER BY similarity DESC, recorded_at DESC, id ASC
                         LIMIT :topK
-                        """.formatted(excludeCondition))
-                .param("queryVector", query)
-                .param("categoryIds", uuidArrayLiteral(categoryIds))
-                .param("excludeChunkId", excludeChunkId)
-                .param("candidateLimit", candidateLimit)
-                .param("minSimilarity", minSimilarity)
-                .param("topK", topK)
-                .query((rs, rowNum) -> new RelevantChunk(rowMapper.mapRow(rs, rowNum),
-                        rs.getString("document_title"), rs.getString("category_name"), rs.getDouble("similarity")))
-                .list();
+                        """;
+
+    private SimilarChunk mapSimilarRow(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {
+        String memoStatus = rs.getString("memo_status");
+        return new SimilarChunk(rowMapper.mapRow(rs, rowNum), rs.getDouble("similarity"),
+                rs.wasNull() ? null : memoStatus,
+                toInstant(rs.getTimestamp("memo_valid_from")),
+                toInstant(rs.getTimestamp("memo_valid_until")),
+                (UUID) rs.getObject("memo_superseded_by"));
+    }
+
+    /** timestamptz 列 → Instant（pg 驱动不支持 getObject(Instant.class)，经 Timestamp 转换）。 */
+    private static Instant toInstant(java.sql.Timestamp timestamp) {
+        return timestamp == null ? null : timestamp.toInstant();
     }
 
     /** double[] → PGvector（pgvector 存储为 float4）。 */

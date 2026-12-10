@@ -21,7 +21,7 @@ class ChatRetrievalDedupTest {
     }
 
     private static RelevantChunk row(Chunk chunk, double similarity) {
-        return new RelevantChunk(chunk, "文档", "库名", similarity);
+        return new RelevantChunk(chunk, "文档", "库名", similarity, null, null);
     }
 
     @Test

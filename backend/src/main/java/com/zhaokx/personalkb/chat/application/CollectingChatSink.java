@@ -14,6 +14,7 @@ import java.util.UUID;
 public final class CollectingChatSink implements ChatSink {
 
     private volatile List<RetrievedChunk> sources = List.of();
+    private volatile ChatSink.TimeFilter timeFilter;
     private final List<String> deltas = new ArrayList<>();
     private volatile UUID messageId;
     private volatile ChatUsage usage;
@@ -21,8 +22,9 @@ public final class CollectingChatSink implements ChatSink {
     private volatile String errorMessage;
 
     @Override
-    public void sendSources(List<RetrievedChunk> sources) {
+    public void sendSources(List<RetrievedChunk> sources, ChatSink.TimeFilter timeFilter) {
         this.sources = List.copyOf(sources);
+        this.timeFilter = timeFilter;
     }
 
     @Override
@@ -61,6 +63,10 @@ public final class CollectingChatSink implements ChatSink {
     /** 编排结束后的读取接口。 */
     public List<RetrievedChunk> getSources() {
         return sources;
+    }
+
+    public ChatSink.TimeFilter getTimeFilter() {
+        return timeFilter;
     }
 
     public UUID getMessageId() {

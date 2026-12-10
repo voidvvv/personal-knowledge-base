@@ -15,7 +15,7 @@ public class JdbcChatCitationRepository implements ChatCitationRepository {
 
     private static final String SELECT_BASE = """
             SELECT message_id, rank, chunk_id, document_id, document_title, category_name,
-                chunk_index, content, similarity
+                chunk_index, content, similarity, source_type, recorded_at
             FROM chat_citation
             """;
 
@@ -30,9 +30,9 @@ public class JdbcChatCitationRepository implements ChatCitationRepository {
         for (ChatCitation citation : citations) {
             jdbcClient.sql("""
                     INSERT INTO chat_citation (message_id, rank, chunk_id, document_id, document_title,
-                        category_name, chunk_index, content, similarity)
+                        category_name, chunk_index, content, similarity, source_type, recorded_at)
                     VALUES (:messageId, :rank, :chunkId, :documentId, :documentTitle,
-                        :categoryName, :chunkIndex, :content, :similarity)
+                        :categoryName, :chunkIndex, :content, :similarity, :sourceType, :recordedAt)
                     """)
                     .param("messageId", citation.messageId())
                     .param("rank", citation.rank())
@@ -43,6 +43,8 @@ public class JdbcChatCitationRepository implements ChatCitationRepository {
                     .param("chunkIndex", citation.chunkIndex())
                     .param("content", citation.content())
                     .param("similarity", citation.similarity())
+                    .param("sourceType", citation.sourceType())
+                    .param("recordedAt", citation.recordedAt() == null ? null : java.sql.Timestamp.from(citation.recordedAt()))
                     .update();
         }
     }
@@ -76,7 +78,9 @@ public class JdbcChatCitationRepository implements ChatCitationRepository {
                 rs.getString("category_name"),
                 rs.getInt("chunk_index"),
                 rs.getString("content"),
-                rs.getFloat("similarity"));
+                rs.getFloat("similarity"),
+                rs.getString("source_type"),
+                rs.getTimestamp("recorded_at") == null ? null : rs.getTimestamp("recorded_at").toInstant());
     }
 
     @Override

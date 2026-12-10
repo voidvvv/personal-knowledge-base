@@ -20,6 +20,8 @@ public final class ScriptedChatGateway implements ChatGateway {
     public final List<ChatRequest> calls = new CopyOnWriteArrayList<>();
     public final AtomicReference<LlmException> nextError = new AtomicReference<>();
     public final AtomicReference<String> rewriteAnswer = new AtomicReference<>();
+    /** 17.6.6 时间解析调用返回的应答；null 时回显问题（默认，校验不过当作没有时间意图）。 */
+    public final AtomicReference<String> timeParseAnswer = new AtomicReference<>();
     public volatile boolean failRewriteCall;
     /** 非 null 时进入慢速模式：onStart+onDelta 后阻塞，直到句柄 cancel 释放（验收 5 用）。 */
     public volatile java.util.concurrent.CountDownLatch slowModeLatch;
@@ -51,9 +53,11 @@ public final class ScriptedChatGateway implements ChatGateway {
             listener.onError(error);
             return;
         }
-        String content = isRewriteCall(request) && rewriteAnswer.get() != null
-                ? rewriteAnswer.get()
-                : echoAnswer(request);
+        String content = isTimeParseCall(request) && timeParseAnswer.get() != null
+                ? timeParseAnswer.get()
+                : isRewriteCall(request) && rewriteAnswer.get() != null
+                        ? rewriteAnswer.get()
+                        : echoAnswer(request);
         listener.onDelta(content);
         listener.onComplete(new ChatUsage(100, content.length(), "stop"));
     }
@@ -62,6 +66,12 @@ public final class ScriptedChatGateway implements ChatGateway {
     public static boolean isRewriteCall(ChatRequest request) {
         String systemPrompt = request.systemPrompt();
         return systemPrompt != null && systemPrompt.contains("检索查询改写助手");
+    }
+
+    /** 17.6.6 时间解析调用 = 系统提示包含时间解析助手提示。 */
+    public static boolean isTimeParseCall(ChatRequest request) {
+        String systemPrompt = request.systemPrompt();
+        return systemPrompt != null && systemPrompt.contains("时间解析助手");
     }
 
     private static String echoAnswer(ChatRequest request) {

@@ -1,0 +1,390 @@
+package com.zhaokx.personalkb.chat;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.zhaokx.personalkb.chat.domain.RetrievedChunk;
+import com.zhaokx.personalkb.chat.support.ChatTestFixtures;
+import com.zhaokx.personalkb.chat.support.ChatTestFixturesConfig;
+import com.zhaokx.personalkb.document.domain.ChunkRepository.RelevantChunk;
+import com.zhaokx.personalkb.document.domain.ChunkRepository.RetrievalQuery;
+import com.zhaokx.personalkb.document.domain.SourceType;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.MvcResult;
+
+/**
+ * 17.12.2 备忘检索验收（本批）：保存后可检索、修改/删除/有效期/生效/取代的过滤、
+ * 并列按记录时间、备忘限额三种组合、时间解析带结果检索、sources 事件新字段、
+ * 引用快照新列、候选充足性（17.12.2 第 17 条）。
+ * 测试不靠等：时间用 SQL 拨（直接 UPDATE 时间列），入库用 10 秒轮询。
+ */
+@org.springframework.context.annotation.Import(ChatTestFixturesConfig.class)
+class MemoRetrievalIntegrationTest extends ChatIntegrationBase {
+
+    @Autowired
+    private com.zhaokx.personalkb.chat.application.ChatRetrievalService retrievalService;
+
+    @Autowired
+    private JdbcClient jdbc;
+
+    @Autowired
+    private com.zhaokx.personalkb.llm.EmbeddingGateway embeddingGateway;
+
+    @Autowired
+    private com.zhaokx.personalkb.document.domain.ChunkRepository chunkRepository;
+
+    private double[] queryVector(String question) {
+        return embeddingGateway.embed(java.util.List.of(question)).vectors().getFirst();
+    }
+
+    // ---------- 17.12.2 #1：保存一条备忘 → 能在对话检索里取到 ----------
+
+    @Test
+    void savedMemo_becomesSearchable() throws Exception {
+        String memoId = createMemo("体检预约电话 13800000000 王工", categoryId, null, null);
+        awaitReady(memoId);
+        List<RetrievedChunk> sources = retrieve(List.of(categoryId), "体检预约电话是多少");
+        assertThat(sources).extracting(RetrievedChunk::documentId)
+                .containsExactly(UUID.fromString(memoId));
+        assertThat(sources.getFirst().sourceType()).isEqualTo(SourceType.MEMO);
+        assertThat(sources.getFirst().recordedAt()).isNotNull();
+    }
+
+    // ---------- #2：修改以后旧内容搜不到、新内容搜得到 ----------
+
+    @Test
+    void updatedMemo_oldContentGone_newContentFound() throws Exception {
+        String memoId = createMemo("体检预约电话 13800000000", categoryId, null, null);
+        awaitReady(memoId);
+        mockMvc.perform(put("/api/v1/memos/" + memoId)
+                        .with(nextIp())
+                        .contentType("application/json")
+                        .content(putBody("体检预约电话 13911111111 李工", 0)))
+                .andExpect(status().isOk());
+        awaitReady(memoId);
+        List<RetrievedChunk> sources = retrieve(List.of(categoryId), "体检预约电话是多少");
+        assertThat(sources).extracting(RetrievedChunk::content)
+                .containsExactly("体检预约电话 13911111111 李工");
+    }
+
+    // ---------- #3：删除以后搜不到 ----------
+
+    @Test
+    void deletedMemo_notFound() throws Exception {
+        String memoId = createMemo("体检预约电话 13800000000", categoryId, null, null);
+        awaitReady(memoId);
+        mockMvc.perform(delete("/api/v1/memos/" + memoId).with(nextIp()))
+                .andExpect(status().isOk());
+        List<RetrievedChunk> sources = retrieve(List.of(categoryId), "体检预约电话是多少");
+        assertThat(sources).isEmpty();
+    }
+
+    // ---------- #4/#10/#11：过期/未生效/被取代的搜不到，到点/撤销后搜得到 ----------
+
+    @Test
+    void invalidMemos_filtered_validAgainAfterChange() throws Exception {
+        Instant now = Instant.now();
+        String expired = createMemo("体检预约电话 13800000000", categoryId,
+                now.minusSeconds(86400 * 2), now.minusSeconds(86400));
+        String notStarted = createMemo("体检预约电话 13800000000", categoryId,
+                now.plusSeconds(86400), now.plusSeconds(86400 * 2));
+        String oldMemo = createMemo("体检预约电话 13700000000 旧号码", categoryId, null, null);
+        String newMemo = createMemo("体检预约电话 13800000000 新号码", categoryId, null, null);
+        supersede(oldMemo, newMemo);
+        awaitReady(expired);
+        awaitReady(notStarted);
+        awaitReady(oldMemo);
+        awaitReady(newMemo);
+
+        List<RetrievedChunk> sources = retrieve(List.of(categoryId), "体检预约电话是多少");
+        assertThat(sources).extracting(RetrievedChunk::documentId)
+                .containsExactly(UUID.fromString(newMemo));
+
+        // 撤销取代 → 两条都有效（并列按记录时间新的在前）
+        mockMvc.perform(delete("/api/v1/memos/" + oldMemo + "/supersede").with(nextIp()))
+                .andExpect(status().isOk());
+        sources = retrieve(List.of(categoryId), "体检预约电话是多少");
+        assertThat(sources).extracting(RetrievedChunk::documentId)
+                .containsExactly(UUID.fromString(newMemo), UUID.fromString(oldMemo));
+
+        // 到了生效时间（SQL 拨时间）→ 能搜到
+        jdbc.sql("UPDATE kb_memo SET valid_from = now() - interval '1 hour' WHERE document_id = :id")
+                .param("id", UUID.fromString(notStarted)).update();
+        sources = retrieve(List.of(categoryId), "体检预约电话是多少");
+        assertThat(sources).extracting(RetrievedChunk::documentId)
+                .contains(UUID.fromString(newMemo), UUID.fromString(notStarted));
+    }
+
+    // ---------- #12：“从下周起换成李工” ----------
+
+    @Test
+    void validFromHandover_oldBefore_newAfter_neverBoth() throws Exception {
+        String oldMemo = createMemo("下周体检联系人王工 13700000000", categoryId, null,
+                Instant.now().plusSeconds(86400 * 7));
+        String newMemo = createMemo("下周体检联系人李工 13800000000", categoryId,
+                Instant.now().plusSeconds(86400 * 7), null);
+        awaitReady(oldMemo);
+        awaitReady(newMemo);
+        // 下周之前：旧的能搜到，新的搜不到，没有两条都在的时候
+        List<RetrievedChunk> before = retrieve(List.of(categoryId), "体检联系人是谁");
+        assertThat(before).extracting(RetrievedChunk::documentId)
+                .containsExactly(UUID.fromString(oldMemo));
+        // 把时间拨到下周之后（valid_until 过去、valid_from 过去）
+        jdbc.sql("UPDATE kb_memo SET valid_until = now() - interval '1 hour',"
+                + " updated_at = now() WHERE document_id = :id")
+                .param("id", UUID.fromString(oldMemo)).update();
+        jdbc.sql("UPDATE kb_memo SET valid_from = now() - interval '1 hour',"
+                + " updated_at = now() WHERE document_id = :id")
+                .param("id", UUID.fromString(newMemo)).update();
+        List<RetrievedChunk> after = retrieve(List.of(categoryId), "体检联系人是谁");
+        assertThat(after).extracting(RetrievedChunk::documentId)
+                .containsExactly(UUID.fromString(newMemo));
+    }
+
+    // ---------- #13：相似度并列的两条，记录时间新的在前 ----------
+
+    @Test
+    void tiedSimilarity_newerRecordedFirst() throws Exception {
+        String older = createMemo("体检预约电话 13800000000", categoryId, null, null);
+        String newer = createMemo("体检预约电话 13911111111", categoryId, null, null);
+        awaitReady(older);
+        awaitReady(newer);
+        // 拨时间：older 记录时间拨到一天前；两者内容不同（不会被去重），相似度都是 1.0
+        jdbc.sql("UPDATE kb_document SET created_at = now() - interval '1 day' WHERE id = :id")
+                .param("id", UUID.fromString(older)).update();
+        List<RetrievedChunk> sources = retrieve(List.of(categoryId), "体检预约电话是多少");
+        assertThat(sources).extracting(RetrievedChunk::documentId)
+                .containsExactly(UUID.fromString(newer), UUID.fromString(older));
+    }
+
+    // ---------- 17.6.4 备忘限额的三种组合（N=2） ----------
+
+    @Test
+    void memoQuota_capsOnlyWhenDocumentsExist() throws Exception {
+        String docCategoryId = createCategory("限额有文档库");
+        ChatTestFixtures.seedDocument(jdbc, UUID.fromString(docCategoryId), "体检手册",
+                new String[][] {{ChatTestFixtures.KEYWORD_MEDICAL, "体检项目包括血常规与胸片。"}});
+        for (int i = 0; i < 4; i++) {
+            String memoId = createMemo("体检预约电话 1380000" + i, categoryId, null, null);
+            awaitReady(memoId);
+        }
+        // 直接按 17.6.2 的参数形状调检索（memoMax=2），不经配置（配置语义见 effectiveMemoMax 单元断言）
+        List<RelevantChunk> mixed = chunkRepository.searchRelevant(new RetrievalQuery(
+                List.of(UUID.fromString(categoryId), UUID.fromString(docCategoryId)),
+                queryVector("体检项目"), 20, 0.5, 0.5, 2, Instant.now(), null, null, 5));
+        long memoCount = mixed.stream().filter(r -> r.sourceType() == SourceType.MEMO).count();
+        long docCount = mixed.stream().filter(r -> r.sourceType() == SourceType.WEB).count();
+        assertThat(memoCount).isEqualTo(2);
+        assertThat(docCount).isEqualTo(1);
+        // 组合 2：只选备忘库（没有文档）→ 不限
+        List<RelevantChunk> memoOnly = chunkRepository.searchRelevant(new RetrievalQuery(
+                List.of(UUID.fromString(categoryId)),
+                queryVector("体检项目"), 10, 0.5, 0.5, 2, Instant.now(), null, null, 5));
+        assertThat(memoOnly).hasSize(4);
+        // 组合 3：备忘库 + 没有文档的库 → 不限（因为没有文档需要保护）
+        String emptyCategory = createCategory("限额空库");
+        List<RelevantChunk> memoPlusEmpty = chunkRepository.searchRelevant(new RetrievalQuery(
+                List.of(UUID.fromString(categoryId), UUID.fromString(emptyCategory)),
+                queryVector("体检项目"), 20, 0.5, 0.5, 2, Instant.now(), null, null, 5));
+        assertThat(memoPlusEmpty).hasSize(4);
+    }
+
+    // ---------- #16：不带时间词的问题不调模型；解析失败照常检索 ----------
+
+    @Test
+    void timeParse_callCounting_andFailureFallback() throws Exception {
+        String memoId2 = createMemo("体检预约电话 13800000000", categoryId, null, null);
+        awaitReady(memoId2);
+        // 不带时间词 → 不多调模型
+        chatGateway.calls.clear();
+        retrieve(List.of(categoryId), "体检预约电话是多少");
+        assertThat(chatGateway.calls).isEmpty();
+        // 带时间词 → 恰好一次时间解析调用（默认脚本应答=回显问题，非法 JSON → 当作没有时间意图）
+        chatGateway.calls.clear();
+        retrieve(List.of(categoryId), "上周记了什么体检的事");
+        assertThat(chatGateway.calls).hasSize(1);
+        assertThat(com.zhaokx.personalkb.chat.support.ScriptedChatGateway
+                .isTimeParseCall(chatGateway.calls.getFirst())).isTrue();
+        // 解析失败照常检索：结果与不带时间词完全一样
+        List<RetrievedChunk> afterFailedParse = retrieve(List.of(categoryId), "上周记了什么体检的事");
+        assertThat(afterFailedParse).extracting(RetrievedChunk::documentId)
+                .containsExactly(UUID.fromString(memoId2));
+    }
+
+    // ---------- 时间范围：备忘按记录时间、文档按入库时间 ----------
+
+    @Test
+    void timeRange_filtersByRecordedIngestTime() throws Exception {
+        String memoId = createMemo("体检预约在下周", categoryId, null, null);
+        awaitReady(memoId);
+        jdbc.sql("UPDATE kb_document SET created_at = now() - interval '3 days' WHERE id = :id")
+                .param("id", UUID.fromString(memoId)).update();
+        ChatTestFixtures.seedDocument(jdbc, UUID.fromString(categoryId), "体检手册",
+                new String[][] {{ChatTestFixtures.KEYWORD_MEDICAL, "体检项目包括血常规。"}});
+        // 范围 [5 天前, 2 天前)：罩住备忘（记录时间 3 天前），不罩住文档（入库时间现在）
+        String from = java.time.LocalDate.now().minusDays(5).toString();
+        String to = java.time.LocalDate.now().minusDays(2).toString();
+        chatGateway.timeParseAnswer.set("{\"type\":\"range\",\"from\":\"" + from + "\",\"to\":\"" + to + "\"}");
+        try {
+            List<RetrievedChunk> sources = retrieve(List.of(categoryId), "上周记了什么体检的事");
+            assertThat(sources).extracting(RetrievedChunk::documentId)
+                    .containsExactly(UUID.fromString(memoId));
+        } finally {
+            chatGateway.timeParseAnswer.set(null);
+        }
+    }
+
+    // ---------- sources 事件与引用快照的新字段 ----------
+
+    @Test
+    void sourcesEvent_carriesSourceTypeRecordedAtAndTimeFilter() throws Exception {
+        String memoId = createMemo("体检预约电话 13800000000", categoryId, null, null);
+        awaitReady(memoId);
+        // 把备忘的记录时间拨到 3 天前（落在下面的范围里）
+        jdbc.sql("UPDATE kb_document SET created_at = now() - interval '3 days' WHERE id = :id")
+                .param("id", UUID.fromString(memoId)).update();
+        String from = java.time.LocalDate.now().minusDays(5).toString();
+        String to = java.time.LocalDate.now().minusDays(2).toString();
+        chatGateway.timeParseAnswer.set("{\"type\":\"range\",\"from\":\"" + from + "\",\"to\":\"" + to + "\"}");
+        try {
+            String body = askAndCollect("上周记了什么体检的事");
+            List<SseEvent> events = parseEvents(body);
+            SseEvent sources = events.getFirst();
+            assertThat(sources.name()).isEqualTo("sources");
+            assertThat(jsonPath(sources.data(), "$.sources[0].sourceType")).isEqualTo("MEMO");
+            assertThat(jsonPath(sources.data(), "$.sources[0].recordedAt")).isNotNull();
+            assertThat(jsonPath(sources.data(), "$.timeFilter.type")).isEqualTo("range");
+            String citation = jdbc.sql(
+                    "SELECT source_type FROM chat_citation WHERE document_id = ?::uuid")
+                    .param(memoId).query(String.class).single();
+            assertThat(citation).isEqualTo("MEMO");
+            java.sql.Timestamp recordedAt = jdbc.sql(
+                    "SELECT recorded_at FROM chat_citation WHERE document_id = ?::uuid")
+                    .param(memoId).query(java.sql.Timestamp.class).single();
+            assertThat(recordedAt).isNotNull();
+        } finally {
+            chatGateway.timeParseAnswer.set(null);
+        }
+    }
+
+    // ---------- 17.12.2 #17：带上有效性条件后候选够不够（60 条无效备忘排在前列） ----------
+
+    @Test
+    void candidateSufficiency_withDozensInvalidMemosAhead() throws Exception {
+        String validMemo = createMemo("体检预约电话 13800000000", categoryId, null, null);
+        awaitReady(validMemo);
+        jdbc.sql("UPDATE kb_document SET created_at = now() - interval '1 day' WHERE id = :id")
+                .param("id", UUID.fromString(validMemo)).update();
+        for (int i = 0; i < 60; i++) {
+            String expired = createMemo("体检预约电话 1350000" + String.format("%02d", i), categoryId,
+                    Instant.now().minusSeconds(86400 * 2), Instant.now().minusSeconds(86400));
+            awaitReady(expired);
+            jdbc.sql("UPDATE kb_document SET created_at = now() WHERE id = :id")
+                    .param("id", UUID.fromString(expired)).update();
+        }
+        List<RetrievedChunk> sources = retrieve(List.of(categoryId), "体检预约电话是多少");
+        assertThat(sources).extracting(RetrievedChunk::documentId)
+                .contains(UUID.fromString(validMemo));
+    }
+
+    private List<RetrievedChunk> retrieve(List<String> categoryIds, String question) {
+        List<UUID> ids = categoryIds.stream().map(UUID::fromString).toList();
+        return retrievalService.retrieve(ids, question, List.of(), Instant.now()).sources();
+    }
+
+    private String createMemo(String content, String categoryId, Instant validFrom,
+            Instant validUntil) throws Exception {
+        StringBuilder body = new StringBuilder("{\"content\":\"" + content + "\"");
+        if (categoryId != null) {
+            body.append(",\"categoryId\":\"").append(categoryId).append("\"");
+        }
+        if (validFrom != null) {
+            body.append(",\"validFrom\":\"").append(validFrom).append("\"");
+        }
+        if (validUntil != null) {
+            body.append(",\"validUntil\":\"").append(validUntil).append("\"");
+        }
+        body.append("}");
+        MvcResult result = mockMvc.perform(post("/api/v1/memos").with(nextIp())
+                        .contentType("application/json")
+                        .content(body.toString()))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return com.jayway.jsonpath.JsonPath.read(
+                result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8),
+                "$.data.id").toString();
+    }
+
+    private void supersede(String oldId, String byId) throws Exception {
+        mockMvc.perform(put("/api/v1/memos/" + oldId + "/supersede").with(nextIp())
+                        .contentType("application/json")
+                        .content("{\"byMemoId\":\"" + byId + "\"}"))
+                .andExpect(status().isOk());
+    }
+
+    private String putBody(String content, int version) {
+        return "{\"content\":\"" + content + "\",\"version\":" + version + "}";
+    }
+
+    /** 轮询等备忘入库到 READY（10 秒上限；mock 向量网关下入库是亚秒级）。 */
+    private void awaitReady(String memoId) throws Exception {
+        Instant deadline = Instant.now().plusSeconds(10);
+        while (!"READY".equals(statusOf(memoId))) {
+            if (Instant.now().isAfter(deadline)) {
+                throw new IllegalStateException("memo not READY in 10s: " + statusOf(memoId));
+            }
+            Thread.sleep(100);
+        }
+    }
+
+    private String statusOf(String memoId) {
+        return jdbc.sql("SELECT status FROM kb_document WHERE id = ?::uuid")
+                .param(memoId).query(String.class).optional().orElse("MISSING");
+    }
+
+    /** 发一条消息并收集 SSE 全文（复制 ChatStreamIntegrationTest 的做法）。 */
+    private String askAndCollect(String question) throws Exception {
+        org.springframework.test.web.servlet.MvcResult async = mockMvc.perform(
+                        post("/api/v1/chat/sessions/" + sessionId + "/messages").with(nextIp())
+                                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                                .content("{\"question\":\"" + question + "\"}")
+                                .accept(org.springframework.http.MediaType.TEXT_EVENT_STREAM))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.request()
+                        .asyncStarted())
+                .andReturn();
+        return mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .asyncDispatch(async))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /** SSE 文本 → 事件列表。 */
+    private static List<SseEvent> parseEvents(String body) {
+        List<SseEvent> events = new java.util.ArrayList<>();
+        String currentName = null;
+        for (String line : body.split("\n")) {
+            if (line.startsWith("event:")) {
+                currentName = line.substring("event:".length()).strip();
+            } else if (line.startsWith("data:")) {
+                events.add(new SseEvent(currentName, line.substring("data:".length()).strip()));
+                currentName = null;
+            }
+        }
+        return events;
+    }
+
+    private record SseEvent(String name, String data) {
+    }
+
+    private static String jsonPath(String json, String path) {
+        return com.jayway.jsonpath.JsonPath.read(json, path).toString();
+    }
+}
