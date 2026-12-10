@@ -1,45 +1,33 @@
-# 交接：手机备忘 · 里程碑三 · 第三批（后端部分）
+# 交接：手机备忘 · 里程碑三 · 第四批（前端界面 + 端到端 + 冒烟）
 
-分支 `voidvvv/alice-m3-memo`（基于 v3-dev @ 9d36550）。从最后一个提交接着做（提交号见仓库）。
-详细结果见报告 `C:/Users/PC/.orca/bots/bot/outbox/alice-m3-3a/report.md`。
+分支 voidvvv/alice-m3-memo（基于 v3-dev @ 9d36550）。本批提交：a16eee0（前端显示批次）、5e90c7a（TimeParseService NPE 修复）、本批最后提交（e2e 用例 + 模型替身 + 本交接，提交号见仓库）。
+详细报告：C:/Users/PC/.orca/bots/bot/outbox/alice-m3-4/report.md
 
-## 已做完（第三批范围）
+## 已做完（第四批范围）
 
-1. 并回 MCP 分支（合并提交 4fa5684）。
-2. 夹具三条确认（删 q10、s13 复用 q5 加 note、defaultAsOf 两侧读夹具）。
-3. 日期型时间点规则（asOfDayStart，两侧一致，16 场景不变，3 个新集成用例）。
-4. 两侧契约比对（B）：Java 契约测试扩为 16 场景，s7–s16 带来源类型与记录时间与 TS 快照逐条相同；
-   记录时间快照口径＝恒带毫秒三位的 UTC ISO 字符串（Java 按 yyyy-MM-dd'T'HH:mm:ss.SSS'Z' 输出）。
-5. 提示词（17.7）四处改动落地，PromptAssemblerTest 7 用例；对话用例全量重跑结果见报告。
-6. 引用响应加 sourceType/recordedAt（17.2.4，老引用为 null）；ArchUnit 纳入 memo 模块（20.2）。
+1. A 引用面板（FR-N6/17.6.6）：sources 事件解析 sourceType/recordedAt/timeFilter；引用卡片带文档/备忘徽标与时间（北京时间，Intl 固定 Asia/Shanghai，不随浏览器时区）；老引用两项为空按文档处理、不显示时间；面板上方「已按时间筛选」横幅；缩略图与点进备忘详情留给里程碑四。
+2. B 统计口径三处（D33/17.10 第 8、9 行）：知识库表格加备忘数列、总览页备忘数单独成卡（共 5 张）、对话页左栏合计带备忘数；删除确认如实显示后端文案（后端 message 原样展示，补测试固化）。
+3. C 真实浏览器 e2e（17.12.2 #14/#15）：e2e/memo-time.spec.ts 两用例全过。模型替身 frontend/e2e/tools/fake-chat-server.mjs（DeepSeek 协议本地假服务，12.5.4 的本地假服务做法），后端 DEEPSEEK_BASE_URL 指过去；向量化用真实智谱 embedding；后端进程带 RAG_MEMO_MIN_SIMILARITY=0.1（17.11 配置项：短问句与备忘的真实相似度不过默认 0.5 档，调低让时间维度断言不落在相似度运气上）。记录时间是文档行创建时间、接口给不出过去的日期，用 docker 手术写 kb_document.created_at（照 kb-description.spec 的做法）；上周/上个月的日期在测试里按北京时间现算。
+4. D 冒烟（18.2 末尾）：MCP wrangler dev 8796 连 knowledge_base_m3b4（127.0.0.1:5433，DB_URI 置空）。检索一/二走 HTTP 工具（带备忘库/只选文档库），检索三（时间范围）在检索函数层直接调用（时间参数属里程碑五 D48/D50，本批不可经工具暴露）。三次都真实向量化 + 真实 pgvector，入参返回记录在报告。数据验完已删（冒烟库 force 删、m3b4-smoke 令牌行删、临时脚本删）。
+5. e2e 期间发现并修复后端缺陷：TimeParseService.validate 对真实模型偶发的「无 type 字段 JSON」switch(null) NPE（5e90c7a，含 2 个新测试变体；回退语义本就安全，修的是校验分支与日志口径）。
 
-## 还剩什么（给下一批）
+## 还剩什么（给下一批：文档回填与收尾）
 
-1. **C 真实向量接口冒烟（18.2 末尾，本批没做完）**。密钥变量名 `ZAI_API_KEY`（.env 的 ZHIPU_API_KEY 是空占位）。
-   硬规矩：系统环境变量里有老板线上库（Neon）参数（DB_HOST/DB_NAME/DB_USER/DB_PASSWORD/DB_URI），
-   起任何连库进程前必须在同一命令里显式覆盖为本地测试库 kb-dev-v2（localhost:5433，取值见 .env.dev.example），
-   DB_URI 置空，起来后确认实际连的是 localhost:5433；绝不连 Neon。看脚本用读文件的办法，不执行试探。
-   做法照《03》13.7/16.6：MCP 本地运行（空闲端口）连 kb-dev-v2，三次检索（带备忘库/只选文档库/带时间范围；
-   库里没备忘先造几条、验完删掉），记下入参和返回。
-2. 前端（备忘页面、统计数、引用面板展示、手机适配 FR-N8、PWA 外壳）。
-3. 端到端（17.12.2 #14/#15 浏览器用例、导航 6 项断言）。
-4. 文档回填（报告第四节清单，含日期型时间点规则回填 17.6.6 的原文）。
+1. 文档回填：docs/ 的逐条清单在本批报告第四节 + 第三批报告 outbox/alice-m3-3a/report.md 第四节（未回填项照录）。
+2. 里程碑四（备忘页面、PWA 外壳、拍照压缩、本地草稿）尚未开工，从本批最后提交接着做。
+3. e2e/冒烟用过的库 knowledge_base_m3b4 留在 kb-dev-v2（localhost:5433），e2e 数据已自建自清，库里只剩 Flyway 表与预置库；下一批不需要可直接 DROP DATABASE knowledge_base_m3b4。
+4. 重跑 e2e 的起法：先 node frontend/e2e/tools/fake-chat-server.mjs 18099，后端带 DB_* 覆写 kb-dev-v2（localhost:5433）+ DB_URI 置空 + DEEPSEEK_BASE_URL=http://127.0.0.1:18099 + RAG_MEMO_MIN_SIMILARITY=0.1 + RATE_LIMIT_* 放宽 + CORS_ALLOWED_ORIGINS 带上前端端口，再跑 KB_PROXY_TARGET/KB_E2E_API_ORIGIN/KB_E2E_FRONT_ORIGIN=前端端口 + KB_E2E_DB_NAME=knowledge_base_m3b4 pnpm e2e。真实密钥链路的既有用例（rag-boundary/core-flow）则不带 DEEPSEEK_BASE_URL 覆写。
 
-## 踩过的坑（第三批新踩的）
+## 踩过的坑（第四批新踩的）
 
-- TS SQL 位置参数按编号绑定：params 数组顺序必须与占位符 $1..$n 编号一致（asOfDayStart 是第 11 个）。
-- Edit 工具长块编辑易出乱码（占位词泄漏、丢字、丢括号）：小步编辑、改完读回或立即编译核对。
-- shell 双引号里的 $11 会被展开成 1——需要字面量时用单引号。
-- 其余沿用第二批的坑（细节见第二批报告 outbox/alice-m3-2/report.md）。
+- wrangler dev 重启时旧 workerd 可能逃过整树杀：先按端口杀 node 包装进程，再把 8796 上的所有 workerd 监听进程逐个 taskkill，确认端口空闲再重启；否则两个 workerd 打架、请求挂起。
+- 直接调 TS 检索函数冒烟时：pg 裸客户端要包一层（query 返回 rows 数组才算 DbClient）；智谱 REST 向量化必须带 dimensions:1024（默认维度与库不一致会 SQL 失败）。
+- 引用面板横幅的「至」端显示的是换算后的右开边界本身（如上周显示「11-30 至 12-08」），含 12-07 全天；需要更口语的显示口径时属界面微调，回填文档时可一并写明。
+- 本机终端直接 curl 带中文 JSON 会因编码错位打不进替身分支，探针用 node fetch 发 UTF-8。
 
 ## 跑测试的确切命令
 
-```
-cd backend && ./mvnw verify
-cd mcp && pnpm exec tsc --noEmit && pnpm exec eslint src test --max-warnings=0 && pnpm exec vitest run
-./mvnw test -Dtest="MemoRetrievalIntegrationTest"   # 14 用例（含日期型时间点 3 个新用例）
-./mvnw test -Dtest="McpContractSnapshotTest"        # Java 侧 16 场景契约比对
-```
-
-集成测试用 Testcontainers（需 Docker），不依赖 kb-dev-v2，也不连 Neon；
-mcp 契约测试连 kb-dev-v2（localhost:5433）自建夹具库，随测试创建与删除。
+前端门禁（frontend/）：pnpm typecheck && pnpm lint && pnpm test && pnpm test:coverage && pnpm build
+后端门禁（backend/）：./mvnw verify（Testcontainers 需 Docker）
+MCP 门禁（mcp/）：pnpm exec tsc --noEmit && pnpm exec eslint src test --max-warnings=0 && pnpm exec vitest run
+备忘时间 e2e：见上文第 4 点与报告第二节。
