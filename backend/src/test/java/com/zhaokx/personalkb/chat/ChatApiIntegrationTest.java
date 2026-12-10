@@ -119,6 +119,51 @@ class ChatApiIntegrationTest extends ChatIntegrationBase {
         assertThat(readJson(body, "$.data.usage.promptTokens")).isNotNull();
     }
 
+    /** docs/05 §3：零命中由服务端结束并保存，不调用生成模型（没有参考资料就不该让模型编）。 */
+    @Test
+    void noHit_shortCircuitsWithoutModelCall_andPersistsAnswer() throws Exception {
+        // 当前会话绑定的知识库是空的，检索必然零命中
+        MvcResult result = mockMvc.perform(post("/api/v1/chat/sessions/" + sessionId + "/messages?stream=false")
+                        .with(nextIp())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"完全不存在的问题\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String body = utf8(result);
+        assertThat(readJson(body, "$.data.content")).isEqualTo("知识库中未检索到相关内容");
+        assertThat(readJson(body, "$.data.citations.length()")).isEqualTo("0");
+        // 未调用生成模型，因此没有 usage 数字
+        assertThat(body).contains("\"usage\":null");
+        // 生成模型一次都没被调用（QueryRewrite 只对有历史的会话做，时间词也未命中）
+        assertThat(chatGateway.calls).isEmpty();
+        // 消息已落库，后续按会话分页能读到
+        MvcResult page = mockMvc.perform(get("/api/v1/chat/sessions/" + sessionId + "/messages?page=1&limit=20")
+                        .with(nextIp()))
+                .andExpect(status().isOk()).andReturn();
+        assertThat(readJson(utf8(page), "$.data.total")).isEqualTo("2");
+        assertThat(readJson(utf8(page), "$.data.items[1].content")).isEqualTo("知识库中未检索到相关内容");
+    }
+
+    /** docs/05 §3：编号引用做范围校验；召回资料都保留，referenced 标出实际引用的编号。 */
+    @Test
+    void citations_markReferencedWithinRange_only() throws Exception {
+        ChatTestFixtures.seedDocument(jdbc, UUID.fromString(categoryId), "入职指南",
+                new String[][] {
+                    {ChatTestFixtures.KEYWORD_ONBOARDING, "入职第一天先到人事部报到。"},
+                    {ChatTestFixtures.KEYWORD_ONBOARDING, "入职第二周领取电脑。"}});
+        chatGateway.mainAnswer.set("只引用第一段[1]；越界的[9]应被忽略。");
+        MvcResult result = mockMvc.perform(post("/api/v1/chat/sessions/" + sessionId + "/messages?stream=false")
+                        .with(nextIp())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"入职流程是什么\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String body = utf8(result);
+        assertThat(readJson(body, "$.data.citations.length()")).isEqualTo("2");
+        assertThat(readJson(body, "$.data.citations[0].referenced")).isEqualTo("true");
+        assertThat(readJson(body, "$.data.citations[1].referenced")).isEqualTo("false");
+    }
+
     private static String utf8(MvcResult result) throws java.io.IOException {
         return result.getResponse().getContentAsString(StandardCharsets.UTF_8);
     }

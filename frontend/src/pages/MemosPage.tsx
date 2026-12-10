@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import {
   Alert, Button, Drawer, Empty, Input, Popconfirm, Select, Space, Table, Typography, message,
 } from 'antd'
@@ -62,12 +62,9 @@ export default function MemosPage() {
   const createFact = useCreateFact()
   const confirmFact = useConfirmFact()
 
-  useEffect(() => {
-    if (categoryId === undefined && categoriesQuery.data) {
-      const preset = categoriesQuery.data.items.find((item) => item.name === PRESET_MEMO_NAME)
-      setCategoryId(preset?.id ?? categoriesQuery.data.items[0]?.id)
-    }
-  }, [categoriesQuery.data, categoryId])
+  const categories = categoriesQuery.data?.items ?? []
+  const preset = categories.find((item) => item.name === PRESET_MEMO_NAME)
+  const effectiveCategoryId = categoryId ?? preset?.id ?? categories[0]?.id
 
   const currentValue = currentQuery.error instanceof ApiError && currentQuery.error.code === 'MEMO_CURRENT_VALUE_MISSING'
     ? MESSAGES.memo.currentMissing
@@ -80,9 +77,9 @@ export default function MemosPage() {
         <Select
           style={{ width: 240 }}
           placeholder={MESSAGES.memo.selectCategory}
-          value={categoryId}
+          value={effectiveCategoryId}
           onChange={setCategoryId}
-          options={(categoriesQuery.data?.items ?? []).map((item) => ({ value: item.id, label: item.name }))}
+          options={categories.map((item) => ({ value: item.id, label: item.name }))}
         />
         <Select
           style={{ width: 180 }}
@@ -105,7 +102,7 @@ export default function MemosPage() {
         <Button
           type="primary"
           onClick={() => {
-            createMemo.mutate({ content: newContent, categoryId }, {
+            createMemo.mutate({ content: newContent, categoryId: effectiveCategoryId }, {
               onSuccess: () => {
                 setNewContent('')
                 void message.success(MESSAGES.memo.saved)

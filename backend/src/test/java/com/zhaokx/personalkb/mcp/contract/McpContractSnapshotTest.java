@@ -279,7 +279,9 @@ class McpContractSnapshotTest {
             }
             // 17.6.7 场景五参数 + 顶层 defaultAsOf（项目经理 2026-12-10 确认：无时间点场景读夹具，不取当前时间）
             List<RelevantChunk> rows = searchScenario(scenario, categoryIds, queryVector);
-            List<RetrievedChunk> ranked = ChatRetrievalService.rank(ChatRetrievalService.dedupByContent(rows));
+            // docs/05 §3：去重放在最终 topK 之前（夹具没有事实，去重身份只剩内容+版本/区间）
+            List<RetrievedChunk> ranked = ChatRetrievalService.rank(
+                    ChatRetrievalService.dedupForTopK(rows, Map.of(), 5));
             // 两侧各自的单元断言（17.6.7/18.8 期望表）：s7–s16 返回哪些条、什么顺序
             if (EXPECTED_KEYS.containsKey(scenarioId)) {
                 List<String> keys = new ArrayList<>();

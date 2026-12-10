@@ -5,7 +5,6 @@ import type { EmbedClient } from './zhipu';
 import {
   candidateLimitFor,
   filterExistingCategories,
-  findMemoFacts,
   listKnowledgeBases,
   matchCategories,
   searchChunksInCategories,
@@ -102,13 +101,7 @@ function memoMaxOrNull(configured: number): number | null {
 }
 
 /** 工具出参带上来源类型、记录时间与可见事实（docs/05 §2.4/§2.6）。 */
-function toToolChunks(chunks: readonly RetrievedChunk[], facts: readonly MemoFactRow[]): ToolChunk[] {
-  const factsByDocument = new Map<string, MemoFactRow[]>();
-  for (const fact of facts) {
-    const list = factsByDocument.get(fact.documentId) ?? [];
-    list.push(fact);
-    factsByDocument.set(fact.documentId, list);
-  }
+function toToolChunks(chunks: readonly RetrievedChunk[]): ToolChunk[] {
   return chunks.map((chunk) => ({
     rank: chunk.rank,
     similarity: chunk.similarity,
@@ -120,7 +113,7 @@ function toToolChunks(chunks: readonly RetrievedChunk[], facts: readonly MemoFac
     content: chunk.content,
     sourceType: chunk.sourceType,
     recordedAt: chunk.recordedAt,
-    facts: factsByDocument.get(chunk.documentId) ?? [],
+    facts: chunk.facts,
   }));
 }
 
@@ -232,13 +225,7 @@ async function searchAutoMatch(context: ToolRequestContext, args: SearchArgs): P
     validRangeUntil: time.validRangeUntil,
     historyMode: time.historyMode,
   });
-  const facts = await findMemoFacts(context.client, {
-    documentIds: chunks.map((chunk) => chunk.documentId),
-    asOf: time.asOf,
-    validFrom: time.validRangeFrom,
-    validUntil: time.validRangeUntil,
-  });
-  return { matchedKnowledgeBases: matched, chunks: toToolChunks(chunks, facts), message: null };
+  return { matchedKnowledgeBases: matched, chunks: toToolChunks(chunks), message: null };
 }
 
 async function searchInCategories(context: ToolRequestContext, args: SearchInArgs): Promise<SearchPayload> {
@@ -266,13 +253,7 @@ async function searchInCategories(context: ToolRequestContext, args: SearchInArg
     validRangeUntil: time.validRangeUntil,
     historyMode: time.historyMode,
   });
-  const facts = await findMemoFacts(context.client, {
-    documentIds: chunks.map((chunk) => chunk.documentId),
-    asOf: time.asOf,
-    validFrom: time.validRangeFrom,
-    validUntil: time.validRangeUntil,
-  });
-  return { chunks: toToolChunks(chunks, facts), message: null };
+  return { chunks: toToolChunks(chunks), message: null };
 }
 
 async function listAll(context: ToolRequestContext): Promise<ListPayload> {

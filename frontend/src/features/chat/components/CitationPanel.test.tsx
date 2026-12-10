@@ -113,6 +113,17 @@ describe('CitationPanel 来源类型与时间（17.6.6）', () => {
     expect(screen.getByTestId('citation-time').textContent).toContain('2026-11-20')
   })
 
+  /** docs/05 §3：召回资料与回答里实际引用的编号分开显示。 */
+  it('unreferencedCitation_showsMarker_onlyWhenFlagIsFalse', () => {
+    renderWithProviders(<CitationPanel citations={[{ ...docCitation, referenced: false }]} />)
+    expect(screen.getByTestId('citation-not-referenced').textContent).toContain('未在回答中引用')
+  })
+
+  it('referencedCitation_hasNoMarker', () => {
+    renderWithProviders(<CitationPanel citations={[{ ...docCitation, referenced: true }]} />)
+    expect(screen.queryByTestId('citation-not-referenced')).toBeNull()
+  })
+
   it('legacyCitation_nullFields_treatedAsDocumentWithoutTime', () => {
     renderWithProviders(<CitationPanel citations={[legacy]} />)
     expect(screen.getByTestId('citation-type-document')).toBeTruthy()

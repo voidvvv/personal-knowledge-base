@@ -88,9 +88,20 @@ public interface ChunkRepository {
         }
     }
 
-    /** 结果行：切片 + 文档标题 + 知识库名称 + 余弦相似度 + 来源类型与记录时间（17.6.3/17.6.6）。 */
+    /**
+     * 结果行：切片 + 文档标题 + 知识库名称 + 余弦相似度 + 来源类型与记录时间（17.6.3/17.6.6）。
+     * docs/05 §3：documentVersion/memoValidFrom/memoValidUntil 供去重身份保留不同版本与区间；
+     * 非备忘行这三项为空。
+     */
     record RelevantChunk(Chunk chunk, String documentTitle, String categoryName, double similarity,
-            SourceType sourceType, Instant recordedAt) {
+            SourceType sourceType, Instant recordedAt, int documentVersion, Instant memoValidFrom,
+            Instant memoValidUntil) {
+
+        /** 兼容旧构造：没有版本/区间（只看内容去重的旧调用与单测）。 */
+        public RelevantChunk(Chunk chunk, String documentTitle, String categoryName, double similarity,
+                SourceType sourceType, Instant recordedAt) {
+            this(chunk, documentTitle, categoryName, similarity, sourceType, recordedAt, 0, null, null);
+        }
     }
 
     /**

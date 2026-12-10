@@ -6,14 +6,18 @@ import com.zhaokx.personalkb.document.domain.Chunk;
 import com.zhaokx.personalkb.document.domain.ChunkRepository;
 import com.zhaokx.personalkb.document.domain.ChunkRepository.RelevantChunk;
 import com.zhaokx.personalkb.document.domain.ChunkRepository.RetrievalQuery;
+import com.zhaokx.personalkb.document.domain.ContextFact;
+import com.zhaokx.personalkb.document.domain.SourceType;
 import com.zhaokx.personalkb.llm.EmbeddingGateway;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -75,40 +79,32 @@ public class ChatRetrievalService {
                 time.validRangeFrom(), time.validRangeUntil(),
                 time.isHistoryField(),
                 embedding.model()));
-        List<RetrievedChunk> ranked = attachFacts(rank(dedupByContent(rows)), asOf, time);
+        // docs/05 §3：先把可见事实挂到候选上，再按「内容 + 事实/版本/区间」去重，最后才取 topK。
+        // 这样重复候选不会先占掉最终名额，排在后面的有效来源仍能进来。
+        Map<UUID, List<ContextFact>> factsByDocument = loadFacts(rows, asOf, time);
+        List<RetrievedChunk> ranked = rank(dedupForTopK(rows, factsByDocument, ragProperties.topK()));
         return new RetrievalResult(ranked, searchQuery, time.toTimeFilter(), now);
     }
 
     /**
-     * docs/05 §2.4/§2.5：命中备忘的可见事实按同一查询口径挂到引用上——记录/当前口径用
-     * 时间点，业务历史口径用有效区间求交；补录过去的过事实在历史查询里同样可见。
+     * docs/05 §2.4/§2.5：命中备忘的可见事实按同一查询口径取——记录/当前口径用时间点，
+     * 业务历史口径用有效区间求交；补录过去的事实同样可见。
      */
-    private List<RetrievedChunk> attachFacts(List<RetrievedChunk> ranked, Instant asOf,
+    private Map<UUID, List<ContextFact>> loadFacts(List<RelevantChunk> rows, Instant asOf,
             TimeParseService.Result time) {
-        List<UUID> memoDocumentIds = ranked.stream()
-                .filter(chunk -> chunk.sourceType() == com.zhaokx.personalkb.document.domain.SourceType.MEMO)
-                .map(RetrievedChunk::documentId)
+        List<UUID> memoDocumentIds = rows.stream()
+                .filter(row -> row.sourceType() == SourceType.MEMO)
+                .map(row -> row.chunk().documentId())
                 .distinct()
                 .toList();
         if (memoDocumentIds.isEmpty()) {
-            return ranked;
+            return Map.of();
         }
-        List<com.zhaokx.personalkb.document.domain.ContextFact> facts =
-                time.validRangeFrom() != null || time.validRangeUntil() != null
-                        ? chunkRepository.findFactsIntersecting(memoDocumentIds,
-                                time.validRangeFrom(), time.validRangeUntil(), null)
-                        : chunkRepository.findVisibleFacts(memoDocumentIds, asOf, null);
-        java.util.Map<UUID, List<com.zhaokx.personalkb.document.domain.ContextFact>> byDocument =
-                facts.stream().collect(java.util.stream.Collectors.groupingBy(
-                        com.zhaokx.personalkb.document.domain.ContextFact::documentId));
-        return ranked.stream()
-                .map(chunk -> chunk.facts().isEmpty()
-                        ? new RetrievedChunk(chunk.chunkId(), chunk.documentId(), chunk.documentTitle(),
-                                chunk.categoryName(), chunk.chunkIndex(), chunk.headingPath(), chunk.content(),
-                                chunk.rank(), chunk.similarity(), chunk.sourceType(), chunk.recordedAt(),
-                                byDocument.getOrDefault(chunk.documentId(), List.of()))
-                        : chunk)
-                .toList();
+        List<ContextFact> facts = time.validRangeFrom() != null || time.validRangeUntil() != null
+                ? chunkRepository.findFactsIntersecting(memoDocumentIds,
+                        time.validRangeFrom(), time.validRangeUntil(), null)
+                : chunkRepository.findVisibleFacts(memoDocumentIds, asOf, null);
+        return facts.stream().collect(Collectors.groupingBy(ContextFact::documentId));
     }
 
     /**
@@ -161,6 +157,45 @@ public class ChatRetrievalService {
                 .thenComparing(row -> row.chunk().id());
     }
 
+    /**
+     * docs/05 §3：去重与最终 topK 的顺序——先按 17.6.5 顺序去重，再截到 topK。
+     * 去重身份不是裸内容：备忘还要带文档版本、业务有效区间与可见事实 id，
+     * 同一段文案代表不同事实/版本/区间时不会被抹掉；普通文档仍按内容去重。
+     */
+    public static List<RetrievedChunk> dedupForTopK(List<RelevantChunk> rows,
+            Map<UUID, List<ContextFact>> factsByDocument, int topK) {
+        if (topK <= 0) {
+            return List.of();
+        }
+        List<RelevantChunk> sorted = new ArrayList<>(rows);
+        sorted.sort(dedupOrder());
+        Set<String> seen = new HashSet<>();
+        List<RetrievedChunk> result = new ArrayList<>();
+        for (RelevantChunk row : sorted) {
+            List<ContextFact> facts = factsByDocument.getOrDefault(row.chunk().documentId(), List.of());
+            if (seen.add(dedupIdentity(row, facts))) {
+                result.add(toRetrievedChunk(row, facts));
+                if (result.size() >= topK) {
+                    break;
+                }
+            }
+        }
+        return result;
+    }
+
+    /** 去重身份：内容 + 备忘的版本/有效区间/事实 id；普通文档只用内容（17.6.5 原口径）。 */
+    public static String dedupIdentity(RelevantChunk row, List<ContextFact> facts) {
+        StringBuilder key = new StringBuilder(row.chunk().content());
+        if (row.sourceType() == SourceType.MEMO) {
+            key.append("|v").append(row.documentVersion())
+                    .append("|f").append(row.memoValidFrom())
+                    .append("|u").append(row.memoValidUntil());
+            facts.stream().map(ContextFact::factId).sorted()
+                    .forEach(factId -> key.append("|fact:").append(factId));
+        }
+        return key.toString();
+    }
+
     /** 按相似度从高到低编号，rank 从 1 开始（回答里的 [n] 对应 sources[n-1]）。 */
     public static List<RetrievedChunk> rank(List<RetrievedChunk> chunks) {
         List<RetrievedChunk> ranked = new ArrayList<>();
@@ -178,5 +213,12 @@ public class ChatRetrievalService {
         return new RetrievedChunk(chunk.id(), chunk.documentId(), row.documentTitle(), row.categoryName(),
                 chunk.chunkIndex(), chunk.headingPath(), chunk.content(), 0, (float) row.similarity(),
                 row.sourceType(), row.recordedAt());
+    }
+
+    private static RetrievedChunk toRetrievedChunk(RelevantChunk row, List<ContextFact> facts) {
+        Chunk chunk = row.chunk();
+        return new RetrievedChunk(chunk.id(), chunk.documentId(), row.documentTitle(), row.categoryName(),
+                chunk.chunkIndex(), chunk.headingPath(), chunk.content(), 0, (float) row.similarity(),
+                row.sourceType(), row.recordedAt(), facts);
     }
 }

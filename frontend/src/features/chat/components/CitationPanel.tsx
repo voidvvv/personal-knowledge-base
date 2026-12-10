@@ -118,6 +118,11 @@ export function CitationPanel({ citations, timeFilter }: {
             <div className="kb-cite-time" data-testid="citation-time">
               {citationTimeText(citation)}
             </div>
+            {citation.referenced === false && (
+              <div className="kb-cite-not-referenced" data-testid="citation-not-referenced">
+                {MESSAGES.chat.citeNotReferenced}
+              </div>
+            )}
             <div className="kb-cite-snip">{citation.content.slice(0, PREVIEW_LENGTH)}{citation.content.length > PREVIEW_LENGTH ? '…' : ''}</div>
             {(citation.facts ?? []).map((fact) => (
               <div key={fact.factId} className="kb-cite-fact" data-testid="citation-fact">

@@ -72,6 +72,9 @@ public class ChatMessageQueryService {
             java.util.Map<UUID, List<ChatCitation>> citationsByMessage,
             java.util.Set<UUID> existingDocs) {
         List<ChatCitation> citations = citationsByMessage.getOrDefault(message.id(), List.of());
+        // docs/05 §3：编号引用做范围校验；召回资料全部保留，referenced 标出实际被引用的那些。
+        java.util.Set<Integer> referencedRanks =
+                CitationReferenceParser.referencedRanks(message.content(), citations.size());
         return new ChatMessageResponse(
                 message.id(),
                 message.sessionId(),
@@ -84,7 +87,8 @@ public class ChatMessageQueryService {
                         : new ChatMessageResponse.Usage(message.promptTokens(), message.completionTokens()),
                 citations.stream()
                         .map(citation -> ChatCitationResponse.from(citation,
-                                existingDocs.contains(citation.documentId())))
+                                existingDocs.contains(citation.documentId()),
+                                referencedRanks.contains(citation.rank())))
                         .toList(),
                 message.createdAt());
     }

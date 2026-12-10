@@ -22,6 +22,8 @@ public final class ScriptedChatGateway implements ChatGateway {
     public final AtomicReference<String> rewriteAnswer = new AtomicReference<>();
     /** 17.6.6 时间解析调用返回的应答；null 时回显问题（默认，校验不过当作没有时间意图）。 */
     public final AtomicReference<String> timeParseAnswer = new AtomicReference<>();
+    /** 主回答的固定应答；null 时回显问题（默认）。用于验证引用范围与零命中路径。 */
+    public final AtomicReference<String> mainAnswer = new AtomicReference<>();
     public volatile boolean failRewriteCall;
     /** 非 null 时进入慢速模式：onStart+onDelta 后阻塞，直到句柄 cancel 释放（验收 5 用）。 */
     public volatile java.util.concurrent.CountDownLatch slowModeLatch;
@@ -57,7 +59,9 @@ public final class ScriptedChatGateway implements ChatGateway {
                 ? timeParseAnswer.get()
                 : isRewriteCall(request) && rewriteAnswer.get() != null
                         ? rewriteAnswer.get()
-                        : echoAnswer(request);
+                        : mainAnswer.get() != null
+                                ? mainAnswer.get()
+                                : echoAnswer(request);
         listener.onDelta(content);
         listener.onComplete(new ChatUsage(100, content.length(), "stop"));
     }

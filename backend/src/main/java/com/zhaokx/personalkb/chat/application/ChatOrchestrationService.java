@@ -37,6 +37,8 @@ public class ChatOrchestrationService {
 
     private static final Logger log = LoggerFactory.getLogger(ChatOrchestrationService.class);
     private static final String CHAT_MODEL_FALLBACK = "unknown";
+    /** 8.3 系统提示规则 1 的固定文案：零命中时不调用生成模型，直接以这句结束并落库。 */
+    static final String NO_HIT_ANSWER = "知识库中未检索到相关内容";
 
     private final ChatSessionRepository sessionRepository;
     private final ChatMessageRepository messageRepository;
@@ -92,6 +94,14 @@ public class ChatOrchestrationService {
             ChatRetrievalService.RetrievalResult retrieval =
                     retrievalService.retrieve(session.categoryIds(), question, history, now);
             sink.sendSources(retrieval.sources(), retrieval.timeFilter());
+            // docs/05 §3：零命中由服务端结束并保存，不调用生成模型（也不产生模型用量）。
+            if (retrieval.sources().isEmpty()) {
+                sink.sendDelta(NO_HIT_ANSWER, assistantId);
+                messageStore.saveCompleteAnswer(assistantId, sessionId, userMessageId, NO_HIT_ANSWER,
+                        null, null, List.of());
+                sink.sendDone(assistantId, null, requestId);
+                return;
+            }
             String systemPrompt = promptAssembler.systemPrompt(sessionService.categoryNames(session.categoryIds()));
             String finalUserMessage = promptAssembler.finalUserMessage(question, retrieval.sources(), retrieval.now());
             ChatRequest chatRequest = new ChatRequest(systemPrompt,

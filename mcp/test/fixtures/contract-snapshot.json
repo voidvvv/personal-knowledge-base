@@ -113,6 +113,16 @@
           "documentTitle": "契约夹具文档B2-备份",
           "headingPath": "备份",
           "content": "契约夹具：库B第二文档的切片"
+        },
+        {
+          "rank": 5,
+          "similarity": 0.56921,
+          "knowledgeBaseId": "11111111-1111-4111-8111-111111111111",
+          "knowledgeBaseName": "契约夹具-Java并发",
+          "documentId": "11111111-1111-4111-8111-111111111121",
+          "documentTitle": "契约夹具文档A1-并发笔记",
+          "headingPath": "并发/阈值",
+          "content": "契约夹具：阈值上方的边缘切片"
         }
       ]
     },

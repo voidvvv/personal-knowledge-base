@@ -18,6 +18,8 @@ export interface ChatCitation {
   sourceType?: string | null
   recordedAt?: string | null
   facts?: ChatFact[]
+  /** docs/05 §3：消息查询里标出这条召回资料是否在回答中被实际引用（实时流不带）。 */
+  referenced?: boolean
 }
 
 /** docs/05 §2.4：检索来源附带的可见事实（已确认，带有效区间与证据）。 */

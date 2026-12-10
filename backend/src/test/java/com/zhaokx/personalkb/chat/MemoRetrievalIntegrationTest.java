@@ -165,6 +165,31 @@ class MemoRetrievalIntegrationTest extends ChatIntegrationBase {
         assertThat(retrieve(List.of(categoryId), "体检预约电话是多少")).isEmpty();
     }
 
+    // ---------- docs/05 §3：去重移到最终 topK 之前 ----------
+
+    /**
+     * 重复候选占满 topK 时，后续有效来源仍能进来：6 条内容完全相同的备忘（同一向量轴）
+     * 先占住候选前列，第 7 条不同内容、同样有效的备忘排在后面。旧实现 SQL 先 LIMIT 5，
+     * 去重后只剩 1 条；新实现先返回候选、去重后再取 topK，第 7 条能补进结果。
+     */
+    @Test
+    void duplicateCandidates_dedupBeforeTopK_laterValidSourceStillEnters() throws Exception {
+        for (int i = 0; i < 6; i++) {
+            String duplicateId = createMemo("体检预约电话 13800000000", categoryId, null, null);
+            awaitReady(duplicateId);
+        }
+        String laterId = createMemo("体检预约电话 13911111111", categoryId, null, null);
+        awaitReady(laterId);
+
+        List<RetrievedChunk> sources = retrieve(List.of(categoryId), "体检预约电话是多少");
+        assertThat(sources).extracting(RetrievedChunk::content)
+                .contains("体检预约电话 13911111111");
+        // 6 条重复内容只留 1 条，后续那条不同内容的有效来源仍进入最终结果
+        assertThat(sources).hasSize(2);
+        assertThat(sources.stream().filter(source -> source.content().equals("体检预约电话 13800000000")).count())
+                .isEqualTo(1);
+    }
+
     // ---------- #13：相似度并列的两条，记录时间新的在前 ----------
 
     @Test

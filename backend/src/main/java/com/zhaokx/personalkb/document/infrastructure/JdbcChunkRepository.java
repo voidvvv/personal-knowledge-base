@@ -176,11 +176,13 @@ public class JdbcChunkRepository implements ChunkRepository {
                         ? null : java.sql.Timestamp.from(q.validRangeUntil()))
                 .param("historyMode", q.historyMode())
                 .param("queryEmbeddingModel", q.queryEmbeddingModel())
-                .param("topK", q.topK())
                 .query((rs, rowNum) -> new RelevantChunk(rowMapper.mapRow(rs, rowNum),
                         rs.getString("document_title"), rs.getString("category_name"), rs.getDouble("similarity"),
                         SourceType.valueOf(rs.getString("source_type")),
-                        toInstant(rs.getTimestamp("recorded_at"))))
+                        toInstant(rs.getTimestamp("recorded_at")),
+                        rs.getInt("document_version"),
+                        toInstant(rs.getTimestamp("memo_valid_from")),
+                        toInstant(rs.getTimestamp("memo_valid_until"))))
                 .list();
     }
 
@@ -300,6 +302,8 @@ public class JdbcChunkRepository implements ChunkRepository {
                                    k.content, k.char_count, k.embedding_model, d.embedding_dimensions,
                                    d.title AS document_title, c.name AS category_name, k.created_at,
                                    d.source_type, d.created_at AS recorded_at,
+                                   d.version AS document_version,
+                                   m.valid_from AS memo_valid_from, m.valid_until AS memo_valid_until,
                                    1 - (k.embedding <=> CAST(:queryVector AS vector)) AS similarity
                             FROM kb_chunk k
                             JOIN kb_document d ON d.id = k.document_id
@@ -354,14 +358,14 @@ public class JdbcChunkRepository implements ChunkRepository {
                         SELECT kept.id, kept.document_id, kept.category_id, kept.chunk_index, kept.heading_path,
                                kept.content, kept.char_count, kept.embedding_model, kept.embedding_dimensions,
                                kept.created_at, kept.document_title, kept.category_name, kept.similarity,
-                               kept.source_type, kept.recorded_at
+                               kept.source_type, kept.recorded_at,
+                               kept.document_version, kept.memo_valid_from, kept.memo_valid_until
                         FROM kept
                         WHERE kept.source_type <> 'MEMO'
                            OR CAST(:memoMax AS integer) IS NULL
                            OR NOT (SELECT has_documents FROM scope)
                            OR kept.memo_rank <= :memoMax
                         ORDER BY similarity DESC, recorded_at DESC, id ASC
-                        LIMIT :topK
                         """;
 
     private SimilarChunk mapSimilarRow(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {

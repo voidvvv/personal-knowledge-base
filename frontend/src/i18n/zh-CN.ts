@@ -131,6 +131,7 @@ export const MESSAGES = {
     citeBadgeDocument: '文档',
     citeMemoTime: '记于 {time}（北京时间）',
     citeDocTime: '入库于 {date}',
+    citeNotReferenced: '未在回答中引用',
     jumpToChunk: '查看切片',
     documentDeleted: '引用的文档已被删除，以下为回答时的内容快照',
     examplesTitle: '示例问题',

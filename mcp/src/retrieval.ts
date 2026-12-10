@@ -18,6 +18,12 @@ export interface RetrievedChunk {
   sourceType: string;
   /** 记录时间 = 文档入库时间 d.created_at（ISO 世界时字符串或 null）。 */
   recordedAt: string | null;
+  /** docs/05 §3：去重身份保留文档版本与备忘有效区间；非备忘为空。 */
+  documentVersion: number;
+  memoValidFrom: string | null;
+  memoValidUntil: string | null;
+  /** docs/05 §3：同一查询口径下的可见事实，去重身份与出参都用它。 */
+  facts: MemoFactRow[];
 }
 
 export interface MatchedCategory {
@@ -52,36 +58,40 @@ export function roundSimilarity(value: number): number {
 
 // 17.6.2 检索谓词。参数：$1 查询向量、$2 库 id 数组、$3 候选数、$4 文档阈值、
 // $5 备忘阈值、$6 备忘限额（NULL=不限）、$7 :asOf（起算型时刻与它比较）、
-// $8 范围起点、$9 范围终点（不含）、$10 topK、$11 :asOfDayStart（终止型时刻与它比较：
-// 时间点只给日期时是那天 00:00:00 北京时间，带时刻或不给时间点时等于 $7；16.9 约定表新增行）。
+// $8 范围起点、$9 范围终点（不含）、$10 :asOfDayStart（终止型时刻与它比较：
+// 时间点只给日期时是那天 00:00:00 北京时间，带时刻或不给时间点时等于 $7；16.9 约定表新增行）、
+// $11 向量模型、$12/$13 业务有效范围起止、$14 历史口径开关。
+// docs/05 §3：SQL 不再做最终 topK 截断——先返回候选，去重后再在调用侧取 topK。
 const CHUNK_SEARCH_SQL = `
 WITH nearest AS MATERIALIZED (
     SELECT k.id, k.document_id, k.category_id, k.heading_path,
            k.content, d.title AS document_title, c.name AS category_name,
            d.source_type, d.created_at AS recorded_at,
+           d.version AS document_version,
+           m.valid_from AS memo_valid_from, m.valid_until AS memo_valid_until,
            1 - (k.embedding <=> CAST($1 AS vector)) AS similarity
     FROM kb_chunk k
     JOIN kb_document d ON d.id = k.document_id
     JOIN kb_category c ON c.id = k.category_id
     LEFT JOIN kb_memo m ON m.document_id = d.id
     WHERE k.category_id = ANY(CAST($2 AS uuid[]))
-      AND (CAST($12 AS text) IS NULL OR k.embedding_model = CAST($12 AS text))
+      AND (CAST($11 AS text) IS NULL OR k.embedding_model = CAST($11 AS text))
       AND (d.source_type <> 'MEMO' OR (
             m.archived_at IS NULL
         AND d.published_ingest_revision = d.ingest_revision
         AND (
-            ((CAST($13 AS timestamptz) IS NOT NULL OR CAST($14 AS timestamptz) IS NOT NULL)
-             AND (CAST($14 AS timestamptz) IS NULL OR m.valid_from IS NULL
-                  OR m.valid_from < CAST($14 AS timestamptz))
-             AND (CAST($13 AS timestamptz) IS NULL OR m.valid_until IS NULL
-                  OR m.valid_until > CAST($13 AS timestamptz))
-             AND (m.superseded_by IS NULL OR m.superseded_at > CAST($13 AS timestamptz)))
+            ((CAST($12 AS timestamptz) IS NOT NULL OR CAST($13 AS timestamptz) IS NOT NULL)
+             AND (CAST($13 AS timestamptz) IS NULL OR m.valid_from IS NULL
+                  OR m.valid_from < CAST($13 AS timestamptz))
+             AND (CAST($12 AS timestamptz) IS NULL OR m.valid_until IS NULL
+                  OR m.valid_until > CAST($12 AS timestamptz))
+             AND (m.superseded_by IS NULL OR m.superseded_at > CAST($12 AS timestamptz)))
             OR
-            ((CAST($13 AS timestamptz) IS NULL AND CAST($14 AS timestamptz) IS NULL)
-             AND (CAST($15 AS boolean) IS TRUE OR d.created_at <= CAST($7 AS timestamptz))
+            ((CAST($12 AS timestamptz) IS NULL AND CAST($13 AS timestamptz) IS NULL)
+             AND (CAST($14 AS boolean) IS TRUE OR d.created_at <= CAST($7 AS timestamptz))
              AND (m.valid_from   IS NULL OR m.valid_from   <= CAST($7 AS timestamptz))
-             AND (m.valid_until IS NULL OR m.valid_until >  CAST($11 AS timestamptz))
-             AND (m.superseded_by IS NULL OR m.superseded_at > CAST($11 AS timestamptz)))
+             AND (m.valid_until IS NULL OR m.valid_until >  CAST($10 AS timestamptz))
+             AND (m.superseded_by IS NULL OR m.superseded_at > CAST($10 AS timestamptz)))
         )))
       AND (CAST($8 AS timestamptz) IS NULL OR d.created_at >= CAST($8 AS timestamptz))
       AND (CAST($9 AS timestamptz) IS NULL OR d.created_at <  CAST($9 AS timestamptz))
@@ -103,14 +113,14 @@ kept AS MATERIALIZED (
        OR (n.source_type = 'MEMO' AND n.similarity >= $5)
 )
 SELECT id, document_id, category_id, heading_path, content,
-       document_title, category_name, source_type, recorded_at, similarity
+       document_title, category_name, source_type, recorded_at, similarity,
+       document_version, memo_valid_from, memo_valid_until
 FROM kept
 WHERE source_type <> 'MEMO'
    OR CAST($6 AS integer) IS NULL
    OR NOT (SELECT has_documents FROM scope)
    OR memo_rank <= CAST($6 AS integer)
-ORDER BY similarity DESC, recorded_at DESC, id ASC
-LIMIT $10`;
+ORDER BY similarity DESC, recorded_at DESC, id ASC`;
 
 const MATCH_SQL = `
 WITH nearest AS MATERIALIZED (
@@ -163,7 +173,8 @@ export interface SearchParams {
   historyMode?: boolean;
 }
 
-/** 多库向量检索：事务内 SET LOCAL + 物化 CTE，输出已按 16.9 排序。 */
+/** 多库向量检索：事务内 SET LOCAL + 物化 CTE，输出已按 16.9 排序。
+ * docs/05 §3：SQL 只返回候选；先挂可见事实、按「内容 + 事实/版本/区间」去重，再取 topK。 */
 export async function searchChunksInCategories(client: DbClient, params: SearchParams): Promise<RetrievedChunk[]> {
   try {
     return await withRetrievalTransaction(client, async () => {
@@ -179,14 +190,34 @@ export async function searchChunksInCategories(client: DbClient, params: SearchP
         params.asOf,
         params.rangeFrom,
         params.rangeUntil,
-        params.topK,
         asOfDayStart,
         params.embeddingModel ?? null,
         params.validRangeFrom ?? null,
         params.validRangeUntil ?? null,
         params.historyMode ?? false,
       ]);
-      return dedupAndRank(rows.map(mapChunkRow));
+      const mapped = rows.map(mapChunkRow);
+      const memoDocumentIds = [...new Set(mapped
+        .filter((row) => row.sourceType === 'MEMO')
+        .map((row) => row.documentId))];
+      const facts = memoDocumentIds.length === 0
+        ? []
+        : await findMemoFacts(client, {
+          documentIds: memoDocumentIds,
+          asOf: params.asOf,
+          validFrom: params.validRangeFrom ?? null,
+          validUntil: params.validRangeUntil ?? null,
+        });
+      const factsByDocument = new Map<string, MemoFactRow[]>();
+      for (const fact of facts) {
+        const list = factsByDocument.get(fact.documentId) ?? [];
+        list.push(fact);
+        factsByDocument.set(fact.documentId, list);
+      }
+      return dedupAndRank(mapped.map((row) => ({
+        ...row,
+        facts: factsByDocument.get(row.documentId) ?? [],
+      })), params.topK);
     });
   } catch (error: unknown) {
     if (error instanceof ToolError) {
@@ -207,6 +238,9 @@ interface ChunkRow {
   source_type: string;
   recorded_at: Date | null;
   similarity: number;
+  document_version: number;
+  memo_valid_from: Date | null;
+  memo_valid_until: Date | null;
 }
 
 function mapChunkRow(row: ChunkRow): RetrievedChunk {
@@ -221,23 +255,46 @@ function mapChunkRow(row: ChunkRow): RetrievedChunk {
     content: String(row.content),
     sourceType: String(row.source_type),
     recordedAt: row.recorded_at === null ? null : row.recorded_at.toISOString(),
+    documentVersion: Number(row.document_version ?? 0),
+    memoValidFrom: row.memo_valid_from === null ? null : new Date(row.memo_valid_from).toISOString(),
+    memoValidUntil: row.memo_valid_until === null ? null : new Date(row.memo_valid_until).toISOString(),
+    facts: [],
   };
 }
 
-/** 16.9 去重（17.6.5）：内容相同只留输入顺序里的第一条，保序去重；函数本身不改。 */
-export function dedupAndRank(rows: readonly RetrievedChunk[]): RetrievedChunk[] {
+/**
+ * docs/05 §3 去重身份：普通文档按内容（16.9 原口径）；备忘额外带文档版本、业务有效区间
+ * 与可见事实 id，同一段文案代表不同事实/版本/区间时不会被抹掉。
+ */
+export function dedupKey(row: RetrievedChunk): string {
+  if (row.sourceType !== 'MEMO') {
+    return row.content;
+  }
+  const factIds = row.facts.map((fact) => fact.factId).sort().join(',');
+  return `${row.content}|v${row.documentVersion}|f${row.memoValidFrom ?? ''}|u${row.memoValidUntil ?? ''}|facts:${factIds}`;
+}
+
+/**
+ * 16.9 去重（17.6.5）：按去重身份只留输入顺序里的第一条；topK 为空时不截断。
+ * docs/05 §3：调用方在最终 topK 之前调用它（SQL 不再先截断）。
+ */
+export function dedupAndRank(rows: readonly RetrievedChunk[], topK?: number): RetrievedChunk[] {
   const seen = new Set<string>();
   const result: RetrievedChunk[] = [];
   for (const row of rows) {
-    if (!seen.has(row.content)) {
-      seen.add(row.content);
+    if (!seen.has(dedupKey(row))) {
+      seen.add(dedupKey(row));
       result.push({ ...row, rank: result.length + 1 });
+      if (topK !== undefined && result.length >= topK) {
+        break;
+      }
     }
   }
   return result;
 }
 
-export interface MatchParams {  queryVector: readonly number[];
+export interface MatchParams {
+  queryVector: readonly number[];
   topN: number;
   minSimilarity: number;
   /** docs/05 §2.6：描述向量也按模型隔离；null/省略时不隔离。 */
