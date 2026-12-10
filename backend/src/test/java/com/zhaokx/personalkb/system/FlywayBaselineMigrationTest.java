@@ -130,7 +130,7 @@ class FlywayBaselineMigrationTest {
                 startApp(url, "--FLYWAY_BASELINE_ON_MIGRATE=true", "--FLYWAY_BASELINE_VERSION=3");
         try {
             List<String[]> history = readHistory(url);
-            assertThat(history).hasSize(13);
+            assertThat(history).hasSize(14);
             assertThat(history.get(1)[0]).isEqualTo("4");
             assertThat(history.get(1)[1]).isEqualTo("SQL");
             assertThat(history.get(2)[0]).isEqualTo("5");
@@ -155,6 +155,8 @@ class FlywayBaselineMigrationTest {
             assertThat(history.get(11)[1]).isEqualTo("SQL");
             assertThat(history.get(12)[0]).isEqualTo("15");
             assertThat(history.get(12)[1]).isEqualTo("SQL");
+            assertThat(history.get(13)[0]).isEqualTo("16");
+            assertThat(history.get(13)[1]).isEqualTo("SQL");
             assertThat(history.get(0)[0]).isEqualTo("3");
             assertThat(history.get(0)[1]).isEqualTo("BASELINE");
             // 基线之后只追加比基线新的迁移（v2 起含 V5/V6，v3 起含 V7/V8），绝不重放 V1-V3
@@ -198,7 +200,7 @@ class FlywayBaselineMigrationTest {
         ConfigurableApplicationContext ctx = startApp(url);
         try {
             List<String[]> history = readHistory(url);
-            assertThat(history).hasSize(16);
+            assertThat(history).hasSize(17);
             assertThat(history.get(0)[1]).isEqualTo("SCHEMA");
             assertThat(history.get(1)[0]).isEqualTo("1");
             assertThat(history.get(2)[0]).isEqualTo("2");
@@ -215,6 +217,7 @@ class FlywayBaselineMigrationTest {
             assertThat(history.get(13)[0]).isEqualTo("13");
             assertThat(history.get(14)[0]).isEqualTo("14");
             assertThat(history.get(15)[0]).isEqualTo("15");
+            assertThat(history.get(16)[0]).isEqualTo("16");
             assertThat(countRows(url, "public.kb_mcp_token")).isZero();
             assertThat(countRows(url, "public.kb_mcp_call_log")).isZero();
             assertThat(countRows(url, "public.kb_category")).isEqualTo(2);

@@ -117,9 +117,11 @@ class MemoRetrievalIntegrationTest extends ChatIntegrationBase {
         assertThat(sources).extracting(RetrievedChunk::documentId)
                 .containsExactly(UUID.fromString(newMemo), UUID.fromString(oldMemo));
 
-        // 到了生效时间（SQL 拨时间）→ 能搜到
+        // 到了生效时间（SQL 拨时间；同步已发布元数据）→ 能搜到
         jdbc.sql("UPDATE kb_memo SET valid_from = now() - interval '1 hour' WHERE document_id = :id")
                 .param("id", UUID.fromString(notStarted)).update();
+        jdbc.sql("UPDATE kb_document SET published_memo_valid_from = now() - interval '1 hour'"
+                + " WHERE id = :id").param("id", UUID.fromString(notStarted)).update();
         sources = retrieve(List.of(categoryId), "体检预约电话是多少");
         assertThat(sources).extracting(RetrievedChunk::documentId)
                 .contains(UUID.fromString(newMemo), UUID.fromString(notStarted));
@@ -139,13 +141,17 @@ class MemoRetrievalIntegrationTest extends ChatIntegrationBase {
         List<RetrievedChunk> before = retrieve(List.of(categoryId), "体检联系人是谁");
         assertThat(before).extracting(RetrievedChunk::documentId)
                 .containsExactly(UUID.fromString(oldMemo));
-        // 把时间拨到下周之后（valid_until 过去、valid_from 过去）
+        // 把时间拨到下周之后（valid_until 过去、valid_from 过去；同步已发布元数据）
         jdbc.sql("UPDATE kb_memo SET valid_until = now() - interval '1 hour',"
                 + " updated_at = now() WHERE document_id = :id")
                 .param("id", UUID.fromString(oldMemo)).update();
+        jdbc.sql("UPDATE kb_document SET published_memo_valid_until = now() - interval '1 hour'"
+                + " WHERE id = :id").param("id", UUID.fromString(oldMemo)).update();
         jdbc.sql("UPDATE kb_memo SET valid_from = now() - interval '1 hour',"
                 + " updated_at = now() WHERE document_id = :id")
                 .param("id", UUID.fromString(newMemo)).update();
+        jdbc.sql("UPDATE kb_document SET published_memo_valid_from = now() - interval '1 hour'"
+                + " WHERE id = :id").param("id", UUID.fromString(newMemo)).update();
         List<RetrievedChunk> after = retrieve(List.of(categoryId), "体检联系人是谁");
         assertThat(after).extracting(RetrievedChunk::documentId)
                 .containsExactly(UUID.fromString(newMemo));

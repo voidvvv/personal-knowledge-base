@@ -119,5 +119,13 @@ class FlywayMigrationTest extends AbstractIntegrationTest {
         assertThat(factRevisionColumns).contains("fact_id", "revision_no", "action",
                 "previous_valid_from", "previous_valid_until", "previous_status",
                 "new_valid_from", "new_valid_until", "new_status", "recorded_at");
+
+        // docs/05 §2.9 复审阻塞项 2（V16）：已发布版本的标题/版本/备忘元数据快照。
+        List<String> publishedColumns = jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_name = 'kb_document'",
+                String.class);
+        assertThat(publishedColumns).contains("published_title", "published_version",
+                "published_memo_kind", "published_memo_valid_from", "published_memo_valid_until",
+                "published_memo_occurred_at");
     }
 }

@@ -193,6 +193,18 @@ async function insertFixtureData(client: pg.Client, fixture: ContractFixture): P
         [memo.documentId, memo.content, memo.validFrom, memo.validUntil, memo.supersededBy, memo.supersededAt],
       );
     }
+    // docs/05 §2.9：夹具文档都是 READY，已发布元数据快照与当前值一致。
+    await client.query(`
+      UPDATE kb_document d
+      SET published_title = d.title, published_version = d.version,
+          published_memo_kind = m.kind,
+          published_memo_valid_from = m.valid_from,
+          published_memo_valid_until = m.valid_until,
+          published_memo_occurred_at = m.occurred_at
+      FROM kb_memo m WHERE m.document_id = d.id`);
+    await client.query(`
+      UPDATE kb_document SET published_title = title, published_version = version
+      WHERE published_version IS NULL`);
     for (const chunk of fixture.chunks) {
       await client.query(
         'INSERT INTO kb_chunk (id, document_id, category_id, chunk_index, heading_path, content, char_count, embedding, embedding_model) VALUES ($1, $2, $3, $4, $5, $6, $7, CAST($8 AS vector), $9)',

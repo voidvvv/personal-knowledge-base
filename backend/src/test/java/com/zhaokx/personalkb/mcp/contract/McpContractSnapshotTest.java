@@ -71,7 +71,12 @@ class McpContractSnapshotTest {
             Map.entry("s21", List.of(memoDoc(13))),
             Map.entry("s22", List.of()),
             Map.entry("s23", List.of(memoDoc(13))),
-            Map.entry("s24", List.of()));
+            Map.entry("s24", List.of()),
+            // 业务有效范围只有一端（复审阻塞项 3）：开放起点要包含已被取代的 M4；
+            // 起点恰好等于 M4.supersededAt、终点恰好等于 M3.validFrom 时按半开区间排除。
+            Map.entry("s25", List.of(memoDoc(1), memoDoc(2), memoDoc(4))),
+            Map.entry("s26", List.of(memoDoc(1), memoDoc(3))),
+            Map.entry("s27", List.of(memoDoc(1), memoDoc(2), memoDoc(4))));
 
     private static String memoDoc(int n) {
         return "44444444-4444-4444-8444-4444444444" + (n < 10 ? "0" + n : String.valueOf(n)) + "#";
@@ -146,7 +151,8 @@ class McpContractSnapshotTest {
                     "db/migration/V12__memo_occurred_at.sql",
                     "db/migration/V13__memo_revision_key.sql",
                     "db/migration/V14__chunk_ingest_revision.sql",
-                    "db/migration/V15__memo_fact_revision.sql")) {
+                    "db/migration/V15__memo_fact_revision.sql",
+                    "db/migration/V16__published_metadata.sql")) {
                 st.execute(readClasspathText(script));
             }
         }
@@ -162,6 +168,7 @@ class McpContractSnapshotTest {
         }
     }
     /** 夹具数据：与 TS 侧 insertFixtureData 同一套 INSERT（向量走同一字面量算法）。 */
+    @SuppressWarnings("checkstyle:MethodLength")
     private void insertFixtureData(String url, JsonNode fixture) throws Exception {
         try (Connection conn = DriverManager.getConnection(url, POSTGRES.getUsername(), POSTGRES.getPassword());
                 Statement st = conn.createStatement()) {
@@ -192,6 +199,20 @@ class McpContractSnapshotTest {
                         + "', " + sqlLiteral(m, "validFrom") + ", " + sqlLiteral(m, "validUntil") + ", "
                         + sqlLiteral(m, "supersededBy") + ", " + sqlLiteral(m, "supersededAt") + ")");
             }
+            // docs/05 §2.9：夹具文档都是 READY，已发布元数据快照与当前值一致。
+            st.execute("""
+                    UPDATE kb_document d
+                    SET published_title = d.title, published_version = d.version,
+                        published_memo_kind = m.kind,
+                        published_memo_valid_from = m.valid_from,
+                        published_memo_valid_until = m.valid_until,
+                        published_memo_occurred_at = m.occurred_at
+                    FROM kb_memo m WHERE m.document_id = d.id
+                    """);
+            st.execute("""
+                    UPDATE kb_document SET published_title = title, published_version = version
+                    WHERE published_version IS NULL
+                    """);
             for (JsonNode k : fixture.path("chunks")) {
                 st.execute("INSERT INTO kb_chunk (id, document_id, category_id, chunk_index, heading_path,"
                         + " content, char_count, embedding, embedding_model) VALUES ('" + k.path("id").asString()

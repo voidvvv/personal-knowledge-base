@@ -131,7 +131,8 @@ public class JdbcChunkRepository implements ChunkRepository {
                         WITH nearest AS MATERIALIZED (
                             SELECT k.id, k.document_id, k.category_id, k.chunk_index, k.heading_path,
                                    k.content, k.char_count, k.embedding_model, d.embedding_dimensions,
-                                   d.title AS document_title, c.name AS category_name, k.created_at,
+                                   COALESCE(d.published_title, d.title) AS document_title,
+                                   c.name AS category_name, k.created_at,
                                    d.created_at AS recorded_at,
                                    1 - (k.embedding <=> CAST(:queryVector AS vector)) AS similarity%s
                             FROM kb_chunk k
@@ -269,24 +270,42 @@ public class JdbcChunkRepository implements ChunkRepository {
                 .list();
     }
 
-    /** 17.10 第 2 行 includeInvalid=true 时的备忘维度列（17.3 四态判定）。 */    private static final String SIMILAR_MEMO_COLUMNS = """
+    /** 17.10 第 2 行 includeInvalid=true 时的备忘维度列（17.3 四态判定，读已发布元数据）。 */
+    private static final String SIMILAR_MEMO_COLUMNS = """
                 , CASE WHEN d.source_type = 'MEMO' THEN
-                    CASE WHEN m.superseded_by IS NOT NULL THEN 'SUPERSEDED'
-                         WHEN m.valid_until IS NOT NULL AND m.valid_until <= :asOf THEN 'EXPIRED'
-                         WHEN m.valid_from IS NOT NULL AND m.valid_from > :asOf THEN 'NOT_STARTED'
-                         ELSE 'VALID' END
+                    CASE WHEN d.published_version IS NOT NULL
+                         THEN CASE WHEN m.superseded_by IS NOT NULL THEN 'SUPERSEDED'
+                                   WHEN d.published_memo_valid_until IS NOT NULL
+                                        AND d.published_memo_valid_until <= :asOf THEN 'EXPIRED'
+                                   WHEN d.published_memo_valid_from IS NOT NULL
+                                        AND d.published_memo_valid_from > :asOf THEN 'NOT_STARTED'
+                                   ELSE 'VALID' END
+                         ELSE CASE WHEN m.superseded_by IS NOT NULL THEN 'SUPERSEDED'
+                                   WHEN m.valid_until IS NOT NULL AND m.valid_until <= :asOf THEN 'EXPIRED'
+                                   WHEN m.valid_from IS NOT NULL AND m.valid_from > :asOf THEN 'NOT_STARTED'
+                                   ELSE 'VALID' END
+                    END
                   END AS memo_status
-                , m.valid_from AS memo_valid_from, m.valid_until AS memo_valid_until
+                , CASE WHEN d.published_version IS NOT NULL
+                       THEN d.published_memo_valid_from ELSE m.valid_from END AS memo_valid_from
+                , CASE WHEN d.published_version IS NOT NULL
+                       THEN d.published_memo_valid_until ELSE m.valid_until END AS memo_valid_until
                 , m.superseded_by AS memo_superseded_by
                 """;
 
-    /** 17.10 第 2 行 默认的有效性条件（includeInvalid=false）。 */
+    /** 17.10 第 2 行 默认的有效性条件（includeInvalid=false，读已发布元数据）。 */
     private static final String SIMILAR_VALIDITY = """
 
                   AND (d.source_type <> 'MEMO' OR (
                         d.created_at <= :asOf
-                    AND (m.valid_from   IS NULL OR m.valid_from   <= :asOf)
-                    AND (m.valid_until IS NULL OR m.valid_until >  :asOf)
+                    AND ((CASE WHEN d.published_version IS NOT NULL
+                               THEN d.published_memo_valid_from ELSE m.valid_from END) IS NULL
+                         OR (CASE WHEN d.published_version IS NOT NULL
+                                  THEN d.published_memo_valid_from ELSE m.valid_from END) <= :asOf)
+                    AND ((CASE WHEN d.published_version IS NOT NULL
+                               THEN d.published_memo_valid_until ELSE m.valid_until END) IS NULL
+                         OR (CASE WHEN d.published_version IS NOT NULL
+                                  THEN d.published_memo_valid_until ELSE m.valid_until END) > :asOf)
                     AND (m.superseded_by IS NULL OR m.superseded_at > :asOf)))
                   """;
 
@@ -307,11 +326,19 @@ public class JdbcChunkRepository implements ChunkRepository {
                         WITH nearest AS MATERIALIZED (
                             SELECT k.id, k.document_id, k.category_id, k.chunk_index, k.heading_path,
                                    k.content, k.char_count, k.embedding_model, d.embedding_dimensions,
-                                   d.title AS document_title, c.name AS category_name, k.created_at,
+                                   COALESCE(d.published_title, d.title) AS document_title,
+                                   c.name AS category_name, k.created_at,
                                    d.source_type, d.created_at AS recorded_at,
-                                   d.version AS document_version,
-                                   m.valid_from AS memo_valid_from, m.valid_until AS memo_valid_until,
-                                   m.occurred_at AS memo_occurred_at,
+                                   COALESCE(d.published_version, d.version) AS document_version,
+                                   CASE WHEN d.published_version IS NOT NULL
+                                        THEN d.published_memo_valid_from ELSE m.valid_from END
+                                       AS memo_valid_from,
+                                   CASE WHEN d.published_version IS NOT NULL
+                                        THEN d.published_memo_valid_until ELSE m.valid_until END
+                                       AS memo_valid_until,
+                                   CASE WHEN d.published_version IS NOT NULL
+                                        THEN d.published_memo_occurred_at ELSE m.occurred_at END
+                                       AS memo_occurred_at,
                                    1 - (k.embedding <=> CAST(:queryVector AS vector)) AS similarity
                             FROM kb_chunk k
                             JOIN kb_document d ON d.id = k.document_id
@@ -331,11 +358,16 @@ public class JdbcChunkRepository implements ChunkRepository {
                                   -- 也不能先占掉候选名额（未知事件时间不占事件候选配额）。
                                   AND d.source_type = 'MEMO'
                                   AND m.archived_at IS NULL
-                                  AND m.occurred_at IS NOT NULL
+                                  AND (CASE WHEN d.published_version IS NOT NULL
+                                            THEN d.published_memo_occurred_at ELSE m.occurred_at END) IS NOT NULL
                                   AND (CAST(:occurredUntil AS timestamptz) IS NULL
-                                       OR m.occurred_at < CAST(:occurredUntil AS timestamptz))
+                                       OR (CASE WHEN d.published_version IS NOT NULL
+                                                THEN d.published_memo_occurred_at ELSE m.occurred_at END)
+                                          < CAST(:occurredUntil AS timestamptz))
                                   AND (CAST(:occurredFrom AS timestamptz) IS NULL
-                                       OR m.occurred_at >= CAST(:occurredFrom AS timestamptz))
+                                       OR (CASE WHEN d.published_version IS NOT NULL
+                                                THEN d.published_memo_occurred_at ELSE m.occurred_at END)
+                                          >= CAST(:occurredFrom AS timestamptz))
                                   AND m.superseded_by IS NULL
                                 )
                                 OR
@@ -348,19 +380,42 @@ public class JdbcChunkRepository implements ChunkRepository {
                                         ((CAST(:validRangeFrom AS timestamptz) IS NOT NULL
                                           OR CAST(:validRangeUntil AS timestamptz) IS NOT NULL)
                                          AND (CAST(:validRangeUntil AS timestamptz) IS NULL
-                                              OR m.valid_from IS NULL
-                                              OR m.valid_from < CAST(:validRangeUntil AS timestamptz))
+                                              OR (CASE WHEN d.published_version IS NOT NULL
+                                                       THEN d.published_memo_valid_from
+                                                       ELSE m.valid_from END) IS NULL
+                                              OR (CASE WHEN d.published_version IS NOT NULL
+                                                       THEN d.published_memo_valid_from
+                                                       ELSE m.valid_from END)
+                                                 < CAST(:validRangeUntil AS timestamptz))
                                          AND (CAST(:validRangeFrom AS timestamptz) IS NULL
-                                              OR m.valid_until IS NULL
-                                              OR m.valid_until > CAST(:validRangeFrom AS timestamptz))
-                                         AND (m.superseded_by IS NULL
+                                              OR (CASE WHEN d.published_version IS NOT NULL
+                                                       THEN d.published_memo_valid_until
+                                                       ELSE m.valid_until END) IS NULL
+                                              OR (CASE WHEN d.published_version IS NOT NULL
+                                                       THEN d.published_memo_valid_until
+                                                       ELSE m.valid_until END)
+                                                 > CAST(:validRangeFrom AS timestamptz))
+                                         -- 只有范围终点（起点为空）时不能写成 superseded_at > NULL：
+                                         -- 开放起点应包含“当时有效、后来被取代”的记录。
+                                         AND (CAST(:validRangeFrom AS timestamptz) IS NULL
+                                              OR m.superseded_by IS NULL
                                               OR m.superseded_at > CAST(:validRangeFrom AS timestamptz)))
                                         OR
                                         ((CAST(:validRangeFrom AS timestamptz) IS NULL
                                           AND CAST(:validRangeUntil AS timestamptz) IS NULL)
                                          AND (:historyMode = TRUE OR d.created_at <= :asOf)
-                                         AND (m.valid_from   IS NULL OR m.valid_from   <= :asOf)
-                                         AND (m.valid_until IS NULL OR m.valid_until >  :asOfDayStart)
+                                         AND ((CASE WHEN d.published_version IS NOT NULL
+                                                    THEN d.published_memo_valid_from
+                                                    ELSE m.valid_from END) IS NULL
+                                              OR (CASE WHEN d.published_version IS NOT NULL
+                                                       THEN d.published_memo_valid_from
+                                                       ELSE m.valid_from END) <= :asOf)
+                                         AND ((CASE WHEN d.published_version IS NOT NULL
+                                                    THEN d.published_memo_valid_until
+                                                    ELSE m.valid_until END) IS NULL
+                                              OR (CASE WHEN d.published_version IS NOT NULL
+                                                       THEN d.published_memo_valid_until
+                                                       ELSE m.valid_until END) > :asOfDayStart)
                                          AND (m.superseded_by IS NULL OR m.superseded_at > :asOfDayStart))
                                     )))
                                 )

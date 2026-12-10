@@ -174,6 +174,11 @@ public class JdbcDocumentRepository implements DocumentRepository {
                     char_count = :charCount, chunk_count = :chunkCount,
                     embedding_model = :embeddingModel, embedding_dimensions = :embeddingDimensions,
                     published_ingest_revision = :expectedRevision,
+                    published_title = title, published_version = version,
+                    published_memo_kind = (SELECT kind FROM kb_memo WHERE document_id = :id),
+                    published_memo_valid_from = (SELECT valid_from FROM kb_memo WHERE document_id = :id),
+                    published_memo_valid_until = (SELECT valid_until FROM kb_memo WHERE document_id = :id),
+                    published_memo_occurred_at = (SELECT occurred_at FROM kb_memo WHERE document_id = :id),
                     processed_at = now(), updated_at = now()
                 WHERE id = :id AND status = 'PROCESSING' AND processing_attempts = :expectedAttempts
                   AND ingest_revision = :expectedRevision

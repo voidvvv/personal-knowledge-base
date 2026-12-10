@@ -38,6 +38,8 @@ class MemoSimilarApiIntegrationTest extends AbstractIntegrationTest {
         awaitReady(expired);
         jdbcClient.sql("UPDATE kb_memo SET valid_until = now() - interval '1 hour' WHERE document_id = ?::uuid")
                 .param(expired).update();
+        jdbcClient.sql("UPDATE kb_document SET published_memo_valid_until = now() - interval '1 hour'"
+                + " WHERE id = ?::uuid").param(expired).update();
         String valid2 = createMemo("体检预约电话 13700000000", categoryId);
         awaitReady(valid2);
         String validChunk = chunkIdOf(valid);

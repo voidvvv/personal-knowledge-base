@@ -1,6 +1,7 @@
 package com.zhaokx.personalkb.chat;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -37,6 +38,9 @@ class MemoLifecycleRetrievalIntegrationTest extends ChatIntegrationBase {
 
     @Autowired
     private com.zhaokx.personalkb.document.application.DocumentProcessingService processingService;
+
+    @Autowired
+    private com.zhaokx.personalkb.document.domain.ChunkRepository chunkRepository;
 
     private double[] queryVector(String question) {
         return embeddingGateway.embed(java.util.List.of(question)).vectors().getFirst();
@@ -128,51 +132,125 @@ class MemoLifecycleRetrievalIntegrationTest extends ChatIntegrationBase {
     // ---------- docs/05 §2.9：编辑/重向量化期间保住最后已发布版本 ----------
 
     @Test
-    void editWhileReembedding_keepsLastPublishedVersion_failureStillSearchable_switchOnPublish() throws Exception {
-        String memoId = createMemo("体检预约电话 13800000000 王工");
+    @SuppressWarnings("checkstyle:MethodLength")
+    void editWhileReembedding_keepsLastPublishedContentAndMetadata_switchOnPublish() throws Exception {
+        Instant oldFrom = Instant.now().minusSeconds(86400 * 2).truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+        Instant oldUntil = Instant.now().plusSeconds(86400 * 2).truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+        Instant newUntil = Instant.now().plusSeconds(86400 * 4).truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+        Instant oldOccurred = Instant.parse("2026-10-10T02:00:00Z");
+        Instant newOccurred = Instant.parse("2026-12-12T02:00:00Z");
+        String oldTitle = "体检预约电话 13800000000 王工";
+        String newTitle = "体检预约电话 13911111111 李工";
+        String memoId = createMemo(oldTitle, oldFrom, oldUntil, oldOccurred);
         awaitReady(memoId);
         UUID id = UUID.fromString(memoId);
         // 模拟“修改事务已提交、后台还没写新切片”：只改文档行/正文与版本/入库代号（不触发异步入队）
         assertThat(jdbc.sql("""
                         UPDATE kb_document SET status = 'PENDING', error_code = NULL, error_message = NULL,
-                            title = '体检预约电话 13911111111 李工', processing_attempts = 0,
+                            title = :title, processing_attempts = 0,
                             ingest_revision = ingest_revision + 1, version = version + 1, updated_at = now()
                         WHERE id = :id AND source_type = 'MEMO' AND version = 0
-                        """).param("id", id).update()).isEqualTo(1);
-        jdbc.sql("UPDATE kb_memo SET content = '体检预约电话 13911111111 李工', updated_at = now()"
-                        + " WHERE document_id = :id")
-                .param("id", id).update();
+                        """).param("id", id).param("title", newTitle).update()).isEqualTo(1);
+        jdbc.sql("""
+                        UPDATE kb_memo SET content = :content, occurred_at = :occurredAt,
+                            valid_from = :validFrom, valid_until = :validUntil, updated_at = now()
+                        WHERE document_id = :id
+                        """).param("id", id).param("content", newTitle)
+                .param("occurredAt", java.sql.Timestamp.from(newOccurred))
+                .param("validFrom", java.sql.Timestamp.from(oldFrom))
+                .param("validUntil", java.sql.Timestamp.from(newUntil))
+                .update();
 
-        // 旧发布切片还在：旧内容仍可检索，新内容还搜不到
+        // 旧发布切片还在：内容与随版本生效的元数据都必须是旧版本
         assertThat(jdbc.sql("SELECT count(*) FROM kb_chunk WHERE document_id = :id AND ingest_revision = 0")
                 .param("id", id).query(Long.class).single()).isEqualTo(1);
         assertThat(retrieve(List.of(categoryId), "体检预约电话是多少"))
                 .extracting(RetrievedChunk::content)
-                .containsExactly("体检预约电话 13800000000 王工");
+                .containsExactly(oldTitle);
+        assertThat(retrieve(List.of(categoryId), "体检预约电话是多少"))
+                .extracting(RetrievedChunk::documentTitle)
+                .containsExactly(oldTitle);
+        var oldRows = relevantRows("体检预约电话是多少");
+        assertThat(oldRows).hasSize(1);
+        assertThat(oldRows.getFirst().documentVersion()).isZero();
+        assertThat(oldRows.getFirst().memoValidUntil()).isEqualTo(oldUntil);
+        assertThat(oldRows.getFirst().memoOccurredAt()).isEqualTo(oldOccurred);
 
-        // 向量化失败（状态 FAILED）：旧版本依然可检索
+        // 向量化失败（状态 FAILED）：旧内容与旧元数据依然可检索
         jdbc.sql("UPDATE kb_document SET status = 'FAILED' WHERE id = :id").param("id", id).update();
         assertThat(retrieve(List.of(categoryId), "体检预约电话是多少"))
                 .extracting(RetrievedChunk::content)
-                .containsExactly("体检预约电话 13800000000 王工");
+                .containsExactly(oldTitle);
+        assertThat(relevantRows("体检预约电话是多少").getFirst().memoOccurredAt()).isEqualTo(oldOccurred);
 
-        // 后台重试成功、原子切换：新内容替换旧切片，旧内容不再命中
+        // 后台重试成功、原子切换：内容、标题、版本、有效期、事件时间一起切换
         jdbc.sql("UPDATE kb_document SET status = 'PENDING', processing_attempts = 0 WHERE id = :id")
                 .param("id", id).update();
         processingService.process(id);
         assertThat(retrieve(List.of(categoryId), "体检预约电话是多少"))
-                .extracting(RetrievedChunk::content)
-                .containsExactly("体检预约电话 13911111111 李工");
+                .extracting(RetrievedChunk::content, RetrievedChunk::documentTitle)
+                .containsExactly(tuple(newTitle, newTitle));
+        var newRows = relevantRows("体检预约电话是多少");
+        assertThat(newRows).hasSize(1);
+        assertThat(newRows.getFirst().documentVersion()).isEqualTo(1);
+        assertThat(newRows.getFirst().memoValidUntil()).isEqualTo(newUntil);
+        assertThat(newRows.getFirst().memoOccurredAt()).isEqualTo(newOccurred);
         assertThat(jdbc.sql("SELECT count(*) FROM kb_chunk WHERE document_id = :id").param("id", id)
                 .query(Long.class).single()).isEqualTo(1);
         assertThat(jdbc.sql("SELECT published_ingest_revision = ingest_revision FROM kb_document WHERE id = :id")
                 .param("id", id).query(Boolean.class).single()).isTrue();
     }
 
-    private String createMemo(String content) throws Exception {
-        MvcResult result = mockMvc.perform(post("/api/v1/memos").with(nextIp())
+    // ---------- docs/05 §2.9：显式有效期修改立即覆盖已发布元数据 ----------
+
+    @Test
+    void updateValidity_isImmediateForPublishedChunks() throws Exception {
+        String memoId = createMemo("体检预约电话 13800000000 王工", null,
+                Instant.now().plusSeconds(86400 * 2), null);
+        awaitReady(memoId);
+        assertThat(retrieve(List.of(categoryId), "体检预约电话是多少")).hasSize(1);
+
+        // 显式改成已过期：不重新向量化，下一次检索立即看不到
+        mockMvc.perform(put("/api/v1/memos/" + memoId + "/validity").with(nextIp())
                         .contentType("application/json")
-                        .content("{\"content\":\"" + content + "\",\"categoryId\":\"" + categoryId + "\"}"))
+                        .content("{\"validUntil\":\"2020-01-01\"}"))
+                .andExpect(status().isOk());
+        assertThat(retrieve(List.of(categoryId), "体检预约电话是多少")).isEmpty();
+
+        // 显式清除有效期：立即恢复
+        mockMvc.perform(put("/api/v1/memos/" + memoId + "/validity").with(nextIp())
+                        .contentType("application/json").content("{}"))
+                .andExpect(status().isOk());
+        assertThat(retrieve(List.of(categoryId), "体检预约电话是多少")).hasSize(1);
+    }
+
+    private java.util.List<com.zhaokx.personalkb.document.domain.ChunkRepository.RelevantChunk>
+            relevantRows(String question) {
+        return chunkRepository.searchRelevant(new com.zhaokx.personalkb.document.domain.ChunkRepository
+                .RetrievalQuery(List.of(UUID.fromString(categoryId)), queryVector(question),
+                10, 0.5, 0.5, null, Instant.now(), Instant.now(), null, null, 5));
+    }
+
+    private String createMemo(String content) throws Exception {
+        return createMemo(content, null, null, null);
+    }
+
+    private String createMemo(String content, Instant validFrom, Instant validUntil, Instant occurredAt)
+            throws Exception {
+        StringBuilder body = new StringBuilder("{\"content\":\"").append(content)
+                .append("\",\"categoryId\":\"").append(categoryId).append("\"");
+        if (validFrom != null) {
+            body.append(",\"validFrom\":\"").append(validFrom).append("\"");
+        }
+        if (validUntil != null) {
+            body.append(",\"validUntil\":\"").append(validUntil).append("\"");
+        }
+        if (occurredAt != null) {
+            body.append(",\"occurredAt\":\"").append(occurredAt).append("\"");
+        }
+        body.append("}");
+        MvcResult result = mockMvc.perform(post("/api/v1/memos").with(nextIp())
+                        .contentType("application/json").content(body.toString()))
                 .andExpect(status().isCreated())
                 .andReturn();
         return com.jayway.jsonpath.JsonPath.read(

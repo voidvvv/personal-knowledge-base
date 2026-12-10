@@ -147,6 +147,12 @@ class MemoRollbackDrillIntegrationTest {
                 ALTER TABLE chat_citation DROP COLUMN IF EXISTS recorded_at;
                 ALTER TABLE chat_citation DROP COLUMN IF EXISTS source_type;
                 ALTER TABLE kb_document DROP COLUMN IF EXISTS published_ingest_revision;
+                ALTER TABLE kb_document DROP COLUMN IF EXISTS published_title;
+                ALTER TABLE kb_document DROP COLUMN IF EXISTS published_version;
+                ALTER TABLE kb_document DROP COLUMN IF EXISTS published_memo_kind;
+                ALTER TABLE kb_document DROP COLUMN IF EXISTS published_memo_valid_from;
+                ALTER TABLE kb_document DROP COLUMN IF EXISTS published_memo_valid_until;
+                ALTER TABLE kb_document DROP COLUMN IF EXISTS published_memo_occurred_at;
                 ALTER TABLE kb_memo DROP COLUMN IF EXISTS occurred_at;
                 ALTER TABLE kb_chunk DROP COLUMN IF EXISTS ingest_revision;
                 ALTER TABLE kb_document DROP COLUMN IF EXISTS ingest_revision;
@@ -155,7 +161,7 @@ class MemoRollbackDrillIntegrationTest {
                     CHECK (source_type IN ('UPLOAD', 'WEB'));
                 DROP TABLE IF EXISTS kb_memo;
                 DROP TABLE IF EXISTS kb_memo_image;
-                DELETE FROM flyway_schema_history WHERE version IN ('7', '8', '9', '10', '11', '12', '13', '14', '15');
+                DELETE FROM flyway_schema_history WHERE version IN ('7', '8', '9', '10', '11', '12', '13', '14', '15', '16');
                 COMMIT;
                 """.formatted(confirmed, PRESET_ID);
     }
@@ -195,8 +201,8 @@ class MemoRollbackDrillIntegrationTest {
         // 整块回滚：备忘、预置库、结构、Flyway 历史都原样
         assertThat(countSql("SELECT count(*) FROM kb_memo")).isEqualTo(memoCount);
         assertThat(countSql("SELECT count(*) FROM kb_category WHERE id = '" + PRESET_ID + "'")).isEqualTo(1);
-        assertThat(countSql("SELECT count(*) FROM flyway_schema_history WHERE version IN ('7','8','9','10','11','12','13','14','15')"))
-                .isEqualTo(9);
+        assertThat(countSql("SELECT count(*) FROM flyway_schema_history WHERE version IN ('7','8','9','10','11','12','13','14','15','16')"))
+                .isEqualTo(10);
         assertThat(countSql("SELECT count(*) FROM information_schema.columns"
                 + " WHERE table_name = 'chat_citation' AND column_name = 'source_type'")).isEqualTo(1);
         assertThat(countSql("SELECT count(*) FROM information_schema.columns"
@@ -247,7 +253,7 @@ class MemoRollbackDrillIntegrationTest {
         assertThat(countSql("SELECT count(*) FROM information_schema.columns"
                 + " WHERE table_name = 'chat_message' AND column_name = 'reply_to_message_id'")).isZero();
         assertThat(countSql("SELECT count(*) FROM flyway_schema_history"
-                + " WHERE version IN ('7','8','9','10','11','12','13','14','15')")).isZero();
+                + " WHERE version IN ('7','8','9','10','11','12','13','14','15','16')")).isZero();
         // 约束收回到 UPLOAD/WEB
         try (Connection conn = dataSource.getConnection(); Statement st = conn.createStatement()) {
             var rs = st.executeQuery("SELECT pg_get_constraintdef(oid) FROM pg_constraint"
