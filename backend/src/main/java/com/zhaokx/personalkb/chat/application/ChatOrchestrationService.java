@@ -90,7 +90,7 @@ public class ChatOrchestrationService {
                     retrievalService.retrieve(session.categoryIds(), question, history, now);
             sink.sendSources(retrieval.sources(), retrieval.timeFilter());
             String systemPrompt = promptAssembler.systemPrompt(sessionService.categoryNames(session.categoryIds()));
-            String finalUserMessage = promptAssembler.finalUserMessage(question, retrieval.sources());
+            String finalUserMessage = promptAssembler.finalUserMessage(question, retrieval.sources(), retrieval.now());
             ChatRequest chatRequest = new ChatRequest(systemPrompt,
                     promptAssembler.buildTurns(history, finalUserMessage));
             chatGateway.stream(chatRequest, streamListener(sessionId, assistantId, partialContent,
