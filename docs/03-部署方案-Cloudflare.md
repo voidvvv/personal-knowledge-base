@@ -312,7 +312,7 @@ dev 数据库由仓库内部署配置启动：`deploy/docker-compose.yml` 加仓
    Neon 指南要求非池化连接串（Hyperdrive 自管池化 [N1]）；Hyperdrive 免费版可用 [CF6]；
    连接串存于配置内，Worker 经 HYPERDRIVE 绑定取用（02·16.6）。
 
-> v3 注记（2026-12-09，第 14 章）：按《02》18 章，线上允许列表要加主应用正式域名（14.8 第 1 项）；另建关闭查询缓存的 Hyperdrive 配置与备忘两张表的读授权在里程碑五部署日做（14.8 第 2、3 项）。
+> v3 注记（2026-12-09，第 14 章）：按《02》18 章，线上允许列表要加主应用正式域名（14.8 第 1 项）；另建关闭查询缓存的 Hyperdrive 配置与备忘两张表的读授权在里程碑五部署日做（14.8 第 2、3 项）。（v3.2 注记（2026-12-10）：上线计划搁置——允许列表加正式域名、另建无缓存 Hyperdrive 配置、重新部署【上线搁置】归入搁置的上线计划，重新讨论上线时再做；MCP 线上照旧不重新部署。读授权里 `kb_memo`/`kb_memo_image` 的 SELECT 在本地测试库上也要授（本地 MCP 验收要用），做法照 18.7、脚本见 scripts/dev-db-mcp-role.sh。）
 
 
 ### 13.3 访问令牌：签发与作废
@@ -361,7 +361,7 @@ SELECT label, created_at, revoked_at FROM kb_mcp_token;
 | 7 | 绑定自定义域名 `mcp.<域名>` | 控制台：Workers & Pages → kb-mcp → Settings → Domains & Routes → Add Custom Domain；或 wrangler.jsonc 的 routes 配 `custom_domain: true` 后重新 deploy。部署当天的顺序按 13.8：绑定排在卸载演练之后、探活与验收之前（`wrangler delete` 会连自定义域一并删除，演练后再绑定只需绑一次、证书只等一次） |
 | 8 | 线上 URL | `https://mcp.<域名>/mcp` |
 
-> v3 注记（2026-12-09，第 14 章）：第 5 步的 `MCP_ALLOWED_ORIGINS` 还要加主应用正式域名——这步重部署已提前到里程碑二部署日（项目经理 2026-12-09 定，14.8 第 1 项）；关闭查询缓存的 Hyperdrive 配置与读授权仍在里程碑五部署日（14.8 第 2-4 项）。
+> v3 注记（2026-12-09，第 14 章）：第 5 步的 `MCP_ALLOWED_ORIGINS` 还要加主应用正式域名——这步重部署已提前到里程碑二部署日（项目经理 2026-12-09 定，14.8 第 1 项）；关闭查询缓存的 Hyperdrive 配置与读授权仍在里程碑五部署日（14.8 第 2-4 项）。（v3.2 注记（2026-12-10）：上线计划搁置——加正式域名与重新部署【上线搁置】归入搁置的上线计划，重新讨论上线时再做；MCP 线上照旧不重新部署。读授权里备忘两表的 SELECT 在本地测试库上也要授（本地 MCP 验收要用）。）
 
 注：第 5 步的配置项说明见 02 的 16.4 参数表与 16.3（限流变量）；wrangler.jsonc 的 routes 自定义域名写法见 Cloudflare 官方 Custom Domains 文档（02 的 [CF4]）。
 
