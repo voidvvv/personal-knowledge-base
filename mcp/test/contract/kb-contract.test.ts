@@ -99,6 +99,7 @@ function scenarioSearchParams(scenario: import('./fixture-db').ScenarioFixture) 
     memoMinSimilarity: scenario.memoMinSimilarity ?? 0.5,
     memoMax: scenario.memoMaxInContext && scenario.memoMaxInContext > 0 ? scenario.memoMaxInContext : null,
     asOf: new Date(scenario.asOf ?? fixture.defaultAsOf),
+    asOfDayStart: new Date(scenario.asOf ?? fixture.defaultAsOf),
     rangeFrom: scenario.rangeFrom ? new Date(scenario.rangeFrom) : null,
     rangeUntil: scenario.rangeUntil ? new Date(scenario.rangeUntil) : null,
     topK: 5,

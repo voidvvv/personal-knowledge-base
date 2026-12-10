@@ -51,7 +51,9 @@ export function roundSimilarity(value: number): number {
 }
 
 // 17.6.2 检索谓词。参数：$1 查询向量、$2 库 id 数组、$3 候选数、$4 文档阈值、
-// $5 备忘阈值、$6 备忘限额（NULL=不限）、$7 :asOf、$8 范围起点、$9 范围终点（不含）、$10 topK。
+// $5 备忘阈值、$6 备忘限额（NULL=不限）、$7 :asOf（起算型时刻与它比较）、
+// $8 范围起点、$9 范围终点（不含）、$10 topK、$11 :asOfDayStart（终止型时刻与它比较：
+// 时间点只给日期时是那天 00:00:00 北京时间，带时刻或不给时间点时等于 $7；16.9 约定表新增行）。
 const CHUNK_SEARCH_SQL = `
 WITH nearest AS MATERIALIZED (
     SELECT k.id, k.document_id, k.category_id, k.heading_path,
@@ -66,8 +68,8 @@ WITH nearest AS MATERIALIZED (
       AND (d.source_type <> 'MEMO' OR (
             d.created_at <= CAST($7 AS timestamptz)
           AND (m.valid_from   IS NULL OR m.valid_from   <= CAST($7 AS timestamptz))
-          AND (m.valid_until IS NULL OR m.valid_until >  CAST($7 AS timestamptz))
-          AND (m.superseded_by IS NULL OR m.superseded_at > CAST($7 AS timestamptz))))
+          AND (m.valid_until IS NULL OR m.valid_until >  CAST($11 AS timestamptz))
+          AND (m.superseded_by IS NULL OR m.superseded_at > CAST($11 AS timestamptz))))
       AND (CAST($8 AS timestamptz) IS NULL OR d.created_at >= CAST($8 AS timestamptz))
       AND (CAST($9 AS timestamptz) IS NULL OR d.created_at <  CAST($9 AS timestamptz))
     ORDER BY k.embedding <=> CAST($1 AS vector)
@@ -129,6 +131,11 @@ export interface SearchParams {
   memoMax: number | null;
   /** 判断有效的时刻（16.9“时间”行）：调用方取一次传入，SQL 不写 now()。 */
   asOf: Date;
+  /**
+   * 终止型时刻的比较基准（16.9 新增行）：valid_until / superseded_at 与它比较。
+   * 时间点只给日期时传那天 00:00:00 北京时间；带时刻或不给时间点时传 asOf（等于省略）。
+   */
+  asOfDayStart?: Date | null;
   /** 时间范围（17.6.2）；没有范围传 null。左闭右开。 */
   rangeFrom: Date | null;
   rangeUntil: Date | null;
@@ -140,6 +147,7 @@ export async function searchChunksInCategories(client: DbClient, params: SearchP
   try {
     return await withRetrievalTransaction(client, async () => {
       const vectorText = toVectorLiteral(params.queryVector);
+      const asOfDayStart = params.asOfDayStart ?? params.asOf;
       const rows = await client.query<ChunkRow>(CHUNK_SEARCH_SQL, [
         vectorText,
         params.categoryIds,
@@ -148,6 +156,7 @@ export async function searchChunksInCategories(client: DbClient, params: SearchP
         params.memoMinSimilarity,
         params.memoMax,
         params.asOf,
+        asOfDayStart,
         params.rangeFrom,
         params.rangeUntil,
         params.topK,
