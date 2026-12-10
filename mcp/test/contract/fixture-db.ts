@@ -69,6 +69,12 @@ export interface ScenarioFixture {
   asOf?: string;
   rangeFrom?: string;
   rangeUntil?: string;
+  /**
+   * docs/05 §2.5（评审批次新增）：业务有效范围，左闭右开。只按有效区间求交，
+   * 不隐式填充记录时间范围（早于范围录入、范围内仍有效的备忘要能返回）。
+   */
+  validRangeFrom?: string;
+  validRangeUntil?: string;
   /** 场景的注记字段（JSON 无注释语法，以 note 承载；如 s13 复用 q5、s17–s19 的日期型说明）。 */
   note?: string;
 }
@@ -106,13 +112,13 @@ async function withAdminClient(work: (client: pg.Client) => Promise<void>): Prom
   }
 }
 
-/** 建夹具库：DROP IF EXISTS（FORCE）→ CREATE → vector 扩展 → V1–V8 迁移 → 夹具数据。 */
-export async function createFixtureDatabase(fixture: ContractFixture): Promise<void> {
+/** 建夹具库：DROP IF EXISTS（FORCE）→ CREATE → vector 扩展 → V1–V14 迁移 → 夹具数据。 */
+export async function createFixtureDatabase(fixture: ContractFixture, dbName = FIXTURE_DB_NAME): Promise<void> {
   await withAdminClient(async (admin) => {
-    await admin.query('DROP DATABASE IF EXISTS ' + FIXTURE_DB_NAME + ' WITH (FORCE)');
-    await admin.query('CREATE DATABASE ' + FIXTURE_DB_NAME);
+    await admin.query('DROP DATABASE IF EXISTS ' + dbName + ' WITH (FORCE)');
+    await admin.query('CREATE DATABASE ' + dbName);
   });
-  const client = new pg.Client({ connectionString: fixtureDbUrl() });
+  const client = new pg.Client({ connectionString: fixtureDbUrl(dbName) });
   await client.connect();
   try {
     await client.query('CREATE EXTENSION IF NOT EXISTS vector');
@@ -123,9 +129,9 @@ export async function createFixtureDatabase(fixture: ContractFixture): Promise<v
   }
 }
 
-export function fixtureDbUrl(): string {
+export function fixtureDbUrl(dbName = FIXTURE_DB_NAME): string {
   const url = new URL(testDbUrl());
-  url.pathname = '/' + FIXTURE_DB_NAME;
+  url.pathname = '/' + dbName;
   return url.toString();
 }
 
@@ -201,8 +207,8 @@ async function insertFixtureData(client: pg.Client, fixture: ContractFixture): P
 }
 
 /** 删夹具库（teardown，16.18：随测试删除）。 */
-export async function dropFixtureDatabase(): Promise<void> {
+export async function dropFixtureDatabase(dbName = FIXTURE_DB_NAME): Promise<void> {
   await withAdminClient(async (admin) => {
-    await admin.query('DROP DATABASE IF EXISTS ' + FIXTURE_DB_NAME + ' WITH (FORCE)');
+    await admin.query('DROP DATABASE IF EXISTS ' + dbName + ' WITH (FORCE)');
   });
 }

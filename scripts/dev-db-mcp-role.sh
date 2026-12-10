@@ -5,8 +5,9 @@
 #   sh scripts/dev-db-mcp-role.sh down <库名>              撤销授权并删角色
 # 角色名：环境变量 KB_MCP_ROLE_NAME 可覆盖（M6 预备批次，默认 mcp_ro 不变；角色名会拼进 SQL，只允许小写字母/数字/下划线且以字母或下划线开头）。
 # 密码：环境变量 KB_MCP_ROLE_PASSWORD 优先，未设时回退第 3 个参数（F5，避免密码进 shell 历史）。
-# 角色只授予：kb_category/kb_document/kb_chunk/kb_category_embedding/kb_mcp_token 的 SELECT，
-# kb_mcp_call_log 的 INSERT+SELECT；无任何 UPDATE/DELETE（16.1 权限清单）。
+# 角色只授予：kb_category/kb_document/kb_chunk/kb_category_embedding/kb_mcp_token/kb_memo/kb_memo_fact
+# 的 SELECT，kb_mcp_call_log 的 INSERT+SELECT；无任何 UPDATE/DELETE（16.1 权限清单）。
+# 备忘检索 JOIN kb_memo 并读 kb_memo_fact；缺这两张表的 SELECT 时工具调用会 SQL_FAILED。
 # 密码不写进任何被跟踪的文件。
 # 任何 psql 步骤失败都明确报错并以非零码退出，不打印成功话术（F3，2026-12-07）。
 set -u
@@ -58,7 +59,7 @@ fi
 docker exec -i "$CONTAINER" psql -U kb_dev -d "$DB" -v ON_ERROR_STOP=1 <<SQL || { echo "错误：对 $DB 授权失败——全新空库请先启动一次主应用后端（Flyway 建表）再重跑本脚本；若角色已存在则重跑只会刷新授权。" >&2; exit 1; }
 GRANT CONNECT ON DATABASE $DB TO $ROLE;
 GRANT USAGE ON SCHEMA public TO $ROLE;
-GRANT SELECT ON kb_category, kb_document, kb_chunk, kb_category_embedding, kb_mcp_token TO $ROLE;
+GRANT SELECT ON kb_category, kb_document, kb_chunk, kb_category_embedding, kb_mcp_token, kb_memo, kb_memo_fact TO $ROLE;
 GRANT INSERT, SELECT ON kb_mcp_call_log TO $ROLE;
 SQL
-echo "角色 $ROLE 已就绪：CONNECT $DB + public USAGE + 五表 SELECT + kb_mcp_call_log INSERT/SELECT。"
+echo "角色 $ROLE 已就绪：CONNECT $DB + public USAGE + 七表 SELECT + kb_mcp_call_log INSERT/SELECT。"

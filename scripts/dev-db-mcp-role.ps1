@@ -1,9 +1,10 @@
-﻿# kb-dev-v2 上建 MCP 专用最小权限角色脚本（02·16.1/16.6），照 dev-db.ps1 风格。
+# kb-dev-v2 上建 MCP 专用最小权限角色脚本（02·16.1/16.6），照 dev-db.ps1 风格。
 # 用法（仓库根目录）：powershell -ExecutionPolicy Bypass -File scripts\dev-db-mcp-role.ps1 -Action up -Db <库名>
 #   撤销：-Action down -Db <库名>
 # 角色名：环境变量 KB_MCP_ROLE_NAME 可覆盖（M6 预备批次，默认 mcp_ro 不变；角色名会拼进 SQL，只允许小写字母/数字/下划线且以字母或下划线开头）。
 # 密码：环境变量 KB_MCP_ROLE_PASSWORD 优先，未设时回退 -Password 参数（F5，避免密码进命令行/历史）。
-# 角色权限照 16.1 清单：五表 SELECT + kb_mcp_call_log 的 INSERT+SELECT，无 UPDATE/DELETE。
+# 角色权限照 16.1 清单：七表 SELECT（含 kb_memo 与 kb_memo_fact）+ kb_mcp_call_log 的 INSERT+SELECT，
+# 无 UPDATE/DELETE。MCP 检索要 JOIN kb_memo 并读 kb_memo_fact，缺这两张表的 SELECT 时工具调用会 SQL_FAILED。
 # 任何 psql 步骤失败都明确报错并以非零码退出，不打印成功话术（F3，2026-12-07）。
 param(
   [string]$Action,
@@ -45,6 +46,6 @@ if ($exists -eq "1") {
 }
 Invoke-Psql $Db "GRANT CONNECT ON DATABASE $Db TO $ROLE;
 GRANT USAGE ON SCHEMA public TO $ROLE;
-GRANT SELECT ON kb_category, kb_document, kb_chunk, kb_category_embedding, kb_mcp_token TO $ROLE;
+GRANT SELECT ON kb_category, kb_document, kb_chunk, kb_category_embedding, kb_mcp_token, kb_memo, kb_memo_fact TO $ROLE;
 GRANT INSERT, SELECT ON kb_mcp_call_log TO $ROLE;"
-Write-Output "角色 $ROLE 已就绪（$Db：五表 SELECT + 日志表 INSERT/SELECT）。"
+Write-Output "角色 $ROLE 已就绪（$Db：七表 SELECT + 日志表 INSERT/SELECT）。"
