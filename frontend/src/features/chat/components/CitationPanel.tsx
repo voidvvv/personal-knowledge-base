@@ -68,7 +68,11 @@ export function CitationPanel({ citations, timeFilter }: {
         <ReadOutlined aria-hidden="true" className="kb-citations-title-icon" />
         <span>{MESSAGES.chat.citationsTitle.replace('{n}', String(citations.length))}</span>
       </div>
-      {citations.map((citation) => (
+      {citations.map((citation) => {
+        const typeBadgeText = citation.sourceType === MEMO_SOURCE_TYPE
+          ? MESSAGES.chat.citeBadgeMemo
+          : MESSAGES.chat.citeBadgeDocument
+        return (
         <div key={citation.rank + '-' + citation.chunkId} className="kb-cite-item">
           <span className="kb-cite-no" aria-hidden="true">{citation.rank}</span>
           <div className="kb-cite-main">
@@ -79,11 +83,12 @@ export function CitationPanel({ citations, timeFilter }: {
                 data-testid={citation.sourceType === MEMO_SOURCE_TYPE ? 'citation-type-memo' : 'citation-type-document'}
               >
                 <span className="kb-cite-type-dot" aria-hidden="true" />
-                {citation.sourceType === MEMO_SOURCE_TYPE
-                  ? MESSAGES.chat.citeBadgeMemo
-                  : MESSAGES.chat.citeBadgeDocument}
+                {typeBadgeText}
               </span>
-              {citation.categoryName !== null && citation.categoryName !== '' && (
+              {/* 两个标签文案相同时只显示来源类型标签（FR-N6 的类型标注是必须项，库名只是
+                  导航上下文；备忘库里的备忘两者都是「备忘」，重复显示是纯冗余，2026-12-10 评审批次 F4） */}
+              {citation.categoryName !== null && citation.categoryName !== ''
+                && citation.categoryName !== typeBadgeText && (
                 <span className="kb-cite-kb" data-testid="citation-category-badge">
                   <span className="kb-cite-kb-dot" aria-hidden="true" />
                   {citation.categoryName}
@@ -114,7 +119,8 @@ export function CitationPanel({ citations, timeFilter }: {
             </div>
           )}
         </div>
-      ))}
+        )
+      })}
     </div>
   )
 }

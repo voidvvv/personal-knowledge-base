@@ -92,6 +92,20 @@ describe('CitationPanel 来源类型与时间（17.6.6）', () => {
     expect(screen.getByTestId('citation-time').textContent).toContain('2026-11-20 14:30')
   })
 
+  /** F4（2026-12-10 评审批次）：两个标签文案相同时只显示来源类型标签，不再「备忘 备忘」。 */
+  it('memoInPresetKb_sameBadgeText_kbBadgeHidden', () => {
+    renderWithProviders(<CitationPanel citations={[{ ...memoCitation, categoryName: '备忘' }]} />)
+    expect(screen.getByTestId('citation-type-memo')).toBeTruthy()
+    expect(screen.queryByTestId('citation-category-badge')).toBeNull()
+  })
+
+  /** 文案不同时两个标签照常显示（去重只对相同文案生效）。 */
+  it('memoInOtherKb_differentBadgeText_showsBothBadges', () => {
+    renderWithProviders(<CitationPanel citations={[{ ...memoCitation, categoryName: '工作库' }]} />)
+    expect(screen.getByTestId('citation-type-memo')).toBeTruthy()
+    expect(screen.getByTestId('citation-category-badge')).toHaveTextContent('工作库')
+  })
+
   it('documentCitation_showsDocumentBadgeAndCreatedDate', () => {
     renderWithProviders(<CitationPanel citations={[docCitation]} />)
     expect(screen.getByTestId('citation-type-document').textContent).toContain('文档')
