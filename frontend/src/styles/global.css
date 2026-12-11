@@ -887,7 +887,7 @@ button.kb-quick-card {
 
 /* ============ 19.4 窄屏外壳：抽屉导航面板（断点唯一常量在 src/app/layout/shell.ts，样式侧无媒体查询） ============ */
 /* 窄屏抽屉面板底色跟侧边栏令牌，内部沿用桌面侧边栏的同一套类（kb-brand / kb-side-nav / kb-side-foot）。 */
-.kb-nav-drawer .ant-drawer-content {
+.kb-nav-drawer .ant-drawer-section {
   background: var(--kb-color-sidebar);
 }
 
