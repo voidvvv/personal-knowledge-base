@@ -6,8 +6,8 @@
 #      数据卷 kb-dev-v2-pgdata 声明原样保留；全文件无 ./ 开头的绑定挂载；
 #   2) dev-db.sh：先保证初始化卷里有仓库脚本、再 compose up（先建卷、后起容器的顺序）；
 #      一次性容器带 --pull never（不许拉新镜像）与 --rm（用完即删）；
-#   3) down：compose down -v 之后显式删初始化卷（compose 按项目标签过滤卷，
-#      脚本预建的卷会被它跳过，不显式删就残留）+ 存在性判断；
+#   3) down：compose down -v 之后用 docker volume ls 按全名探测初始化卷（缺卷正常
+#      返回空、查询失败非 0 且不打印成功），再显式删；不残留、不误报；
 #   4) dev-db.sh 语法检查（sh -n）。
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -67,24 +67,36 @@ ok "dev-db.sh 比对用 sha256sum（与 ps1 统一），比对容器挂只读卷
 # —— 3) down：compose down -v 之后必须显式删初始化卷 ——
 # compose v5 的 down -v 按「卷是否由 Compose 创建（项目标签）」过滤卷：kb-dev-v2-init
 # 由脚本 docker volume create 预建、不带项目标签，down -v 会跳过它；不显式删，
-# 「均已删除」的提示就是假话（评审 F1，r-review.md）。静态检查，不碰 Docker。
-compose_down_line=$(grep -n 'docker compose -f "$COMPOSE_FILE" down -v' "$DEV_DB_SH" | cut -d: -f1 | head -1)
-rm_line=$(grep -n 'docker volume rm "$INIT_VOLUME"' "$DEV_DB_SH" | cut -d: -f1 | head -1)
-inspect_line=$(grep -n 'docker volume inspect "$INIT_VOLUME"' "$DEV_DB_SH" | cut -d: -f1 | head -1)
-down_start=$(grep -n 'if \[ "${1:-}" = "down" \]; then' "$DEV_DB_SH" | cut -d: -f1 | head -1)
-after_down=$(grep -n 'if ! command -v docker' "$DEV_DB_SH" | cut -d: -f1 | head -1)
+# 「均已删除」的提示就是假话（评审 F1，r-review.md）。探测改用 docker volume ls
+# 按全名比对：缺卷返回 0 空输出，查询失败非 0，不能再用 inspect 把失败当缺卷。
+compose_down_line=$(grep -nF 'docker compose -f "$COMPOSE_FILE" down -v' "$DEV_DB_SH" | cut -d: -f1 | head -1)
+ls_line=$(grep -nF 'docker volume ls -q --filter "name=$INIT_VOLUME"' "$DEV_DB_SH" | cut -d: -f1 | head -1)
+exact_line=$(grep -nF 'grep -Fxq "$INIT_VOLUME"' "$DEV_DB_SH" | cut -d: -f1 | head -1)
+probe_fail_line=$(grep -nF '查询初始化卷 $INIT_VOLUME 是否存在失败' "$DEV_DB_SH" | cut -d: -f1 | head -1)
+rm_line=$(grep -nF 'docker volume rm "$INIT_VOLUME"' "$DEV_DB_SH" | cut -d: -f1 | head -1)
+down_start=$(grep -nF 'if [ "${1:-}" = "down" ]; then' "$DEV_DB_SH" | cut -d: -f1 | head -1)
+after_down=$(grep -nF 'if ! command -v docker' "$DEV_DB_SH" | cut -d: -f1 | head -1)
 [ -n "$compose_down_line" ] || fail "dev-db.sh 里找不到 compose down -v"
+[ -n "$ls_line" ] || fail "down 探测必须用 docker volume ls（缺卷返回 0 空输出，查询失败非 0）"
+[ -n "$exact_line" ] || fail "down 探测必须按全名精确比对（不能把部分同名卷当存在）"
+[ -n "$probe_fail_line" ] || fail "探测失败必须明确报错（不能当缺卷并打印成功）"
 [ -n "$rm_line" ] || fail "dev-db.sh 里没有显式删初始化卷的命令（docker volume rm）"
-[ -n "$inspect_line" ] || fail "删初始化卷前必须先 docker volume inspect 判断存在（卷缺失时不报错）"
 [ -n "$down_start" ] && [ -n "$after_down" ] \
   || fail "定位 down 分支失败（起始行或其后第一个块）"
+if grep -qF 'docker volume inspect "$INIT_VOLUME"' "$DEV_DB_SH"; then
+  fail "dev-db.sh 不能再用 docker volume inspect 探测（查询失败会被当缺卷）"
+fi
+[ "$compose_down_line" -lt "$ls_line" ] \
+  || fail "docker volume ls 探测必须在 compose down -v 之后"
+[ "$ls_line" -lt "$rm_line" ] \
+  || fail "探测初始化卷必须在删卷之前"
 [ "$rm_line" -gt "$compose_down_line" ] \
   || fail "删初始化卷必须在 compose down -v 之后（此时容器已删、卷无使用者）"
 [ "$rm_line" -lt "$after_down" ] \
   || fail "删初始化卷的命令必须位于 down 分支内（分支结束的 fi 之前）"
 [ "$down_start" -lt "$compose_down_line" ] \
   || fail "compose down -v 必须在 down 分支内"
-ok "dev-db.sh down 分支（第 $down_start 行起）在 compose down -v（第 $compose_down_line 行）后显式删初始化卷（第 $rm_line 行，带存在性判断）"
+ok "dev-db.sh down 分支（第 $down_start 行起）在 compose down -v（第 $compose_down_line 行）后先用 docker volume ls 全名探测（第 $ls_line 行），再显式删初始化卷（第 $rm_line 行，查询失败非 0）"
 
 # —— 收尾 ——
 echo ""

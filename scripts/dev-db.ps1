@@ -25,10 +25,23 @@ function Test-PortBusy([int]$p) {
   return $null -ne $conn
 }
 
+# 探测容器：docker ps -a 在容器不存在时正常返回 0 + 空输出，只有查询失败才非 0。
+# 不能对 docker inspect 用 2>$null——Windows PowerShell 在 ErrorActionPreference=Stop
+# 下会把原生 stderr 变成 NativeCommandError，预期缺容器路径会提前退出。
+function Test-ContainerPresent {
+  $names = @(docker ps -a --filter "name=$container" --format "{{.Names}}")
+  if ($LASTEXITCODE -ne 0) {
+    throw "查询容器 $container 是否存在失败，请检查 docker 状态。"
+  }
+  return ($names -contains $container)
+}
+
 function Wait-Healthy {
   for ($i = 0; $i -lt 60; $i++) {
-    $st = docker inspect -f "{{.State.Health.Status}}" $container 2>$null
-    if ("$st" -eq "healthy") { return }
+    if (Test-ContainerPresent) {
+      $st = docker inspect -f "{{.State.Health.Status}}" $container
+      if ("$st" -eq "healthy") { return }
+    }
     Start-Sleep -Seconds 2
   }
   throw "容器未在 120 秒内变为 healthy，docker logs $container 查看日志。"
@@ -92,8 +105,10 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { Write-Error "缺�
 if ($Mode -ne 'up') { Write-Error "用法: powershell -File scripts\dev-db.ps1 up | down" }
 
 if (Test-PortBusy $port) {
-  $st = docker inspect -f "{{.State.Health.Status}}" $container 2>$null
-  if ("$st" -eq "healthy") { Write-Host "$container 已在运行且健康（端口 $port），无需重复启动。"; exit 0 }
+  if (Test-ContainerPresent) {
+    $st = docker inspect -f "{{.State.Health.Status}}" $container
+    if ("$st" -eq "healthy") { Write-Host "$container 已在运行且健康（端口 $port），无需重复启动。"; exit 0 }
+  }
   Write-Error "端口 $port 已被其他进程占用（容器未健康或非本容器）。处理：释放端口，或改 compose 端口映射并同步改 .env.dev 的 DB_PORT。"
 }
 

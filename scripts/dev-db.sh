@@ -85,15 +85,27 @@ if [ "${1:-}" = "down" ]; then
     # compose 的 down -v 按「卷是否由 Compose 创建（项目标签）」过滤，而不是按
     # 「是否在 compose 文件里声明」：初始化卷由本脚本 docker volume create 预建、
     # 不带项目标签，down -v 会跳过它，必须在容器删除后显式删（它只是仓库初始化
-    # 脚本的副本，随时可由 up 重建，删除无损失）。卷不存在时不报错。
-    if docker volume inspect "$INIT_VOLUME" >/dev/null 2>&1; then
+    # 脚本的副本，随时可由 up 重建，删除无损失）。
+    # 探测用 docker volume ls：卷不存在时正常返回 0 + 空输出，只有查询本身失败
+    # 才返回非 0；不能用 docker volume inspect 加 2>/dev/null——查询失败会被当成
+    # 缺卷，脚本会打印卸载成功（复验阻断 F1-sh）。name 过滤可能是部分匹配，下面
+    # 按全名精确比对，避免同名后缀的卷被误判为存在。
+    volumes=$(docker volume ls -q --filter "name=$INIT_VOLUME")
+    if [ $? -ne 0 ]; then
+      echo "查询初始化卷 $INIT_VOLUME 是否存在失败，未执行删除；请检查 docker 状态。" >&2
+      exit 1
+    fi
+    if printf '%s\n' "$volumes" | tr -d '\r' | grep -Fxq "$INIT_VOLUME"; then
       docker volume rm "$INIT_VOLUME" >/dev/null
       if [ $? -ne 0 ]; then
         echo "初始化卷 $INIT_VOLUME 删除失败。" >&2
         exit 1
       fi
+      echo "初始化卷 $INIT_VOLUME 已删除。"
+    else
+      echo "初始化卷 $INIT_VOLUME 不存在，跳过删除。"
     fi
-    echo "已卸载：容器、数据卷、初始化卷、网络均已删除。"
+    echo "已卸载：容器、数据卷、网络均已删除。"
   else
     echo "卸载失败，请检查 docker 状态。" >&2
     exit 1
