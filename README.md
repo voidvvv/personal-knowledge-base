@@ -194,7 +194,7 @@ v2 开发与测试一律用本地独立测试库：Docker 容器 kb-dev-v2（Pos
 
 ```bash
 sh scripts/dev-db.sh up      # 启动容器 + 等待健康 + 确保 vector 扩展
-sh scripts/dev-db.sh down    # 卸载 = 删容器 + 卷 kb-dev-v2-pgdata + 网络 kb-dev-v2-net，不留别的
+sh scripts/dev-db.sh down    # 卸载 = 删容器 + 数据卷 kb-dev-v2-pgdata + 初始化卷 kb-dev-v2-init（不存在则跳过）+ 网络 kb-dev-v2-net，不留别的
 ```
 
 ```powershell

@@ -66,13 +66,25 @@ if ($Mode -eq 'down') {
   # compose 的 down -v 按「卷是否由 Compose 创建（项目标签）」过滤，而不是按
   # 「是否在 compose 文件里声明」：初始化卷由本脚本 docker volume create 预建、
   # 不带项目标签，down -v 会跳过它，必须在容器删除后显式删（它只是仓库初始化
-  # 脚本的副本，随时可由 up 重建，删除无损失）。卷不存在时不报错。
-  docker volume inspect $initVolume 2>$null | Out-Null
-  if ($LASTEXITCODE -eq 0) {
+  # 脚本的副本，随时可由 up 重建，删除无损失）。
+  # 探测用 docker volume ls：卷不存在时正常返回 0 + 空输出，只有查询本身失败
+  # 才返回非 0。不能用 docker volume inspect 加 2>$null——Windows PowerShell 在
+  # ErrorActionPreference=Stop 下会把原生 stderr 变成 NativeCommandError，缺卷时
+  # 还没到判断就退出（复验阻断 F1-ps1）。name 过滤可能是部分匹配，下面按全名
+  # 精确比对，避免同名后缀的卷被误判为存在。
+  $initVolumes = @(docker volume ls -q --filter "name=$initVolume")
+  if ($LASTEXITCODE -ne 0) {
+    Write-Error "查询初始化卷 $initVolume 是否存在失败，未执行删除；请检查 docker 状态。"
+  }
+  if ($initVolumes -contains $initVolume) {
     docker volume rm $initVolume | Out-Null
     if ($LASTEXITCODE -ne 0) { Write-Error "初始化卷 $initVolume 删除失败。" }
+    Write-Host "初始化卷 $initVolume 已删除。"
   }
-  Write-Host "已卸载：容器、数据卷、初始化卷、网络均已删除。"
+  else {
+    Write-Host "初始化卷 $initVolume 不存在，跳过删除。"
+  }
+  Write-Host "已卸载：容器、数据卷、网络均已删除。"
   exit 0
 }
 
