@@ -64,7 +64,7 @@ public class MemoService {
     public MemoView create(String rawContent, UUID categoryIdParam, MemoKind kind,
             Instant validFrom, Instant validUntil, Instant occurredAt,
             List<MemoImageService.NewMemoImage> images) {
-        String content = contentValidator.requireValidContentForCreate(rawContent, !images.isEmpty());
+        String content = contentValidator.requireValidContent(rawContent, !images.isEmpty());
         UUID requestedCategoryId = categoryIdParam == null
                 ? JdbcClientMemoRepository.PRESET_MEMO_CATEGORY_ID : categoryIdParam;
         memoRepository.lockScope(requestedCategoryId);
@@ -87,6 +87,9 @@ public class MemoService {
      * 17.5.2 修改（docs/05 §2.3）：一个事务里做四件事——条件更新文档行（版本号不符时 409）、
      * 把修改前的原文写成修订快照、删掉全部旧切片、写入新正文；提交以后交给后台入库。
      * 全量替换正文，旧切片继续服务到新内容发布。
+     * 17.4.1 修改的 content 一栏是「规则同保存」：正文为空时，这条备忘已有图片就照常保存
+     * （正文存空串、标题存"图片备忘"），没有图片仍拒绝（content 字段本身仍要求携带，
+     * 只允许它是空的；JSON 与表单两种收法同一份校验）。
      */
     @Transactional
     public MemoView update(UUID id, Integer expectedVersion, String rawContent, MemoKind kind,
@@ -95,9 +98,9 @@ public class MemoService {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "请求参数不合法",
                     List.of(new com.zhaokx.personalkb.common.api.FieldError("version", "修改必须带版本号")));
         }
-        String content = contentValidator.requireValidContent(rawContent);
-        MemoContentValidator.requireValidFromBeforeValidUntil(validFrom, validUntil);
         MemoView current = requireMemoView(id);
+        String content = contentValidator.requireValidContent(rawContent, memoImageService.hasImages(id));
+        MemoContentValidator.requireValidFromBeforeValidUntil(validFrom, validUntil);
         memoRepository.lockScope(current.categoryId());
         requireMemoView(id);
         boolean updated = memoRepository.updateDocumentRowForMemoEdit(id, MemoTitle.of(content), expectedVersion);

@@ -86,6 +86,11 @@ public class MemoImageService {
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "图片不存在"));
     }
 
+    /** 这条备忘现在有没有图片（修改接口空正文放行的依据：17.4.1「规则同保存」）。 */
+    public boolean hasImages(UUID documentId) {
+        return imageRepository.countByDocumentId(documentId) > 0;
+    }
+
     /** 读取接口的字节：行核对归属后经 FileStorage 读出；读不到按 STORAGE_ERROR 返回。 */
     public ReadImage readImage(UUID memoId, UUID imageId) {
         MemoImage image = imageOf(memoId, imageId);

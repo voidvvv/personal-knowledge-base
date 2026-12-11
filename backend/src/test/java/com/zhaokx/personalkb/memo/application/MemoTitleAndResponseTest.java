@@ -31,23 +31,24 @@ class MemoTitleAndResponseTest {
     @Test
     void contentValidator_blankAndOverlongRejected() {
         MemoContentValidator validator = new MemoContentValidator(new MemoProperties(10, 10485760, 9, 1073741824));
-        assertThatThrownBy(() -> validator.requireValidContent("   "))
+        assertThatThrownBy(() -> validator.requireValidContent("   ", false))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("请求参数不合法");
-        assertThat(validator.requireValidContent("  ok  ")).isEqualTo("ok");
-        assertThatThrownBy(() -> validator.requireValidContent("1234567890123"))
+        assertThat(validator.requireValidContent("  ok  ", false)).isEqualTo("ok");
+        assertThatThrownBy(() -> validator.requireValidContent("1234567890123", false))
                 .isInstanceOf(ApiException.class);
     }
 
-    /** 20.5：保存时正文和图片至少有一样；只有图片时正文存空串。 */
+    /** 17.4.1「规则同保存」：有图片时空正文合法（存空串），没有图片时空正文拒绝。 */
     @Test
-    void contentValidatorForCreate_blankAllowedOnlyWithImages() {
+    void contentValidator_blankAllowedOnlyWithImages() {
         MemoContentValidator validator = new MemoContentValidator(new MemoProperties(10, 10485760, 9, 1073741824));
-        assertThatThrownBy(() -> validator.requireValidContentForCreate("   ", false))
+        assertThatThrownBy(() -> validator.requireValidContent("   ", false))
                 .isInstanceOf(ApiException.class);
-        assertThat(validator.requireValidContentForCreate("   ", true)).isEmpty();
-        assertThat(validator.requireValidContentForCreate("  正文  ", true)).isEqualTo("正文");
-        assertThatThrownBy(() -> validator.requireValidContentForCreate("1234567890123", true))
+        assertThat(validator.requireValidContent(null, true)).isEmpty();
+        assertThat(validator.requireValidContent("   ", true)).isEmpty();
+        assertThat(validator.requireValidContent("  正文  ", true)).isEqualTo("正文");
+        assertThatThrownBy(() -> validator.requireValidContent("1234567890123", true))
                 .isInstanceOf(ApiException.class);
     }
 

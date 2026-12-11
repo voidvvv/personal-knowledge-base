@@ -8,7 +8,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 17.4.1 备忘正文的校验：去掉首尾空白后非空，最长 MEMO_MAX_CONTENT_CHARS 个字符。
+ * 17.4.1 备忘正文的校验（保存与修改同一份，修改的 content 一栏「规则同保存」）：
+ * 正文（去首尾空白后）和图片至少要有一样；有图片时空正文合法（存空串，标题存"图片备忘"），
+ * 没有图片时正文必填。最长 MEMO_MAX_CONTENT_CHARS 个字符。
  * 应用层的入参校验（12.1 入口校验），错误进 400 VALIDATION_FAILED 的 details。
  */
 public final class MemoContentValidator {
@@ -19,26 +21,11 @@ public final class MemoContentValidator {
         this.maxContentChars = properties.maxContentChars();
     }
 
-    /** 校验并返回去首尾空白后的正文。不合法抛 400。 */
-    public String requireValidContent(String rawContent) {
-        List<FieldError> problems = new ArrayList<>();
-        String content = rawContent == null ? "" : rawContent.strip();
-        if (content.isEmpty()) {
-            problems.add(new FieldError("content", "正文不能为空（正文和图片至少要有一样）"));
-            throw new ApiException(ErrorCode.VALIDATION_FAILED, "请求参数不合法", problems);
-        }
-        if (content.length() > maxContentChars) {
-            problems.add(new FieldError("content", "正文最长 " + maxContentChars + " 个字符"));
-            throw new ApiException(ErrorCode.VALIDATION_FAILED, "请求参数不合法", problems);
-        }
-        return content;
-    }
-
     /**
-     * 20.5 保存（带图）：正文和图片至少要有一样；只有图片没有文字的备忘允许保存，
-     * 正文存空串（标题由 MemoTitle 存"图片备忘"）。不带图片时正文必填，与 JSON 收法同一份校验。
+     * 校验并返回去首尾空白后的正文；有图片时空正文合法（返回空串），不合法抛 400。
+     * 保存看"这次请求带没带图片"，修改看"这条备忘现在有没有图片"——保存与修改同一份校验。
      */
-    public String requireValidContentForCreate(String rawContent, boolean hasImages) {
+    public String requireValidContent(String rawContent, boolean hasImages) {
         List<FieldError> problems = new ArrayList<>();
         String content = rawContent == null ? "" : rawContent.strip();
         if (content.isEmpty() && !hasImages) {

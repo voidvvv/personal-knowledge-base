@@ -408,4 +408,61 @@ class MemoImageApiIntegrationTest extends AbstractIntegrationTest {
         JsonNode invalidated = perform(post(BASE + "/" + id + "/invalidate"), 200).path("data");
         assertThat(invalidated.path("images")).hasSize(1);
     }
+
+    // ---------- 追加：只有图片的备忘允许空正文修改（17.4.1「规则同保存」） ----------
+
+    @Test
+    void updateForm_emptyContent_onImageOnlyMemo_succeedsAndIngestsReady() throws Exception {
+        String id = postMemoForm(null, PNG_1X1).path("data").path("id").asString();
+        var builder = multipart(org.springframework.http.HttpMethod.PUT, BASE + "/" + id);
+        builder.param("version", "0");
+        builder.param("content", "");
+        JsonNode data = perform(builder, 200).path("data");
+        assertThat(data.path("content").asString()).isEmpty();
+        assertThat(data.path("version").asInt()).isEqualTo(1);
+        assertThat(data.path("images")).hasSize(1);
+        // 入库按 17.5.1 的既有例外：正文空、图片文字也空——不写切片、置为完成，不标失败
+        awaitReady(id);
+        JsonNode after = getMemo(id).path("data");
+        assertThat(after.path("processingStatus").asString()).isEqualTo("READY");
+        assertThat(after.path("chunkCount").asLong()).isZero();
+        assertThat(after.path("errorCode").isNull()).isTrue();
+    }
+
+    @Test
+    void updateJson_emptyContent_onImageOnlyMemo_succeeds() throws Exception {
+        String id = postMemoForm(null, PNG_1X1).path("data").path("id").asString();
+        JsonNode data = perform(put(BASE + "/" + id).contentType("application/json")
+                .content("{\"version\":0,\"content\":\"\"}"), 200).path("data");
+        assertThat(data.path("content").asString()).isEmpty();
+        assertThat(data.path("version").asInt()).isEqualTo(1);
+        assertThat(data.path("images")).hasSize(1);
+    }
+
+    @Test
+    void update_emptyContent_onMemoWithoutImages_returns400_bothAccepts() throws Exception {
+        String id = createMemoByJson("没有图片的备忘空正文修改");
+        JsonNode json = perform(put(BASE + "/" + id).contentType("application/json")
+                .content("{\"version\":0,\"content\":\"\"}"), 400);
+        assertThat(json.path("code").asString()).isEqualTo("VALIDATION_FAILED");
+        var builder = multipart(org.springframework.http.HttpMethod.PUT, BASE + "/" + id);
+        builder.param("version", "0");
+        builder.param("content", "");
+        JsonNode form = perform(builder, 400);
+        assertThat(form.path("code").asString()).isEqualTo("VALIDATION_FAILED");
+        // 备忘原样：版本号没被递增、正文没变
+        assertThat(getMemo(id).path("data").path("version").asInt()).isZero();
+    }
+
+    /** 第二批接入入库后，备忘保存/修改后异步入库，轮询等它到 READY（10 秒上限）。 */
+    private void awaitReady(String memoId) throws Exception {
+        java.time.Instant deadline = java.time.Instant.now().plusSeconds(10);
+        while (!"READY".equals(perform(get("/api/v1/documents/" + memoId), 200)
+                .path("data").path("status").asString())) {
+            if (java.time.Instant.now().isAfter(deadline)) {
+                throw new IllegalStateException("memo not READY in 10s");
+            }
+            Thread.sleep(100);
+        }
+    }
 }
