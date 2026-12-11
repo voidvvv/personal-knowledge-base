@@ -1,6 +1,14 @@
 import { execFileSync } from 'node:child_process'
 import { expect, test, type APIRequestContext } from '@playwright/test'
 import { apiOk, askAndWaitAnswer, cleanupByPrefix, cleanupCategory, createCategory, pickCategory } from './helpers'
+import {
+  beijingDate,
+  expectedPointDates,
+  expectedRangeBanners,
+  parsePointBanner,
+  parseRangeBanner,
+  plannedMemoDates,
+} from './memo-time-window'
 
 /**
  * 17.12.2 #14/#15（真实浏览器 + 真实向量化）。
@@ -12,10 +20,11 @@ import { apiOk, askAndWaitAnswer, cleanupByPrefix, cleanupCategory, createCatego
  * 不落在相似度的运气上（文档阈值仍 0.5，本库只有备忘）。
  *
  * 时间数据：写库的记录时间是测试自己手术写进去的（确定性，断言只对自己写的数据提要求）；
- * 横幅里的时间范围由后端链路（后端取「现在」→替身换算→后端换算回边界）产出，测试不再用
- * 自己的钟独立计算期望日期（评审实测：跨北京时间零点/取「现在」的时刻不同就会差一天）。
- * 横幅断言改为「自洽 + 合理范围」：起点为周一（替身口径「上个周一」）、终点比起点大 7 或 8 天
- * （后端右开边界的显示口径二选一，跨零点不再影响）、整段落在最近 20 天内且不在未来。
+ * 横幅日期由后端链路（后端取「现在」→替身换算→后端换算回边界）产出。测试不再用自己的钟
+ * 独立算死一个日期：请求前/后各取一次北京时间，夹住后端真正取到的「现在」，只接受这两个
+ * 时刻能产生的目标日（#15 是「上个月 15 号」，#14 是「上个周一至本周一」的 7/8 天两种显示
+ * 口径）。跨北京时间午夜、月末、闰年都由日历运算本身覆盖，不用「N 天内算合理」的宽窗口。
+ * 日期窗口的边界行为另有 src/test/memo-time-window.test.ts 做可控日期验证，不依赖服务。
  *
  * 记录时间用 docker 手术写库（照 kb-description 的做法）：备忘接口给不出过去的记录时间
  * （记录时间=文档行创建时间），只能直接改 kb_document.created_at。库/容器名用
@@ -28,52 +37,9 @@ const PREFIX = 'E2E-M5-备忘时间'
 const DB_NAME = process.env.KB_E2E_DB_NAME ?? 'knowledge_base_dev'
 const CONTAINER = process.env.KB_E2E_DB_CONTAINER ?? 'kb-dev-v2'
 
-const DAY_MS = 86_400_000
-const BEIJING_OFFSET_MS = 8 * 3600_000
-
-/** 北京时间 y-m-d 的当天零点（世界时毫秒）。 */
-function beijingMidnightUtc(y: number, m: number, d: number): number {
-  return Date.UTC(y, m - 1, d) - BEIJING_OFFSET_MS
-}
-
 /** 毫秒转世界时 ISO 字符串（写库与断言都用世界时）。 */
 function toIso(millis: number): string {
   return new Date(millis).toISOString()
-}
-
-/** 毫秒转北京时间日期字符串 YYYY-MM-DD。 */
-function beijingDate(millis: number): string {
-  const shifted = new Date(millis + BEIJING_OFFSET_MS)
-  return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, '0')}-${String(shifted.getUTCDate()).padStart(2, '0')}`
-}
-
-/** 以跑测试那天的北京日期为基准，算出本周一零点、上周三 12 点、上月 10 号 9 点、上月 15 号。 */
-function plannedDates(): {
-  thisMonday: number
-  lastMonday: number
-  lastWednesdayNoon: number
-  lastMonth10: number
-  lastMonth15: number
-} {
-  const now = new Date()
-  const shifted = new Date(now.getTime() + BEIJING_OFFSET_MS)
-  const y = shifted.getUTCFullYear()
-  const m = shifted.getUTCMonth() + 1
-  const d = shifted.getUTCDate()
-  const todayMidnight = beijingMidnightUtc(y, m, d)
-  const dayOfWeek = new Date(todayMidnight + BEIJING_OFFSET_MS).getUTCDay()
-  const daysSinceMonday = (dayOfWeek + 6) % 7
-  const thisMonday = todayMidnight - daysSinceMonday * DAY_MS
-  const lastMonday = thisMonday - 7 * DAY_MS
-  const lastMonthY = m === 1 ? y - 1 : y
-  const lastMonthM = m === 1 ? 12 : m - 1
-  return {
-    thisMonday,
-    lastMonday,
-    lastWednesdayNoon: lastMonday + 2 * DAY_MS + 12 * 3600_000,
-    lastMonth10: beijingMidnightUtc(lastMonthY, lastMonthM, 10) + 9 * 3600_000,
-    lastMonth15: beijingMidnightUtc(lastMonthY, lastMonthM, 15),
-  }
 }
 
 /** docker 手术：把备忘文档行的 created_at 写成指定的世界时时刻。 */
@@ -130,7 +96,7 @@ test('备忘时间 #14：问「上周记了什么」只返回上周记的备忘�
   await cleanupByPrefix(request, PREFIX)
   const kb = await createCategory(request, kbName, 'M3B4 备忘时间端到端')
   kbId = kb.id
-  const dates = plannedDates()
+  const dates = plannedMemoDates(Date.now())
 
   // 三条备忘入库（真实向量化，等 READY），再把两条的记录时间手术写成过去的固定日期
   memoTrainingId = await createMemoAndWaitReady(request, '上周二参加了消防培训，学习了灭火器使用与疏散路线。')
@@ -143,7 +109,10 @@ test('备忘时间 #14：问「上周记了什么」只返回上周记的备忘�
   // 网页对话里问「上周记了什么」（真实浏览器、真实检索、假对话模型）
   await page.goto('/chat')
   await pickCategory(page, page.locator('aside .ant-select'), kbName)
+  // 请求前后各取一次北京时间，夹住后端真正取到的“现在”；跨午夜时两侧的范围都算可接受。
+  const beforeMs = Date.now()
   const answer = await askAndWaitAnswer(page, '上周记了什么')
+  const afterMs = Date.now()
 
   const panel = answer.getByTestId('citation-panel')
   await expect(panel).toBeVisible()
@@ -159,38 +128,28 @@ test('备忘时间 #14：问「上周记了什么」只返回上周记的备忘�
   // 上个月的旧联系人（王五）与不再引用（李四）照旧；横幅改为自洽断言（见文件头注）。
   await expect(panel).not.toContainText('王五')
   await expect(panel).not.toContainText('李四')
-  // 横幅：不再自己算日期（评审实测跨零点会差一天）——断言后端链路返回的时间范围自洽且合理：
-  // 「已按时间筛选：YYYY-MM-DD 至 YYYY-MM-DD（北京时间）」，起点为周一、终点=起点+7 或 8 天
-  // （右开边界显示口径，两种都接受）、整段落在最近 20 天内且不在未来。
+  // 横幅：直接断言目标日/边界，而不是“N 天内算合理”。beforeMs/afterMs 夹住后端取“现在”
+  // 的时刻，期望集合只含这两个时刻能产生的范围（普通情况 7/8 天两种显示口径，跨周一零点
+  // 时前后两周都接受）；格式不符或日期不对都会失败。
   const banner = await panel.getByTestId('citation-timefilter').textContent()
-  const range = /已按时间筛选：(\d{4}-\d{2}-\d{2}) 至 (\d{4}-\d{2}-\d{2})（北京时间）/.exec(banner ?? '')
-  expect(range !== null, `时间范围横幅不匹配预期格式，实际文本：${banner}`).toBe(true)
-  if (range === null) {
+  const actualRange = parseRangeBanner(banner)
+  expect(actualRange, `时间范围横幅不匹配预期格式，实际文本：${banner}`).not.toBeNull()
+  if (actualRange === null) {
     return
   }
-  const startMs = Date.parse(`${range[1]}T00:00:00+08:00`)
-  const endMs = Date.parse(`${range[2]}T00:00:00+08:00`)
-  expect(Number.isNaN(startMs)).toBe(false)
-  expect(Number.isNaN(endMs)).toBe(false)
-  const dayMs = 86_400_000
-  const spanDays = (endMs - startMs) / dayMs
-  expect(spanDays === 7 || spanDays === 8).toBe(true)
-  // 起点是周一（替身口径「上个周一 00:00 起」）——按北京时间读星期（UTC 读数会差 8 小时）。
-  expect(new Date(startMs + BEIJING_OFFSET_MS).getUTCDay()).toBe(1)
-  // 合理范围：起点在最近 20 天内（至少 5 天前），终点不晚于明天。
-  const nowMs = Date.now()
-  expect(startMs).toBeGreaterThanOrEqual(nowMs - 20 * dayMs)
-  expect(startMs).toBeLessThanOrEqual(nowMs - 5 * dayMs)
-  expect(endMs).toBeLessThanOrEqual(nowMs + 1 * dayMs)
+  expect(expectedRangeBanners(beforeMs, afterMs)).toContainEqual(actualRange)
 })
 
 test('备忘时间 #15：问「上个月的时候联系人是谁」返回当时有效的那条', async ({ page }) => {
   test.setTimeout(300000)
-  const dates = plannedDates()
+  const dates = plannedMemoDates(Date.now())
 
   await page.goto('/chat')
   await pickCategory(page, page.locator('aside .ant-select'), kbName)
+  // 请求前后夹住后端取“现在”的时刻；跨月末零点时上个月有两个可能，两个都接受。
+  const beforeMs = Date.now()
   const answer = await askAndWaitAnswer(page, '上个月的时候联系人是谁')
+  const afterMs = Date.now()
 
   const panel = answer.getByTestId('citation-panel')
   await expect(panel).toBeVisible()
@@ -201,19 +160,16 @@ test('备忘时间 #15：问「上个月的时候联系人是谁」返回当时�
   await expect(item).toContainText('王五')
   await expect(panel).not.toContainText('李四')
   await expect(item.locator('[data-testid=citation-time]')).toContainText(`记于 ${beijingDate(dates.lastMonth10)} 09:00`)
-  // 横幅：时间点口径不再自己算日期（评审实测跨零点会差一天）——断言自洽 + 合理范围：
-  // 替身口径「上个月 15 号」：日期是 15 号、上一个月内（最近 45 天前到 5 天前之间）。
+  // 横幅：直接断言目标日，不用“45 天内”窗口（该窗口在月末会把合法日期误判掉）。
+  // 替身口径「上个月 15 号」；请求前后两个时刻能产生的上个月 15 号组成期望集合，
+  // 跨月末零点时两个都接受，格式不符或日期不对都会失败。
   const banner = await panel.getByTestId('citation-timefilter').textContent()
-  const point = /已按时间筛选：(\d{4})-(\d{2})-15 当天有效（北京时间）/.exec(banner ?? '')
-  expect(point !== null, `时间点横幅不匹配预期格式，实际文本：${banner}`).toBe(true)
-  if (point === null) {
+  const actualPoint = parsePointBanner(banner)
+  expect(actualPoint, `时间点横幅不匹配预期格式，实际文本：${banner}`).not.toBeNull()
+  if (actualPoint === null) {
     return
   }
-  const pointMs = Date.parse(`${point[1]}-${point[2]}-15T00:00:00+08:00`)
-  expect(Number.isNaN(pointMs)).toBe(false)
-  const nowMs = Date.now()
-  expect(pointMs).toBeGreaterThanOrEqual(nowMs - 45 * DAY_MS)
-  expect(pointMs).toBeLessThanOrEqual(nowMs - 5 * DAY_MS)
+  expect(expectedPointDates(beforeMs, afterMs)).toContain(actualPoint)
 })
 
 test.afterAll(async ({ request }) => {
