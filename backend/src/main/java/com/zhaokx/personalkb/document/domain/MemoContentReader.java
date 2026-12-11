@@ -1,5 +1,6 @@
 package com.zhaokx.personalkb.document.domain;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -14,4 +15,10 @@ import java.util.UUID;
 public interface MemoContentReader {
 
     Optional<String> contentFor(UUID documentId);
+
+    /**
+     * 17.10 第 20 行 / 20.5：强制删除知识库的清理链路收集存储键时，
+     * 把这条备忘全部图片的存储键收进来（尽力删除，与原始文件同一口径）。
+     */
+    List<String> imageStorageKeysFor(UUID documentId);
 }

@@ -24,7 +24,25 @@ public final class MemoContentValidator {
         List<FieldError> problems = new ArrayList<>();
         String content = rawContent == null ? "" : rawContent.strip();
         if (content.isEmpty()) {
-            problems.add(new FieldError("content", "正文不能为空（图片功能上线之前正文必填）"));
+            problems.add(new FieldError("content", "正文不能为空（正文和图片至少要有一样）"));
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "请求参数不合法", problems);
+        }
+        if (content.length() > maxContentChars) {
+            problems.add(new FieldError("content", "正文最长 " + maxContentChars + " 个字符"));
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "请求参数不合法", problems);
+        }
+        return content;
+    }
+
+    /**
+     * 20.5 保存（带图）：正文和图片至少要有一样；只有图片没有文字的备忘允许保存，
+     * 正文存空串（标题由 MemoTitle 存"图片备忘"）。不带图片时正文必填，与 JSON 收法同一份校验。
+     */
+    public String requireValidContentForCreate(String rawContent, boolean hasImages) {
+        List<FieldError> problems = new ArrayList<>();
+        String content = rawContent == null ? "" : rawContent.strip();
+        if (content.isEmpty() && !hasImages) {
+            problems.add(new FieldError("content", "正文不能为空（正文和图片至少要有一样）"));
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "请求参数不合法", problems);
         }
         if (content.length() > maxContentChars) {
