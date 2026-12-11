@@ -316,17 +316,64 @@ describe('MemoDetailPage 修改', () => {
     await user.click(screen.getByTestId('memo-save'))
 
     expect(updateMutate).toHaveBeenCalledTimes(1)
-    expect(updateMutate.mock.calls[0][0]).toMatchObject({
+    const saved = updateMutate.mock.calls[0][0]
+    expect(saved).toMatchObject({
       id: MEMO_ID,
       version: 3,
       content: '编辑后的正文',
       kind: 'EVENT',
-      validFrom: memo.validFrom,
-      validUntil: memo.validUntil,
-      occurredAt: memo.occurredAt,
     })
+    // ISO 回填：编辑框写北京时间字面量，保存后仍是同一时刻（无日期/时区移动）。
+    expect(saved.validFrom.endsWith('+08:00')).toBe(true)
+    expect(new Date(saved.validFrom).toISOString()).toBe(new Date(memo.validFrom).toISOString())
+    expect(new Date(saved.validUntil).toISOString()).toBe(new Date(memo.validUntil).toISOString())
+    expect(new Date(saved.occurredAt).toISOString()).toBe(new Date(memo.occurredAt).toISOString())
     expect(messageMocks.success).toHaveBeenCalledWith(t.saved)
     expect(screen.getByTestId('memo-edit')).toBeInTheDocument()
+  })
+
+  it('编辑框回填北京时间，日期输入可改写并原样提交', async () => {
+    const user = userEvent.setup()
+    renderDetail()
+    await user.click(screen.getByTestId('memo-edit'))
+    expect(screen.getByTestId('memo-valid-from')).toHaveValue('2026-12-01T00:00:00+08:00')
+    expect(screen.getByTestId('memo-valid-until')).toHaveValue('2026-12-31T23:59:59+08:00')
+    expect(screen.getByTestId('memo-occurred-at')).toHaveValue('2026-10-10T00:00:00+08:00')
+
+    await user.clear(screen.getByTestId('memo-valid-from'))
+    await user.type(screen.getByTestId('memo-valid-from'), '2026-12-05')
+    await user.click(screen.getByTestId('memo-save'))
+    expect(updateMutate.mock.calls[0][0]).toMatchObject({ validFrom: '2026-12-05' })
+  })
+
+  it('编辑中缓存刷新不覆盖草稿，保存仍用进入编辑时的版本并得到 409', async () => {
+    const user = userEvent.setup()
+    let current = memo
+    vi.mocked(useMemoDetail).mockImplementation(() => ({
+      data: current, isLoading: false, isError: false, error: null, refetch,
+    }) as never)
+    updateMutate.mockImplementation((_args, options: MutationOptions) => {
+      options.onError?.(new ApiError(409, 'MEMO_VERSION_CONFLICT', 'conflict', null, null))
+    })
+    renderDetail()
+    await user.click(screen.getByTestId('memo-edit'))
+    await user.type(screen.getByTestId('memo-detail-content'), '（本地草稿）')
+
+    // 模拟后台轮询/重取把查询缓存换成别处保存后的 v4；本地草稿与旧版本快照必须保留。
+    current = { ...memo, version: 4, content: '服务器上别处保存的新正文' }
+    await user.type(screen.getByTestId('memo-detail-content'), '！')
+    await user.click(screen.getByTestId('memo-save'))
+
+    const saved = updateMutate.mock.calls[0][0]
+    expect(saved).toMatchObject({ version: 3, content: '编辑前的正文（本地草稿）！' })
+    expect(screen.getByText(t.conflict)).toBeInTheDocument()
+
+    // 冲突后刷新详情/重新进入编辑，版本快照更新到 v4。
+    await user.click(screen.getByRole('button', { name: /刷新详情/ }))
+    expect(refetch).toHaveBeenCalled()
+    await user.click(screen.getByTestId('memo-edit'))
+    await user.click(screen.getByTestId('memo-save'))
+    expect(updateMutate.mock.calls[1][0]).toMatchObject({ version: 4 })
   })
 
   it('取消修改不发请求', async () => {

@@ -58,6 +58,34 @@ export function formatBeijingDateTime(value: string | null | undefined): string 
   return `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}`
 }
 
+/** 北京时间相对世界时的固定偏移（中国大陆无夏令时）。 */
+const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000
+
+function pad(value: number, length = 2): string {
+  return String(value).padStart(length, '0')
+}
+
+/**
+ * 编辑态的时间回填：把后端返回的世界时写成带 +08:00 的北京时间字面量，
+ * 既有可读性，又能让后端按 17.3「带时区的时间原样入库」解析回同一时刻。
+ * 空值返回空串；无法解析时原样返回，交给后端按字段报 400。
+ */
+export function formatBeijingInput(value: string | null | undefined): string {
+  if (!value) {
+    return ''
+  }
+  const parsed = dayjs(value)
+  if (!parsed.isValid()) {
+    return value
+  }
+  const beijing = new Date(parsed.valueOf() + BEIJING_OFFSET_MS)
+  const date = `${beijing.getUTCFullYear()}-${pad(beijing.getUTCMonth() + 1)}-${pad(beijing.getUTCDate())}`
+  const time = `${pad(beijing.getUTCHours())}:${pad(beijing.getUTCMinutes())}:${pad(beijing.getUTCSeconds())}`
+  const millis = beijing.getUTCMilliseconds()
+  const fraction = millis === 0 ? '' : `.${pad(millis, 3)}`
+  return `${date}T${time}${fraction}+08:00`
+}
+
 const MINUTE_MS = 60_000
 const HOUR_MS = 3_600_000
 const DAY_MS = 24 * HOUR_MS

@@ -7,7 +7,7 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { MESSAGES } from '@/i18n/zh-CN'
 import { ApiError } from '@/shared/api/client'
 import { SoftBadge } from '@/shared/components/SoftBadge'
-import { formatBeijingDateTime } from '@/shared/format/time'
+import { formatBeijingDateTime, formatBeijingInput } from '@/shared/format/time'
 import type { Memo, MemoImage } from '@/features/memo/schemas'
 import { memoImageUrl } from '@/features/memo/api'
 import { compressImage } from '@/features/memo/image'
@@ -310,6 +310,8 @@ export default function MemoDetailPage() {
   const deleteMutation = useDeleteMemo()
 
   const [editing, setEditing] = useState(false)
+  /** 进入编辑时快照的服务端版本；查询缓存后台刷新不覆盖它，保存只认它（旧版本触发现有 409）。 */
+  const [editBaseVersion, setEditBaseVersion] = useState(0)
   const [editContent, setEditContent] = useState('')
   const [editKind, setEditKind] = useState<string | null>(null)
   const [editValidFrom, setEditValidFrom] = useState('')
@@ -347,11 +349,12 @@ export default function MemoDetailPage() {
 
   const memo = memoQuery.data
   const applyEdit = (target: Memo) => {
+    setEditBaseVersion(target.version)
     setEditContent(target.content)
     setEditKind(target.kind)
-    setEditValidFrom(target.validFrom ?? '')
-    setEditValidUntil(target.validUntil ?? '')
-    setEditOccurredAt(target.occurredAt ?? '')
+    setEditValidFrom(formatBeijingInput(target.validFrom))
+    setEditValidUntil(formatBeijingInput(target.validUntil))
+    setEditOccurredAt(formatBeijingInput(target.occurredAt))
     setFieldErrors({})
     setConflict(false)
   }
@@ -411,7 +414,7 @@ export default function MemoDetailPage() {
   const saveEdit = () => {
     updateMutation.mutate({
       id: memo.id,
-      version: memo.version,
+      version: editBaseVersion,
       content: editContent,
       kind: editKind,
       validFrom: editValidFrom.trim() === '' ? null : editValidFrom.trim(),
