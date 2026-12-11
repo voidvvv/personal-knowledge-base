@@ -41,18 +41,6 @@ function timeFilterBannerText(timeFilter: ChatTimeFilter): string {
     : range
 }
 
-/** docs/05 §2.4/§2.5：单条事实的实际有效区间（同一天午间更替会显示两段）。 */
-function factText(fact: NonNullable<ChatCitation['facts']>[number]): string {
-  const from = formatBeijingDateTime(fact.validFrom) ?? fact.validFrom
-  const to = fact.validUntil === null ? '现在' : formatBeijingDateTime(fact.validUntil) ?? fact.validUntil
-  return MESSAGES.chat.factLine
-    .replace('{subject}', fact.subjectKey)
-    .replace('{attribute}', fact.attributeKey)
-    .replace('{value}', fact.valueText)
-    .replace('{from}', from)
-    .replace('{to}', to)
-}
-
 /** 单条引用的时间文案：备忘显示记录时间与事件时间（北京时间到分钟），文档显示入库日期；空值返回空串。 */
 function citationTimeText(citation: ChatCitation): string {
   if (citation.sourceType === MEMO_SOURCE_TYPE) {
@@ -130,14 +118,7 @@ export function CitationPanel({ citations, timeFilter }: {
               </div>
             )}
             <div className="kb-cite-snip">{citation.content.slice(0, PREVIEW_LENGTH)}{citation.content.length > PREVIEW_LENGTH ? '…' : ''}</div>
-            {(citation.facts ?? []).map((fact) => (
-              <div key={fact.factId} className="kb-cite-fact" data-testid="citation-fact">
-                {factText(fact)}
-                {fact.evidenceText !== null && fact.evidenceText !== '' && (
-                  <span className="kb-cite-fact-evidence">（原文依据：{fact.evidenceText}）</span>
-                )}
-              </div>
-            ))}
+            {/* 裁决八（docs/06 §2.8）：对话的引用卡暂不放事实——接口字段（ChatCitation.facts）照旧带着，MCP 侧要用；等事实的界面定了再议。 */}
             {citation.documentExists === false && (
               <div className="kb-cite-deleted" data-testid="citation-deleted-hint">
                 {MESSAGES.chat.documentDeleted}

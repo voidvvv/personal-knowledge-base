@@ -153,4 +153,38 @@ describe('CitationPanel 来源类型与时间（17.6.6）', () => {
     renderWithProviders(<CitationPanel citations={[legacy]} timeFilter={{ type: 'range', at: null, from: '2026-11-30T16:00:00Z', to: null }} />)
     expect(screen.getByTestId('citation-timefilter').textContent).toContain('2026-12-01 以来')
   })
+
+  /**
+   * 裁决八（docs/06 §2.8，2026-12-10 夜）：对话的引用卡暂不放事实。
+   * 接口字段（ChatCitation.facts）照旧带着（MCP 出参要用），前端只改不渲染。
+   */
+  const factInData = {
+    factId: '3f2504e0-4f89-11d3-9a0c-0305e82c3303',
+    subjectKey: '供应商甲',
+    attributeKey: '联系人',
+    valueType: 'TEXT',
+    valueText: '李工',
+    validFrom: '2026-12-01T00:00:00Z',
+    validUntil: null as string | null,
+    recordedAt: '2026-12-10T02:00:00Z',
+    sourceRevision: 1,
+    evidenceStart: 0,
+    evidenceEnd: 12,
+    evidenceText: '联系人李工，电话 138xxxx',
+  }
+
+  it('memoCitationWithFacts_rendersNoFactBlock', () => {
+    renderWithProviders(<CitationPanel citations={[{ ...memoCitation, facts: [factInData] }]} />)
+    expect(screen.queryByTestId('citation-fact')).toBeNull()
+    expect(screen.queryByText(/原文依据/)).toBeNull()
+    // 徽标与时间照常（只去掉事实块，其余不动）。
+    expect(screen.getByTestId('citation-type-memo')).toBeTruthy()
+    expect(screen.getByTestId('citation-time').textContent).toContain('记于')
+  })
+
+  it('factEvidenceText_neverRendered_evenWithEvidence', () => {
+    renderWithProviders(<CitationPanel citations={[{ ...memoCitation, facts: [factInData] }]} />)
+    expect(screen.queryByText(/联系人李工/)).toBeNull()
+    expect(screen.queryByText(/李工/)).toBeNull()
+  })
 })
