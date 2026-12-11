@@ -164,7 +164,7 @@ class MemoRollbackDrillIntegrationTest {
                     CHECK (source_type IN ('UPLOAD', 'WEB'));
                 DROP TABLE IF EXISTS kb_memo;
                 DROP TABLE IF EXISTS kb_memo_image;
-                DELETE FROM flyway_schema_history WHERE version IN ('7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17');
+                DELETE FROM flyway_schema_history WHERE version IN ('7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18');
                 COMMIT;
                 """.formatted(confirmed, PRESET_ID);
     }
@@ -205,8 +205,8 @@ class MemoRollbackDrillIntegrationTest {
         assertThat(countSql("SELECT count(*) FROM kb_memo")).isEqualTo(memoCount);
         assertThat(countSql("SELECT count(*) FROM kb_category WHERE id = '" + PRESET_ID + "'")).isEqualTo(1);
         assertThat(countSql("SELECT count(*) FROM flyway_schema_history"
-                + " WHERE version IN ('7','8','9','10','11','12','13','14','15','16','17')"))
-                .isEqualTo(11);
+                + " WHERE version IN ('7','8','9','10','11','12','13','14','15','16','17','18')"))
+                .isEqualTo(12);
         assertThat(countSql("SELECT count(*) FROM information_schema.columns"
                 + " WHERE table_name = 'chat_citation' AND column_name = 'source_type'")).isEqualTo(1);
         assertThat(countSql("SELECT count(*) FROM information_schema.columns"
@@ -254,10 +254,13 @@ class MemoRollbackDrillIntegrationTest {
                 + " WHERE table_name = 'kb_document' AND column_name = 'published_ingest_revision'")).isZero();
         assertThat(countSql("SELECT count(*) FROM information_schema.tables"
                 + " WHERE table_name IN ('kb_memo_fact','kb_memo_fact_revision','kb_memo_revision')")).isZero();
+        // V18（20.5）：图片表拆干净，Flyway 历史行一起清
+        assertThat(countSql("SELECT count(*) FROM information_schema.tables"
+                + " WHERE table_name = 'kb_memo_image'")).isZero();
         assertThat(countSql("SELECT count(*) FROM information_schema.columns"
                 + " WHERE table_name = 'chat_message' AND column_name = 'reply_to_message_id'")).isZero();
         assertThat(countSql("SELECT count(*) FROM flyway_schema_history"
-                + " WHERE version IN ('7','8','9','10','11','12','13','14','15','16','17')")).isZero();
+                + " WHERE version IN ('7','8','9','10','11','12','13','14','15','16','17','18')")).isZero();
         // 约束收回到 UPLOAD/WEB
         try (Connection conn = dataSource.getConnection(); Statement st = conn.createStatement()) {
             var rs = st.executeQuery("SELECT pg_get_constraintdef(oid) FROM pg_constraint"
