@@ -13,9 +13,12 @@ import com.zhaokx.personalkb.memo.domain.MemoOrganizeRepository;
 import com.zhaokx.personalkb.memo.domain.MemoOrganizeStatus;
 import com.zhaokx.personalkb.memo.domain.MemoRepository;
 import com.zhaokx.personalkb.memo.domain.MemoSuggestion;
+import com.zhaokx.personalkb.memo.domain.MemoSuggestionState;
+import com.zhaokx.personalkb.memo.domain.MemoSuggestionType;
 import com.zhaokx.personalkb.memo.domain.MemoView;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -72,6 +75,11 @@ public class MemoOrganizeService {
         // 旧任务晚到：编辑/重新发布/删除之后版本号或状态变了，直接丢弃（不覆盖当前版本）。
         if (view.processingStatus() != DocumentStatus.READY || view.version() != job.version()) {
             log.info("备忘 {} 的整理任务已过期（版本 {}），丢弃", job.documentId(), job.version());
+            return;
+        }
+        // OCR 重新识别不改 version，只推进已发布代号；晚到的旧发布代任务必须按代号丢弃。
+        if (!organizeRepository.isPublishedRevision(job.documentId(), job.ingestRevision())) {
+            log.info("备忘 {} 的整理任务已过期（发布代 {}），丢弃", job.documentId(), job.ingestRevision());
             return;
         }
         if (!properties.organizeEnabled()) {
@@ -205,18 +213,49 @@ public class MemoOrganizeService {
      */
     private void complete(MemoOrganizeJob job, UUID categoryId, MemoOrganizeStatus status,
             List<MemoSuggestion> suggestions) {
-        String suggestionsJson = MemoSuggestionCodec.serialize(suggestions);
         try {
             transactionTemplate.executeWithoutResult(transaction -> {
                 memoRepository.lockScope(categoryId);
+                // 同 version 的 OCR 重跑不能丢掉用户已采纳/忽略的决定：旧任务结果也已失效，
+                // 新任务只替换尚未处理的 PENDING 项。
+                List<MemoSuggestion> existing = organizeRepository.findSuggestions(job.documentId())
+                        .map(MemoSuggestionCodec::deserialize)
+                        .orElse(List.of());
+                String suggestionsJson = MemoSuggestionCodec.serialize(mergeHandled(existing, suggestions));
                 boolean saved = organizeRepository.saveResult(job.documentId(), job.version(),
-                        status, suggestionsJson, Instant.now());
+                        job.ingestRevision(), status, suggestionsJson, Instant.now());
                 if (!saved) {
-                    log.info("备忘 {} 的整理结果未落库：版本已变、已删除或任务重复", job.documentId());
+                    log.info("备忘 {} 的整理结果未落库：版本/发布代已变、已删除或任务重复", job.documentId());
                 }
             });
         } catch (RuntimeException ex) {
             log.warn("备忘 {} 整理结果落库失败: {}", job.documentId(), MemoOrganizeModelClient.describe(ex));
         }
+    }
+
+    /**
+     * 合并用户已处理项与本次新建议：ADOPTED/IGNORED 原样保留（按 type 只保留一份），
+     * 未被用户处理的类型才使用本次结果。这样 OCR 重跑、旧任务晚到都不会覆盖用户决定。
+     */
+    private static List<MemoSuggestion> mergeHandled(List<MemoSuggestion> existing,
+            List<MemoSuggestion> incoming) {
+        Map<MemoSuggestionType, MemoSuggestion> byType = new EnumMap<>(MemoSuggestionType.class);
+        for (MemoSuggestion suggestion : existing) {
+            if (suggestion.state() == MemoSuggestionState.ADOPTED
+                    || suggestion.state() == MemoSuggestionState.IGNORED) {
+                byType.put(suggestion.type(), suggestion);
+            }
+        }
+        for (MemoSuggestion suggestion : incoming) {
+            byType.putIfAbsent(suggestion.type(), suggestion);
+        }
+        List<MemoSuggestion> merged = new ArrayList<>(byType.size());
+        for (MemoSuggestionType type : MemoSuggestionType.values()) {
+            MemoSuggestion suggestion = byType.get(type);
+            if (suggestion != null) {
+                merged.add(suggestion);
+            }
+        }
+        return merged;
     }
 }

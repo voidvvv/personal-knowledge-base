@@ -61,7 +61,10 @@ class MemoOrganizeServiceTest {
             return null;
         }).when(transactionTemplate).executeWithoutResult(any());
         when(organizeRepository.findRepresentativeVector(any())).thenReturn(Optional.empty());
-        when(organizeRepository.saveResult(any(), anyInt(), any(), anyString(), any())).thenReturn(true);
+        when(organizeRepository.isPublishedRevision(any(), anyInt())).thenReturn(true);
+        when(organizeRepository.findSuggestions(any())).thenReturn(Optional.empty());
+        when(organizeRepository.saveResult(any(), anyInt(), anyInt(), any(), anyString(), any()))
+                .thenReturn(true);
         when(imageRepository.findByDocumentId(any())).thenReturn(List.of());
     }
 
@@ -90,7 +93,7 @@ class MemoOrganizeServiceTest {
         service(true).process(new MemoOrganizeJob(MEMO_ID, 4, 7));
 
         verifyNoInteractions(modelClient);
-        verify(organizeRepository, never()).saveResult(any(), anyInt(), any(), anyString(), any());
+        verify(organizeRepository, never()).saveResult(any(), anyInt(), anyInt(), any(), anyString(), any());
     }
 
     @Test
@@ -100,7 +103,7 @@ class MemoOrganizeServiceTest {
         service(true).process(new MemoOrganizeJob(MEMO_ID, 1, 2));
 
         verifyNoInteractions(modelClient);
-        verify(organizeRepository, never()).saveResult(any(), anyInt(), any(), anyString(), any());
+        verify(organizeRepository, never()).saveResult(any(), anyInt(), anyInt(), any(), anyString(), any());
     }
 
     @Test
@@ -113,7 +116,8 @@ class MemoOrganizeServiceTest {
         verifyNoInteractions(modelClient);
         ArgumentCaptor<MemoOrganizeStatus> status = ArgumentCaptor.forClass(MemoOrganizeStatus.class);
         ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
-        verify(organizeRepository).saveResult(eq(MEMO_ID), eq(1), status.capture(), json.capture(), any());
+        verify(organizeRepository).saveResult(eq(MEMO_ID), eq(1), eq(2), status.capture(),
+                json.capture(), any());
         assertThat(status.getValue()).isEqualTo(MemoOrganizeStatus.SUCCEEDED);
         assertThat(json.getValue()).contains("\"state\":\"PENDING\"").contains("FACT");
     }
@@ -126,7 +130,7 @@ class MemoOrganizeServiceTest {
         service(true).process(new MemoOrganizeJob(MEMO_ID, 1, 2));
 
         verify(modelClient, times(2)).complete(any(), eq(30));
-        verify(organizeRepository).saveResult(eq(MEMO_ID), eq(1), eq(MemoOrganizeStatus.FAILED),
+        verify(organizeRepository).saveResult(eq(MEMO_ID), eq(1), eq(2), eq(MemoOrganizeStatus.FAILED),
                 eq("[]"), any());
     }
 
@@ -138,7 +142,7 @@ class MemoOrganizeServiceTest {
         service(true).process(new MemoOrganizeJob(MEMO_ID, 1, 2));
 
         verify(modelClient, times(2)).complete(any(), eq(30));
-        verify(organizeRepository).saveResult(eq(MEMO_ID), eq(1), eq(MemoOrganizeStatus.FAILED),
+        verify(organizeRepository).saveResult(eq(MEMO_ID), eq(1), eq(2), eq(MemoOrganizeStatus.FAILED),
                 eq("[]"), any());
     }
 
@@ -153,7 +157,7 @@ class MemoOrganizeServiceTest {
 
         verify(modelClient, times(2)).complete(any(), eq(30));
         ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
-        verify(organizeRepository).saveResult(eq(MEMO_ID), eq(1), eq(MemoOrganizeStatus.SUCCEEDED),
+        verify(organizeRepository).saveResult(eq(MEMO_ID), eq(1), eq(2), eq(MemoOrganizeStatus.SUCCEEDED),
                 json.capture(), any());
         assertThat(json.getValue()).contains("\"type\":\"kind\"").contains("FACT");
     }
@@ -169,7 +173,7 @@ class MemoOrganizeServiceTest {
         service(true).process(new MemoOrganizeJob(MEMO_ID, 1, 2));
 
         verify(modelClient, times(1)).complete(any(), eq(30));
-        verify(organizeRepository).saveResult(eq(MEMO_ID), eq(1),
+        verify(organizeRepository).saveResult(eq(MEMO_ID), eq(1), eq(2),
                 eq(MemoOrganizeStatus.NO_SUGGESTION), eq("[]"), any());
     }
 
@@ -180,7 +184,7 @@ class MemoOrganizeServiceTest {
         service(true).process(new MemoOrganizeJob(MEMO_ID, 1, 2));
 
         verifyNoInteractions(modelClient);
-        verify(organizeRepository, never()).saveResult(any(), anyInt(), any(), anyString(), any());
+        verify(organizeRepository, never()).saveResult(any(), anyInt(), anyInt(), any(), anyString(), any());
     }
 
     @Test
@@ -209,7 +213,56 @@ class MemoOrganizeServiceTest {
 
         service(true).markEnqueueFailed(new MemoOrganizeJob(MEMO_ID, 1, 2));
 
-        verify(organizeRepository).saveResult(eq(MEMO_ID), eq(1), eq(MemoOrganizeStatus.FAILED),
+        verify(organizeRepository).saveResult(eq(MEMO_ID), eq(1), eq(2), eq(MemoOrganizeStatus.FAILED),
                 eq("[]"), any());
+    }
+
+    @Test
+    void stalePublishedRevisionIsDroppedWithoutCallingModel() {
+        resolveView(view(1, DocumentStatus.READY, MemoOrganizeStatus.PENDING, "[]"));
+        when(organizeRepository.isPublishedRevision(MEMO_ID, 2)).thenReturn(false);
+
+        service(true).process(new MemoOrganizeJob(MEMO_ID, 1, 2));
+
+        verifyNoInteractions(modelClient);
+        verify(organizeRepository, never()).saveResult(any(), anyInt(), anyInt(), any(), anyString(), any());
+    }
+
+    @Test
+    void sameVersionNewPublishedRevisionRunsAndSavesWithThatRevision() {
+        resolveView(view(1, DocumentStatus.READY, MemoOrganizeStatus.PENDING, "[]"));
+        when(imageRepository.findByDocumentId(MEMO_ID)).thenReturn(List.of(
+                new com.zhaokx.personalkb.memo.domain.MemoImage(UUID.randomUUID(), MEMO_ID, 1,
+                        UUID.randomUUID() + ".jpg", "image/jpeg", 10L,
+                        com.zhaokx.personalkb.memo.domain.MemoImageRecState.DONE,
+                        "新 OCR 文字", false, null, 1, null, null, null, RECORDED_AT, RECORDED_AT)));
+        when(modelClient.complete(any(), eq(30))).thenReturn("{\"kind\":\"FACT\"}");
+
+        service(true).process(new MemoOrganizeJob(MEMO_ID, 1, 3));
+
+        ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
+        verify(organizeRepository).saveResult(eq(MEMO_ID), eq(1), eq(3),
+                eq(MemoOrganizeStatus.SUCCEEDED), json.capture(), any());
+        assertThat(json.getValue()).contains("FACT");
+    }
+
+    @Test
+    void newResultKeepsUserAdoptedSuggestionAndOnlyAddsUnhandledType() {
+        resolveView(view(1, DocumentStatus.READY, MemoOrganizeStatus.PENDING, "[]"));
+        when(modelClient.complete(any(), eq(30))).thenReturn(
+                "{\"kind\":\"EVENT\",\"validity\":{\"validUntil\":\"2026-12-31\","
+                        + "\"evidence\":\"旧号码月底停用\"}}");
+        when(organizeRepository.findSuggestions(MEMO_ID)).thenReturn(Optional.of(
+                "[{\"type\":\"kind\",\"state\":\"ADOPTED\",\"value\":\"FACT\"}]"));
+
+        service(true).process(new MemoOrganizeJob(MEMO_ID, 1, 3));
+
+        ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
+        verify(organizeRepository).saveResult(eq(MEMO_ID), eq(1), eq(3),
+                eq(MemoOrganizeStatus.SUCCEEDED), json.capture(), any());
+        assertThat(json.getValue()).contains("\"state\":\"ADOPTED\"")
+                .contains("\"value\":\"FACT\"")
+                .contains("\"type\":\"validity\"")
+                .doesNotContain("\"value\":\"EVENT\"");
     }
 }

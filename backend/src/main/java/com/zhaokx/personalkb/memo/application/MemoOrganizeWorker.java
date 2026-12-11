@@ -23,8 +23,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  *
  * <p>READY 事件在入库事务内同步到达：先把 organize_status 置为 PENDING（与 READY 同一事务，
  * 前端轮询不会漏掉中间态），提交后再入队。开关关闭时不置 PENDING、不入队。
- * <p>去重用 (documentId, version, ingestRevision)：同一条同版本的重复任务只跑一次；
- * 旧版本任务即使晚到也会被结果落库的 version 条件挡掉。
+ * <p>去重用 (documentId, version, ingestRevision)：同一条同版本同发布代的重复任务只跑一次；
+ * OCR 重新识别只改已发布代号、不改 version，因此会形成新的任务身份；旧发布代任务即使
+ * 晚到也会被结果落库的 version + published_ingest_revision 条件挡掉。
  */
 @Component
 public class MemoOrganizeWorker {
@@ -59,8 +60,10 @@ public class MemoOrganizeWorker {
         if (!properties.organizeEnabled()) {
             return;
         }
-        boolean marked = organizeRepository.markPending(event.documentId(), event.version(), Instant.now());
-        if (!marked && !organizeRepository.isPendingForVersion(event.documentId(), event.version())) {
+        boolean marked = organizeRepository.markPending(event.documentId(), event.version(),
+                event.ingestRevision(), Instant.now());
+        if (!marked && !organizeRepository.isPendingForVersionAndRevision(event.documentId(),
+                event.version(), event.ingestRevision())) {
             return;
         }
         MemoOrganizeJob job = new MemoOrganizeJob(event.documentId(), event.version(),

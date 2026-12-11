@@ -15,14 +15,17 @@ import java.util.UUID;
 public interface MemoOrganizeRepository {
 
     /**
-     * 17.8.1/17.8.3 触发：把 READY 的备忘置为 PENDING。条件里的 version 来自 READY 那一刻，
-     * 编辑会递增 version，旧版本的任务因此落不上（17.8.1「上一次的建议作废」）。
-     * 返回 false 表示不是 READY、版本已变或已经是 PENDING（重复触发不重复入队）。
+     * 17.8.1/17.8.3 触发：把刚发布代号的 READY 备忘置为 PENDING。
+     * 条件同时带 version 与 published_ingest_revision：编辑递增 version 时旧任务落不上；
+     * OCR 重新识别只递增 ingestRevision，也必须能重新置 PENDING（同 version 新发布代）。
      */
-    boolean markPending(UUID documentId, int expectedVersion, Instant updatedAt);
+    boolean markPending(UUID documentId, int expectedVersion, int expectedIngestRevision, Instant updatedAt);
 
-    /** READY 事件重投守卫：该版本此刻是否已经是 PENDING（崩溃后重投、同版本重复事件）。 */
-    boolean isPendingForVersion(UUID documentId, int expectedVersion);
+    /** READY 事件重投守卫：该 version + 已发布代号此刻是否已经是 PENDING。 */
+    boolean isPendingForVersionAndRevision(UUID documentId, int expectedVersion, int expectedIngestRevision);
+
+    /** 该文档当前已发布的入库代号是否就是任务认领时的代号（旧 OCR/旧发布代任务据此丢弃）。 */
+    boolean isPublishedRevision(UUID documentId, int expectedIngestRevision);
 
     /**
      * 启动恢复：同一时刻只让一个实例扫描（事务级 advisory lock，复用现有重试/锁机制）。
@@ -40,14 +43,18 @@ public interface MemoOrganizeRepository {
     boolean failPending(UUID documentId, int expectedVersion, Instant updatedAt);
 
     /** 启动恢复：已有 ADOPTED/IGNORED 项时保留用户决定，只把状态收尾为 SUCCEEDED。 */
-    boolean settlePendingKeepingSuggestions(UUID documentId, int expectedVersion, Instant updatedAt);
+    boolean settlePendingKeepingSuggestions(UUID documentId, int expectedVersion, int expectedIngestRevision,
+            Instant updatedAt);
 
     /**
-     * 17.8.3 落结果：只有当前版本仍是 READY 且状态还是 PENDING 时才写。
-     * 旧任务晚到、编辑/重新发布、删除、重复任务都不会覆盖当前版本。
+     * 17.8.3 落结果：只有当前版本 + 已发布代号仍是任务认领时、状态还是 PENDING 时才写。
+     * 旧 OCR/旧发布代任务晚到、编辑、删除、重复任务都不会覆盖当前版本。
      */
-    boolean saveResult(UUID documentId, int expectedVersion, MemoOrganizeStatus status,
-            String suggestionsJson, Instant updatedAt);
+    boolean saveResult(UUID documentId, int expectedVersion, int expectedIngestRevision,
+            MemoOrganizeStatus status, String suggestionsJson, Instant updatedAt);
+
+    /** 当前建议数组的 jsonb 文本（落新结果前合并用户已采纳/忽略项，避免被新 OCR 建议覆盖）。 */
+    Optional<String> findSuggestions(UUID documentId);
 
     /** 17.8.1 修改：旧建议作废，清空数组、状态回 NONE、时间清空。 */
     void clear(UUID documentId);

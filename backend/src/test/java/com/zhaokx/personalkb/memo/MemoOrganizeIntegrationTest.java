@@ -240,12 +240,14 @@ class MemoOrganizeIntegrationTest extends AbstractIntegrationTest {
         awaitReady(memo);
         awaitOrganize(memo, MemoOrganizeStatus.NO_SUGGESTION);
 
-        assertThat(organizeRepository.markPending(UUID.fromString(memo), 0, Instant.now())).isTrue();
+        int revision = jdbcClient.sql("SELECT published_ingest_revision FROM kb_document WHERE id = :id")
+                .param("id", UUID.fromString(memo)).query(Integer.class).single();
+        assertThat(organizeRepository.markPending(UUID.fromString(memo), 0, revision, Instant.now())).isTrue();
         String first = "[{\"type\":\"kind\",\"state\":\"PENDING\",\"value\":\"FACT\"}]";
-        assertThat(organizeRepository.saveResult(UUID.fromString(memo), 0,
+        assertThat(organizeRepository.saveResult(UUID.fromString(memo), 0, revision,
                 MemoOrganizeStatus.SUCCEEDED, first, Instant.now())).isTrue();
-        // 同版本重复结果：状态已经不是 PENDING，写不进
-        assertThat(organizeRepository.saveResult(UUID.fromString(memo), 0,
+        // 同版本同发布代重复结果：状态已经不是 PENDING，写不进
+        assertThat(organizeRepository.saveResult(UUID.fromString(memo), 0, revision,
                 MemoOrganizeStatus.SUCCEEDED, first, Instant.now())).isFalse();
 
         // 模拟编辑：版本加一、旧建议清空；迟到的旧版本结果写不进，也不覆盖当前版本
@@ -254,7 +256,7 @@ class MemoOrganizeIntegrationTest extends AbstractIntegrationTest {
         jdbcClient.sql("UPDATE kb_memo SET organize_status = 'NONE', organize_suggestions = '[]',"
                         + " organize_updated_at = NULL WHERE document_id = :id")
                 .param("id", UUID.fromString(memo)).update();
-        assertThat(organizeRepository.saveResult(UUID.fromString(memo), 0,
+        assertThat(organizeRepository.saveResult(UUID.fromString(memo), 0, revision,
                 MemoOrganizeStatus.SUCCEEDED, "[{\"type\":\"kind\",\"state\":\"PENDING\",\"value\":\"EVENT\"}]",
                 Instant.now())).isFalse();
 

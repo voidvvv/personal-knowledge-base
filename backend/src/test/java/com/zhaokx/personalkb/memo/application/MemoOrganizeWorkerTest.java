@@ -50,11 +50,11 @@ class MemoOrganizeWorkerTest {
     void versionAlreadyChangedDoesNotEnqueue() {
         MemoOrganizeRepository repository = mock(MemoOrganizeRepository.class);
         MemoOrganizeService service = mock(MemoOrganizeService.class);
-        when(repository.markPending(any(), anyInt(), any(Instant.class))).thenReturn(false);
+        when(repository.markPending(any(), anyInt(), anyInt(), any(Instant.class))).thenReturn(false);
         MemoOrganizeWorker worker = worker(true, repository, service);
         try {
             worker.onMemoReady(new MemoReadyEvent(MEMO_ID, CATEGORY_ID, 3, 4));
-            verify(repository).markPending(any(), anyInt(), any(Instant.class));
+            verify(repository).markPending(any(), anyInt(), anyInt(), any(Instant.class));
             verify(service, never()).process(any());
         } finally {
             worker.shutdown();
@@ -65,12 +65,12 @@ class MemoOrganizeWorkerTest {
     void alreadyPendingForCurrentVersionStillEnqueues() {
         MemoOrganizeRepository repository = mock(MemoOrganizeRepository.class);
         MemoOrganizeService service = mock(MemoOrganizeService.class);
-        when(repository.markPending(any(), anyInt(), any(Instant.class))).thenReturn(false);
-        when(repository.isPendingForVersion(any(), anyInt())).thenReturn(true);
+        when(repository.markPending(any(), anyInt(), anyInt(), any(Instant.class))).thenReturn(false);
+        when(repository.isPendingForVersionAndRevision(any(), anyInt(), anyInt())).thenReturn(true);
         MemoOrganizeWorker worker = worker(true, repository, service);
         try {
-            worker.onMemoReady(new MemoReadyEvent(MEMO_ID, CATEGORY_ID, 3, 4));
-            verify(service, timeout(2000)).process(new MemoOrganizeJob(MEMO_ID, 3, 4));
+            worker.onMemoReady(new MemoReadyEvent(MEMO_ID, CATEGORY_ID, 3, 5));
+            verify(service, timeout(2000)).process(new MemoOrganizeJob(MEMO_ID, 3, 5));
         } finally {
             worker.shutdown();
         }

@@ -73,7 +73,8 @@ public class MemoOrganizeRecoveryTask {
         for (PendingRecovery row : rows) {
             if (row.hasHandledSuggestion()) {
                 // 用户已经采纳/忽略过：不能被重启后的新建议覆盖，直接收尾到 SUCCEEDED。
-                if (organizeRepository.settlePendingKeepingSuggestions(row.documentId(), row.version(), now)) {
+                if (organizeRepository.settlePendingKeepingSuggestions(row.documentId(), row.version(),
+                        row.ingestRevision(), now)) {
                     kept++;
                 }
                 continue;

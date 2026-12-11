@@ -83,7 +83,8 @@ public class JdbcClientMemoOrganizeRepository implements MemoOrganizeRepository 
     }
 
     @Override
-    public boolean markPending(UUID documentId, int expectedVersion, Instant updatedAt) {
+    public boolean markPending(UUID documentId, int expectedVersion, int expectedIngestRevision,
+            Instant updatedAt) {
         int affected = jdbcClient.sql("""
                 UPDATE kb_memo m
                 SET organize_status = 'PENDING', organize_updated_at = :updatedAt
@@ -93,18 +94,19 @@ public class JdbcClientMemoOrganizeRepository implements MemoOrganizeRepository 
                   AND d.source_type = 'MEMO'
                   AND d.status = 'READY'
                   AND d.version = :expectedVersion
-                  AND m.organize_status <> 'PENDING'
+                  AND d.published_ingest_revision = :expectedRevision
                 """)
                 .param("id", documentId)
                 .param("expectedVersion", expectedVersion)
+                .param("expectedRevision", expectedIngestRevision)
                 .param("updatedAt", asOffsetDateTime(updatedAt))
                 .update();
         return affected == 1;
     }
 
     @Override
-    public boolean saveResult(UUID documentId, int expectedVersion, MemoOrganizeStatus status,
-            String suggestionsJson, Instant updatedAt) {
+    public boolean saveResult(UUID documentId, int expectedVersion, int expectedIngestRevision,
+            MemoOrganizeStatus status, String suggestionsJson, Instant updatedAt) {
         int affected = jdbcClient.sql("""
                 UPDATE kb_memo m
                 SET organize_status = :status,
@@ -116,10 +118,12 @@ public class JdbcClientMemoOrganizeRepository implements MemoOrganizeRepository 
                   AND d.source_type = 'MEMO'
                   AND d.status = 'READY'
                   AND d.version = :expectedVersion
+                  AND d.published_ingest_revision = :expectedRevision
                   AND m.organize_status = 'PENDING'
                 """)
                 .param("id", documentId)
                 .param("expectedVersion", expectedVersion)
+                .param("expectedRevision", expectedIngestRevision)
                 .param("status", status.name())
                 .param("suggestions", suggestionsJson)
                 .param("updatedAt", asOffsetDateTime(updatedAt))
@@ -128,7 +132,8 @@ public class JdbcClientMemoOrganizeRepository implements MemoOrganizeRepository 
     }
 
     @Override
-    public boolean isPendingForVersion(UUID documentId, int expectedVersion) {
+    public boolean isPendingForVersionAndRevision(UUID documentId, int expectedVersion,
+            int expectedIngestRevision) {
         Boolean exists = jdbcClient.sql("""
                 SELECT EXISTS (
                     SELECT 1
@@ -138,14 +143,42 @@ public class JdbcClientMemoOrganizeRepository implements MemoOrganizeRepository 
                       AND d.source_type = 'MEMO'
                       AND d.status = 'READY'
                       AND d.version = :expectedVersion
+                      AND d.published_ingest_revision = :expectedRevision
                       AND m.organize_status = 'PENDING'
                 )
                 """)
                 .param("id", documentId)
                 .param("expectedVersion", expectedVersion)
+                .param("expectedRevision", expectedIngestRevision)
                 .query(Boolean.class)
                 .single();
         return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
+    public boolean isPublishedRevision(UUID documentId, int expectedIngestRevision) {
+        Boolean exists = jdbcClient.sql("""
+                SELECT EXISTS (
+                    SELECT 1 FROM kb_document
+                    WHERE id = :id AND source_type = 'MEMO' AND status = 'READY'
+                      AND published_ingest_revision = :expectedRevision
+                )
+                """)
+                .param("id", documentId)
+                .param("expectedRevision", expectedIngestRevision)
+                .query(Boolean.class)
+                .single();
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
+    public Optional<String> findSuggestions(UUID documentId) {
+        return jdbcClient.sql("""
+                SELECT organize_suggestions::text AS suggestions FROM kb_memo WHERE document_id = :id
+                """)
+                .param("id", documentId)
+                .query(String.class)
+                .optional();
     }
 
     @Override
@@ -160,7 +193,8 @@ public class JdbcClientMemoOrganizeRepository implements MemoOrganizeRepository 
     @Override
     public List<PendingRecovery> findPendingForRecovery(int limit) {
         return jdbcClient.sql("""
-                SELECT m.document_id, d.version, d.ingest_revision, d.status AS document_status,
+                SELECT m.document_id, d.version, d.published_ingest_revision AS ingest_revision,
+                       d.status AS document_status,
                        CASE WHEN jsonb_typeof(m.organize_suggestions) = 'array' THEN EXISTS (
                            SELECT 1 FROM jsonb_array_elements(m.organize_suggestions) s
                            WHERE s->>'state' IN ('ADOPTED', 'IGNORED')
@@ -203,7 +237,8 @@ public class JdbcClientMemoOrganizeRepository implements MemoOrganizeRepository 
     }
 
     @Override
-    public boolean settlePendingKeepingSuggestions(UUID documentId, int expectedVersion, Instant updatedAt) {
+    public boolean settlePendingKeepingSuggestions(UUID documentId, int expectedVersion,
+            int expectedIngestRevision, Instant updatedAt) {
         int affected = jdbcClient.sql("""
                 UPDATE kb_memo m
                 SET organize_status = 'SUCCEEDED', organize_updated_at = :updatedAt
@@ -211,10 +246,12 @@ public class JdbcClientMemoOrganizeRepository implements MemoOrganizeRepository 
                 WHERE m.document_id = d.id
                   AND m.document_id = :id
                   AND d.version = :expectedVersion
+                  AND d.published_ingest_revision = :expectedRevision
                   AND m.organize_status = 'PENDING'
                 """)
                 .param("id", documentId)
                 .param("expectedVersion", expectedVersion)
+                .param("expectedRevision", expectedIngestRevision)
                 .param("updatedAt", asOffsetDateTime(updatedAt))
                 .update();
         return affected == 1;

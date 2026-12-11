@@ -69,11 +69,12 @@ class MemoOrganizeRecoveryTaskTest {
     void handledSuggestionIsKeptAndSettledWithoutModelRun() {
         when(repository.tryLockRecovery()).thenReturn(true);
         when(repository.findPendingForRecovery(anyInt())).thenReturn(List.of(row(DocumentStatus.READY, true)));
-        when(repository.settlePendingKeepingSuggestions(any(), anyInt(), any(Instant.class))).thenReturn(true);
+        when(repository.settlePendingKeepingSuggestions(any(), anyInt(), anyInt(), any(Instant.class)))
+                .thenReturn(true);
 
         MemoOrganizeRecoveryTask.RecoveryOutcome outcome = task.recover();
 
-        verify(repository).settlePendingKeepingSuggestions(any(), anyInt(), any(Instant.class));
+        verify(repository).settlePendingKeepingSuggestions(any(), anyInt(), anyInt(), any(Instant.class));
         verify(worker, never()).enqueue(any());
         assertThat(outcome.kept()).isEqualTo(1);
     }
