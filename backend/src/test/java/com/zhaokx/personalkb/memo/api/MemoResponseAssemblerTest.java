@@ -37,7 +37,10 @@ class MemoResponseAssemblerTest {
     void setUp() {
         imageService = mock(MemoImageService.class);
         organizeRepository = mock(MemoOrganizeRepository.class);
-        assembler = new MemoResponseAssembler(imageService, organizeRepository);
+        assembler = new MemoResponseAssembler(imageService, organizeRepository,
+                new com.zhaokx.personalkb.common.config.MemoVisionProperties(
+                        true, "glm-4.1v-thinking-flash", 60, 300, 300_000L, false, 24,
+                        86_400_000L, 600_000L));
         when(imageService.imagesOf(any())).thenReturn(List.of());
         when(imageService.imagesOfDocuments(any())).thenReturn(Map.of());
     }
@@ -49,7 +52,7 @@ class MemoResponseAssemblerTest {
     private MemoView view(UUID id, String suggestions) {
         return new MemoView(id, CATEGORY_ID, "备忘", "正文", Instant.parse("2026-12-10T03:30:00Z"),
                 Instant.parse("2026-12-10T03:30:00Z"), 1, MemoKind.FACT, null, null, null, null, null,
-                DocumentStatus.READY, null, null, 1, MemoOrganizeStatus.SUCCEEDED, suggestions);
+                DocumentStatus.READY, null, null, 1, MemoOrganizeStatus.SUCCEEDED, suggestions, true);
     }
 
     @Test

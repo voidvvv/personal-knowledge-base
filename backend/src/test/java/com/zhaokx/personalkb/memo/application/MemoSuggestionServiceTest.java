@@ -51,7 +51,7 @@ class MemoSuggestionServiceTest {
     private MemoView view(String suggestions) {
         return new MemoView(MEMO_ID, CATEGORY_ID, "备忘", "正文", Instant.parse("2026-12-10T03:30:00Z"),
                 Instant.parse("2026-12-10T03:30:00Z"), 1, MemoKind.FACT, null, null, null, null, null,
-                DocumentStatus.READY, null, null, 1, MemoOrganizeStatus.SUCCEEDED, suggestions);
+                DocumentStatus.READY, null, null, 1, MemoOrganizeStatus.SUCCEEDED, suggestions, true);
     }
 
     private void resolve(MemoView memoView) {
@@ -105,7 +105,7 @@ class MemoSuggestionServiceTest {
 
         MemoView supersededTarget = new MemoView(MEMO_ID, CATEGORY_ID, "备忘", "旧", Instant.now(),
                 Instant.now(), 1, null, null, null, null, MEMO_ID, Instant.now(),
-                DocumentStatus.READY, null, null, 1, MemoOrganizeStatus.NONE, "[]");
+                DocumentStatus.READY, null, null, 1, MemoOrganizeStatus.NONE, "[]", true);
         when(memoRepository.findViewByDocumentId(TARGET_ID)).thenReturn(Optional.of(supersededTarget));
         assertConflict(() -> service.adopt(MEMO_ID, "supersede"));
         verify(memoService, never()).supersede(any(), any());

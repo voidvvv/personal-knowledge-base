@@ -42,6 +42,7 @@ class MemoOrganizeServiceTest {
 
     private MemoRepository memoRepository;
     private MemoOrganizeRepository organizeRepository;
+    private com.zhaokx.personalkb.memo.domain.MemoImageRepository imageRepository;
     private MemoOrganizeModelClient modelClient;
     private TransactionTemplate transactionTemplate;
 
@@ -49,6 +50,7 @@ class MemoOrganizeServiceTest {
     void setUp() {
         memoRepository = mock(MemoRepository.class);
         organizeRepository = mock(MemoOrganizeRepository.class);
+        imageRepository = mock(com.zhaokx.personalkb.memo.domain.MemoImageRepository.class);
         modelClient = mock(MemoOrganizeModelClient.class);
         transactionTemplate = mock(TransactionTemplate.class);
         doAnswer(invocation -> {
@@ -60,20 +62,21 @@ class MemoOrganizeServiceTest {
         }).when(transactionTemplate).executeWithoutResult(any());
         when(organizeRepository.findRepresentativeVector(any())).thenReturn(Optional.empty());
         when(organizeRepository.saveResult(any(), anyInt(), any(), anyString(), any())).thenReturn(true);
+        when(imageRepository.findByDocumentId(any())).thenReturn(List.of());
     }
 
     private MemoOrganizeService service(boolean enabled) {
         MemoProperties properties = new MemoProperties(4000, 10485760L, 9, 1073741824L, enabled, 3, 30);
         RagProperties rag = new RagProperties(true, 10, 5, 0.5, 0.5, 0, true, List.of("周"));
-        return new MemoOrganizeService(properties, rag, memoRepository, organizeRepository, modelClient,
-                transactionTemplate);
+        return new MemoOrganizeService(properties, rag, memoRepository, organizeRepository,
+                imageRepository, modelClient, transactionTemplate);
     }
 
     private MemoView view(int version, DocumentStatus status, MemoOrganizeStatus organizeStatus,
             String suggestions) {
         return new MemoView(MEMO_ID, CATEGORY_ID, "备忘", "旧号码月底停用，新号码 13800000000。",
                 RECORDED_AT, RECORDED_AT, version, MemoKind.FACT, null, null, null, null, null,
-                status, null, null, 1, organizeStatus, suggestions);
+                status, null, null, 1, organizeStatus, suggestions, true);
     }
 
     private void resolveView(MemoView memoView) {
@@ -178,6 +181,26 @@ class MemoOrganizeServiceTest {
 
         verifyNoInteractions(modelClient);
         verify(organizeRepository, never()).saveResult(any(), anyInt(), any(), anyString(), any());
+    }
+
+    @Test
+    void recognizedImageTextIsFedToOrganizeModel() {
+        resolveView(view(1, DocumentStatus.READY, MemoOrganizeStatus.PENDING, "[]"));
+        when(imageRepository.findByDocumentId(MEMO_ID)).thenReturn(List.of(
+                new com.zhaokx.personalkb.memo.domain.MemoImage(UUID.randomUUID(), MEMO_ID, 1,
+                        UUID.randomUUID() + ".jpg", "image/jpeg", 10L,
+                        com.zhaokx.personalkb.memo.domain.MemoImageRecState.DONE,
+                        "白板上写着周五前交方案", false, null, 1, null, null, null, RECORDED_AT,
+                        RECORDED_AT)));
+        when(modelClient.complete(any(), eq(30))).thenReturn("{\"kind\":\"EVENT\"}");
+
+        service(true).process(new MemoOrganizeJob(MEMO_ID, 1, 2));
+
+        ArgumentCaptor<com.zhaokx.personalkb.llm.ChatRequest> request =
+                ArgumentCaptor.forClass(com.zhaokx.personalkb.llm.ChatRequest.class);
+        verify(modelClient).complete(request.capture(), eq(30));
+        String userMessage = request.getValue().turns().getFirst().content();
+        assertThat(userMessage).contains("<image_text>").contains("白板上写着周五前交方案");
     }
 
     @Test

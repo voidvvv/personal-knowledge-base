@@ -116,4 +116,23 @@ class FlywayMigrationTest extends AbstractIntegrationTest {
                 "published_memo_kind", "published_memo_valid_from", "published_memo_valid_until",
                 "published_memo_occurred_at");
     }
+
+    /** 里程碑六 V19：图片识别队列表只增列/约束/索引，V18 的列与数据不动。 */
+    @Test
+    void imageRecognitionMigration_addsQueueColumnsAndIndexes() {
+        List<String> columns = jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_name = 'kb_memo_image'",
+                String.class);
+        assertThat(columns).contains("rec_state", "rec_text", "rec_edited", "rec_error",
+                "rec_attempts", "rec_claim_token", "rec_claimed_at", "rec_next_retry_at");
+        String check = jdbcTemplate.queryForObject(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint"
+                        + " WHERE conname = 'ck_memo_image_rec_state'",
+                String.class);
+        assertThat(check).contains("PENDING", "PROCESSING", "DONE", "FAILED", "DISABLED");
+        List<String> indexes = jdbcTemplate.queryForList(
+                "SELECT indexname FROM pg_indexes WHERE tablename = 'kb_memo_image'", String.class);
+        assertThat(indexes).contains("idx_memo_image_doc", "idx_memo_image_recognition",
+                "idx_memo_image_storage_key");
+    }
 }

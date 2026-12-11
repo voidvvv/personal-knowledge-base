@@ -90,6 +90,34 @@ class PropertiesValidationTest {
     }
 
     @Test
+    void memoVisionValues_mustBeValid() {
+        assertThatThrownBy(() -> new MemoVisionProperties(
+                true, " ", 60, 300, 300_000L, true, 24, 86_400_000L, 600_000L))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("MEMO_VISION_MODEL");
+        assertThatThrownBy(() -> new MemoVisionProperties(
+                true, "glm", 0, 300, 300_000L, true, 24, 86_400_000L, 600_000L))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("MEMO_VISION_TIMEOUT_SECONDS");
+        assertThatThrownBy(() -> new MemoVisionProperties(
+                true, "glm", 60, 0, 300_000L, true, 24, 86_400_000L, 600_000L))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("MEMO_IMAGE_RECOGNITION_CLAIM_TIMEOUT_SECONDS");
+        assertThatThrownBy(() -> new MemoVisionProperties(
+                true, "glm", 60, 300, 0L, true, 24, 86_400_000L, 600_000L))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("MEMO_IMAGE_RECOGNITION_INSPECTION_INTERVAL_MS");
+        assertThatThrownBy(() -> new MemoVisionProperties(
+                true, "glm", 60, 300, 300_000L, true, 0, 86_400_000L, 600_000L))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("MEMO_IMAGE_ORPHAN_GRACE_HOURS");
+        assertThatThrownBy(() -> new MemoVisionProperties(
+                true, "glm", 60, 300, 300_000L, true, 24, 0L, 600_000L))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("MEMO_IMAGE_ORPHAN_CLEANUP_INTERVAL_MS");
+    }
+
+    @Test
     void memoOrganizeValues_mustBeInRange() {
         assertThatThrownBy(() -> new MemoProperties(4000, 10485760L, 9, 1073741824L, true, 0, 30))
                 .isInstanceOf(IllegalArgumentException.class)
