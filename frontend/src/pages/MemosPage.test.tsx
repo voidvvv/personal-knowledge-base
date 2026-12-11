@@ -84,6 +84,7 @@ const memo = {
 type MutationOptions = {
   onSuccess?: (value?: unknown) => void
   onError?: (error: unknown) => void
+  onSettled?: () => void
 }
 
 function mutation(mutate: ReturnType<typeof vi.fn> = vi.fn()) {
@@ -309,6 +310,22 @@ describe('MemosPage 列表与新建区', () => {
     expect(screen.getByText('MEMO_DETAIL_PAGE')).toBeInTheDocument()
   })
 
+  // 评审观察 4：上例点的是 article 本身（等价行内 padding）。这里补两个具体子节点：
+  // 点链接内容会冒泡到 article，target.closest('a,button') 命中链接、走早退分支，导航由链接负责；
+  // 点删除按钮只开确认层，不触发整行导航。
+  it('点行内链接内容（链接子节点）进入详情', () => {
+    renderPage()
+    fireEvent.click(screen.getByText(memo.content))
+    expect(screen.getByText('MEMO_DETAIL_PAGE')).toBeInTheDocument()
+  })
+
+  it('点行内删除按钮只开确认层，不进入详情', async () => {
+    renderPage()
+    fireEvent.click(screen.getByTestId(`memo-delete-${MEMO_ID}`))
+    expect(await screen.findByText(list.deleteConfirmTitle)).toBeInTheDocument()
+    expect(screen.queryByText('MEMO_DETAIL_PAGE')).toBeNull()
+  })
+
   it('入库中的行显示入库中；待整理标记与多图片余量也显示', () => {
     const images = Array.from({ length: 4 }, (_item, index) => ({
       ...memo.images[0],
@@ -354,6 +371,35 @@ describe('MemosPage 新建保存', () => {
     await user.click(screen.getByTestId('memo-create-save'))
     await user.click(screen.getByTestId('memo-create-save'))
     expect(createMutate).toHaveBeenCalledTimes(1)
+  })
+
+  // 评审观察 3 的聚焦回归：mutation mock 不会进入 isPending、也不会自动触发 onSettled，
+  // 所以上一例只覆盖同步闸门；这里显式执行 onSettled，证明闸门确实被释放、下一次保存能派发。
+  it('请求结束（onSettled）后提交闸门释放，可以再次保存', async () => {
+    const user = userEvent.setup()
+    let options: MutationOptions | undefined
+    createMutate.mockImplementation((_input, opts: MutationOptions) => {
+      options = opts
+    })
+    renderPage()
+    await user.type(screen.getByTestId('memo-new-content'), '闸门释放后再存')
+    await user.click(screen.getByTestId('memo-create-save'))
+    expect(createMutate).toHaveBeenCalledTimes(1)
+    await user.click(screen.getByTestId('memo-create-save'))
+    expect(createMutate).toHaveBeenCalledTimes(1)
+    act(() => {
+      options?.onSettled?.()
+    })
+    await user.click(screen.getByTestId('memo-create-save'))
+    expect(createMutate).toHaveBeenCalledTimes(2)
+  })
+
+  // isPending 分支是按钮重渲染前的第二道保险（按钮在 isPending 时已 disabled），
+  // 独立点击到不了 handleSave 的这一行；用禁用态把这一层契约固定住。
+  it('createMemo.isPending 时保存按钮禁用', () => {
+    vi.mocked(useCreateMemo).mockReturnValue({ mutate: createMutate, isPending: true } as never)
+    renderPage()
+    expect(screen.getByTestId('memo-create-save')).toBeDisabled()
   })
 
   it('保存正文与可选项时带默认备忘库、写草稿并显示已保存正在入库', async () => {
@@ -450,7 +496,10 @@ describe('MemosPage 新建保存', () => {
     expect(createMutate.mock.calls[0][0]).toMatchObject({ images: [] })
   })
 
-  it('压缩失败：撤掉占位并提示，文字仍可保存', async () => {
+  // 评审观察 1：真实 compressImage 自己 catch 解码/canvas 异常并原样返回文件（image.test.ts 的
+  // returnsOriginalWhenDecodeFails），不会 reject；因此 handlePickedFiles 的 .catch 是防御分支。
+  // 这里保留它，防的是未来 compressImage 以外的意外抛出；真实回退契约由下面一例与 image.test 固定。
+  it('压缩抛异常（防御分支）：撤掉占位并提示，文字仍可保存', async () => {
     const user = userEvent.setup()
     compressImageMock.mockRejectedValueOnce(new Error('decode failed'))
     messageMocks.error.mockClear()
@@ -464,6 +513,19 @@ describe('MemosPage 新建保存', () => {
     expect(createMutate.mock.calls[0][0]).toMatchObject({
       content: '处理失败仍可保存文字', images: [],
     })
+  })
+
+  // 评审观察 1 的真实契约：解不了的图（如 HEIC）compressImage 原样返回，界面不能静默丢图，
+  // 要把它当已就绪的图提交，让服务端按魔数/白名单兜底（415）。
+  it('压缩返回原文件（真实 fallback，如 HEIC）时仍提交原图，不静默丢图', async () => {
+    const user = userEvent.setup()
+    const heic = new File(['heic-bytes'], 'IMG_0001.HEIC', { type: 'image/heic' })
+    compressImageMock.mockResolvedValueOnce(heic)
+    renderPage()
+    await uploadAndWaitReady(user, heic)
+    await user.type(screen.getByTestId('memo-new-content'), 'HEIC 原图也要能提交')
+    await user.click(screen.getByTestId('memo-create-save'))
+    expect(createMutate.mock.calls[0][0]).toMatchObject({ images: [heic] })
   })
 
   it('压缩中途切库：完成后图片仍属于当前草稿，保存用新库', async () => {
@@ -487,7 +549,31 @@ describe('MemosPage 新建保存', () => {
     expect(createMutate.mock.calls[0][0]).toMatchObject({ categoryId: CATEGORY2_ID, images: [image] })
   })
 
-  it('压缩中关闭页面：草稿保留图片引用，迟到结果不再改状态', async () => {
+  // 评审观察 2 的聚焦回归：卸载后的 setState 在 React 19 是 no-op，只断言 localStorage 证明不了
+  // 批次代号守卫。这里在组件仍挂载时“清空草稿”（resetImagePipeline 自增代号），再让迟到的压缩
+  // 结果回来——若没有守卫，结果会把已清空的图片塞回表单；有守卫则仍为空、草稿键也不复建。
+  it('压缩中清空草稿：迟到的压缩结果不回填已清空的表单', async () => {
+    const user = userEvent.setup()
+    const gate = deferred<File>()
+    compressImageMock.mockImplementationOnce(() => gate.promise)
+    draft('清空前的草稿')
+    renderPage()
+    const image = new File(['a'], 'card.png', { type: 'image/png' })
+    await user.upload(screen.getByTestId('memo-pick-input'), image)
+    expect(await screen.findByText('card.png')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: form.clearDraft }))
+    expect(screen.queryByText('card.png')).toBeNull()
+    expect(localStorage.getItem('kb.memoDraft')).toBeNull()
+
+    await act(async () => {
+      gate.resolve(image)
+    })
+    expect(screen.queryByText('card.png')).toBeNull()
+    expect(screen.queryByTestId('memo-selected-files')).toBeNull()
+    expect(localStorage.getItem('kb.memoDraft')).toBeNull()
+  })
+
+  it('压缩中关闭页面：草稿保留图片引用', async () => {
     const user = userEvent.setup()
     const gate = deferred<File>()
     compressImageMock.mockImplementationOnce(() => gate.promise)
