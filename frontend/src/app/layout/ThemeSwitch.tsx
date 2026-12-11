@@ -18,13 +18,18 @@ interface ThemeOption {
   readonly icon: React.ReactNode
 }
 
+interface ThemeSwitchProps {
+  /** 窄屏顶栏紧凑形态（19.4）：只显图标；文字换成视觉隐藏文本，可访问名保持三态全名。 */
+  readonly compact?: boolean
+}
+
 const THEME_OPTIONS: readonly ThemeOption[] = [
   { value: 'light', label: MESSAGES.theme.light, icon: <SunOutlined /> },
   { value: 'dark', label: MESSAGES.theme.dark, icon: <MoonOutlined /> },
   { value: 'system', label: MESSAGES.theme.system, icon: <MonitorOutlined /> },
 ]
 
-export function ThemeSwitch() {
+export function ThemeSwitch({ compact = false }: ThemeSwitchProps) {
   const mode = useThemeStore((state) => state.mode)
   const setMode = useThemeStore((state) => state.setMode)
 
@@ -47,7 +52,11 @@ export function ThemeSwitch() {
             <span className="kb-theme-option-icon" aria-hidden="true">
               {icon}
             </span>
-            <span className="kb-theme-option-text">{label}</span>
+            {compact ? (
+              <span className="kb-theme-option-sr">{label}</span>
+            ) : (
+              <span className="kb-theme-option-text">{label}</span>
+            )}
           </span>
         ),
       }))}

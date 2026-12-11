@@ -38,7 +38,7 @@ export function AppLayout() {
   if (isNarrow) {
     return (
       <Layout style={{ minHeight: '100vh' }}>
-        <Header className="kb-topbar">
+        <Header className="kb-topbar kb-topbar-narrow">
           <Button
             type="text"
             className="kb-touch-target"
@@ -48,7 +48,7 @@ export function AppLayout() {
           />
           <span className="kb-topbar-title">{resolvePageTitle(pathname)}</span>
           <div className="kb-topbar-spacer" />
-          <ThemeSwitch />
+          <ThemeSwitch compact />
         </Header>
         <Content style={{ padding: 16 }}>
           <div style={{ maxWidth: '100%' }}>
