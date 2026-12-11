@@ -19,3 +19,12 @@ test-results/
 
 # 视觉模型测试的样图与结果（里程碑一③技术验证产物，不入库）
 .vision-out/
+
+# 本机/沙箱内的依赖缓存与临时目录（依赖缓存留在工作区，不代表代码变更）
+.m2-repo/
+.tmp/
+.pnpm-store/
+
+# worker 报告（只读交付物，不入代码库）
+.orca-reports/
+
