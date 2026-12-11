@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   candidateLimitFor,
   dedupAndRank,
+  listKnowledgeBases,
   roundSimilarity,
   toVectorLiteral,
 } from '../../src/retrieval';
 import { ToolError, categoryNotFoundMessage, NO_MATCH_MESSAGE } from '../../src/errors';
+import type { DbClient } from '../../src/db';
 
 function fact(id: string): import('../../src/retrieval').MemoFactRow {
   return {
@@ -41,6 +43,10 @@ function chunk(rank: number, content: string, similarity: number): import('../..
     memoValidFrom: null,
     memoValidUntil: null,
     occurredAt: null,
+    memoUpdatedAt: null,
+    memoSupersededBy: null,
+    memoSupersededAt: null,
+    memoImageCount: 0,
     hasDocuments: false,
     facts: [],
   };
@@ -52,6 +58,31 @@ describe('检索结果映射与 16.9 约定', () => {
     expect(candidateLimitFor(3, 10)).toBe(30);
     expect(candidateLimitFor(10, 10)).toBe(50);
     expect(() => candidateLimitFor(0, 10)).toThrow(ToolError);
+  });
+
+  it('带 limit 50 时候选同步放大，但不超过 CANDIDATE_CAP=50', () => {
+    expect(candidateLimitFor(1, 10, 50)).toBe(50);
+    expect(candidateLimitFor(2, 10, 50)).toBe(50);
+    expect(candidateLimitFor(1, 10, 20)).toBe(20);
+    // 原公式已经更大的场景保持原值（不外缩）。
+    expect(candidateLimitFor(3, 10, 20)).toBe(30);
+  });
+
+  it('列出知识库：documentCount 与 memoCount 分开映射（FR-O4）', async () => {
+    const client: DbClient = {
+      async query<T>(): Promise<T[]> {
+        return [
+          { id: 'c1', name: '库一', description: null, document_count: '3', memo_count: '10' },
+          { id: 'c2', name: '备忘库', description: '备忘', document_count: '0', memo_count: '12' },
+        ] as unknown as T[];
+      },
+      async end(): Promise<void> { /* 单元测试不连库 */ },
+    };
+    const summaries = await listKnowledgeBases(client);
+    expect(summaries).toEqual([
+      { id: 'c1', name: '库一', description: null, documentCount: 3, memoCount: 10 },
+      { id: 'c2', name: '备忘库', description: '备忘', documentCount: 0, memoCount: 12 },
+    ]);
   });
 
   it('去重保第一条并重编 rank（SQL 已按 similarity DESC, id ASC 排序）', () => {

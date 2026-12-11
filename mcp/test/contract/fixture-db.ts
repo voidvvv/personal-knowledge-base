@@ -18,6 +18,23 @@ export function assertLocalhostGuard(connectionString: string): void {
   }
 }
 
+/**
+ * 管理连接的安全硬限制（2026-12-11 M5 契约测试批次）：除了 host 必须是本机，
+ * 管理库还必须是本地 postgres，不能指向任何应用库（尤其 knowledge_base_dev）——
+ * 测试只允许自建/自删 mcp_contract_fixture_<pid>，不读改并行验收库。
+ */
+export function assertSafeAdminDatabase(connectionString: string): void {
+  assertLocalhostGuard(connectionString);
+  const database = new URL(connectionString).pathname.replace(/^\//, '');
+  if (database === 'knowledge_base' || database === 'knowledge_base_dev'
+    || database.startsWith('knowledge_base_dev') || database === 'neondb') {
+    throw new Error(`契约测试管理连接不能指向知识库应用库 ${database}；请用本地 postgres 管理库`);
+  }
+  if (database !== 'postgres') {
+    throw new Error(`契约测试管理连接须指向本地 postgres 库，实际 ${database}（拒绝连应用库）`);
+  }
+}
+
 export function fixturesDir(): string {
   return path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures');
 }
@@ -116,6 +133,7 @@ async function withAdminClient(work: (client: pg.Client) => Promise<void>): Prom
 export async function createFixtureDatabase(
   fixture: ContractFixture, dbName = FIXTURE_DB_NAME, targetVersion = Number.POSITIVE_INFINITY,
 ): Promise<void> {
+  assertSafeAdminDatabase(testDbUrl());
   await withAdminClient(async (admin) => {
     await admin.query('DROP DATABASE IF EXISTS ' + dbName + ' WITH (FORCE)');
     await admin.query('CREATE DATABASE ' + dbName);
@@ -223,6 +241,7 @@ async function insertFixtureData(client: pg.Client, fixture: ContractFixture): P
 
 /** 删夹具库（teardown，16.18：随测试删除）。 */
 export async function dropFixtureDatabase(dbName = FIXTURE_DB_NAME): Promise<void> {
+  assertSafeAdminDatabase(testDbUrl());
   await withAdminClient(async (admin) => {
     await admin.query('DROP DATABASE IF EXISTS ' + dbName + ' WITH (FORCE)');
   });

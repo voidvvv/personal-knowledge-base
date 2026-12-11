@@ -24,6 +24,14 @@ export interface RetrievedChunk {
   memoValidUntil: string | null;
   /** docs/05 §8：事件发生时间；老数据为空表示未知。 */
   occurredAt: string | null;
+  /** 125 采用“切片 + 整条备忘元数据”：最近修改时间（kb_memo.updated_at）。 */
+  memoUpdatedAt: string | null;
+  /** 被哪条备忘取代；值为后继备忘的文档编号（即 memoId），未取代为空。 */
+  memoSupersededBy: string | null;
+  /** 取代生效时间（kb_memo.superseded_at）；状态按它与查询时间轴比较。 */
+  memoSupersededAt: string | null;
+  /** 这条备忘的图片张数（FR-O2）；非备忘为 0。 */
+  memoImageCount: number;
   /** 查询级标志：选中的知识库里有没有文档（决定备忘配额是否生效）。 */
   hasDocuments: boolean;
   /** docs/05 §3：同一查询口径下的可见事实，去重身份与出参都用它。 */
@@ -40,17 +48,25 @@ export interface KnowledgeBaseSummary {
   id: string;
   name: string;
   description: string | null;
+  /** FR-O4：只数来源类型不是 MEMO 的文档行。 */
   documentCount: number;
+  /** FR-O4：来源类型是 MEMO 的行数，与主应用 17.10 的口径一致。 */
+  memoCount: number;
 }
 
 /** 16.9 候选放大：min(RAG_CANDIDATE_LIMIT × 库数, 50)。 */
 export const CANDIDATE_CAP = 50;
 
-export function candidateLimitFor(categoryCount: number, configuredLimit: number): number {
+/**
+ * 16.9 候选放大。docs/06 §2.9：带时间查一次最多 50 条，候选也要同步放大，
+ * 否则 limit=50 时内层只取 configuredLimit × 库数（默认 10）个候选，凑不满 50 条。
+ * topK 省略（0）时保持原公式，旧调用不变。
+ */
+export function candidateLimitFor(categoryCount: number, configuredLimit: number, topK = 0): number {
   if (categoryCount < 1) {
     throw new ToolError('INVALID_PARAMS', '知识库数量至少为 1');
   }
-  return Math.min(configuredLimit * categoryCount, CANDIDATE_CAP);
+  return Math.min(Math.max(configuredLimit * categoryCount, topK), CANDIDATE_CAP);
 }
 
 const SIMILARITY_DECIMALS = 6;
@@ -79,6 +95,10 @@ WITH nearest AS MATERIALIZED (
                 THEN d.published_memo_valid_until ELSE m.valid_until END AS memo_valid_until,
            CASE WHEN d.published_version IS NOT NULL
                 THEN d.published_memo_occurred_at ELSE m.occurred_at END AS memo_occurred_at,
+           m.updated_at AS memo_updated_at,
+           m.superseded_by AS memo_superseded_by,
+           m.superseded_at AS memo_superseded_at,
+           (SELECT COUNT(*) FROM kb_memo_image i WHERE i.document_id = d.id) AS memo_image_count,
            1 - (k.embedding <=> CAST($1 AS vector)) AS similarity
     FROM kb_chunk k
     JOIN kb_document d ON d.id = k.document_id
@@ -166,6 +186,7 @@ kept AS MATERIALIZED (
 SELECT kept.id, kept.document_id, kept.category_id, kept.heading_path, kept.content,
        kept.document_title, kept.category_name, kept.source_type, kept.recorded_at, kept.similarity,
        kept.document_version, kept.memo_valid_from, kept.memo_valid_until, kept.memo_occurred_at,
+       kept.memo_updated_at, kept.memo_superseded_by, kept.memo_superseded_at, kept.memo_image_count,
        (SELECT has_documents FROM scope) AS has_documents
 FROM kept
 ORDER BY similarity DESC, recorded_at DESC, id ASC`;
@@ -186,7 +207,10 @@ ORDER BY similarity DESC, id ASC`;
 
 const LIST_SQL = `
 SELECT c.id, c.name, c.description,
-       (SELECT COUNT(*) FROM kb_document d WHERE d.category_id = c.id) AS document_count
+       (SELECT COUNT(*) FROM kb_document d WHERE d.category_id = c.id
+            AND d.source_type <> 'MEMO') AS document_count,
+       (SELECT COUNT(*) FROM kb_document d WHERE d.category_id = c.id
+            AND d.source_type = 'MEMO') AS memo_count
 FROM kb_category c
 ORDER BY c.created_at ASC, c.id ASC`;
 
@@ -294,6 +318,10 @@ interface ChunkRow {
   memo_valid_from: Date | null;
   memo_valid_until: Date | null;
   memo_occurred_at: Date | null;
+  memo_updated_at: Date | null;
+  memo_superseded_by: string | null;
+  memo_superseded_at: Date | null;
+  memo_image_count: string | number;
   has_documents: boolean;
 }
 
@@ -313,6 +341,10 @@ function mapChunkRow(row: ChunkRow): RetrievedChunk {
     memoValidFrom: row.memo_valid_from === null ? null : new Date(row.memo_valid_from).toISOString(),
     memoValidUntil: row.memo_valid_until === null ? null : new Date(row.memo_valid_until).toISOString(),
     occurredAt: row.memo_occurred_at === null ? null : new Date(row.memo_occurred_at).toISOString(),
+    memoUpdatedAt: row.memo_updated_at === null ? null : new Date(row.memo_updated_at).toISOString(),
+    memoSupersededBy: row.memo_superseded_by === null ? null : String(row.memo_superseded_by),
+    memoSupersededAt: row.memo_superseded_at === null ? null : new Date(row.memo_superseded_at).toISOString(),
+    memoImageCount: Number(row.memo_image_count ?? 0),
     hasDocuments: Boolean(row.has_documents),
     facts: [],
   };
@@ -408,6 +440,7 @@ export async function listKnowledgeBases(client: DbClient): Promise<KnowledgeBas
       name: String(row.name),
       description: row.description === null ? null : String(row.description),
       documentCount: Number(row.document_count),
+      memoCount: Number(row.memo_count),
     }));
   } catch {
     throw new ToolError('SQL_FAILED', SQL_FAILED_MESSAGE);
@@ -419,6 +452,7 @@ interface ListRow {
   name: string;
   description: string | null;
   document_count: string;
+  memo_count: string;
 }
 
 /** 存在性校验（16.4 工具二）：一次 SQL 查出存在的 id，差集即不存在的清单。 */
