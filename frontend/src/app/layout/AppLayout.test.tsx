@@ -1,20 +1,22 @@
 import { MemoryRouter } from 'react-router'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { APP_VERSION } from '@/app/version'
 import { useUiStore } from '@/stores/uiStore'
 import { AppLayout } from './AppLayout'
+import { SHELL_NARROW_MEDIA_QUERY } from './shell'
+
+const renderLayout = (initialEntry = '/') => {
+  render(
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <AppLayout />
+    </MemoryRouter>,
+  )
+}
 
 /** 布局骨架（16.13.6/16.13.7）：六项导航（docs/05 增加备忘）、品牌标、顶栏页名、折叠按钮；折叠状态走 uiStore。 */
 describe('AppLayout', () => {
-  const renderLayout = (initialEntry = '/') => {
-    render(
-      <MemoryRouter initialEntries={[initialEntry]}>
-        <AppLayout />
-      </MemoryRouter>,
-    )
-  }
 
   it('rendersNavigationAndCollapseButton', () => {
     renderLayout()
@@ -81,5 +83,74 @@ describe('AppLayout', () => {
     expect(foot?.textContent).not.toContain('数据保存在本机')
     await user.click(screen.getByLabelText('折叠侧边栏'))
     expect(document.querySelector('.kb-side-foot')).toBeNull()
+  })
+})
+
+/**
+ * 窄屏形态（D73/19.4/FR-K14）：窗口窄于 shell.ts 的断点常量时固定侧边栏换成抽屉。
+ * 断言方式照本文件既有用例（角色定位 + getByLabelText）。断点查询串取自 shell.ts，
+ * 不在测试里写第二个 768。
+ */
+describe('AppLayout 窄屏（D73/19.4）', () => {
+  const originalMatchMedia = window.matchMedia
+
+  /** 仅让外壳的窄屏查询命中（其余查询照全局桩返回不命中）。 */
+  function stubNarrowScreen(): void {
+    const stub = (query: string): MediaQueryList => ({
+      matches: query === SHELL_NARROW_MEDIA_QUERY,
+      media: query,
+      onchange: null,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      dispatchEvent: () => false,
+    })
+    window.matchMedia = stub as unknown as typeof window.matchMedia
+  }
+
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia
+  })
+
+  it('narrow_showsHamburger_notFixedSider', () => {
+    stubNarrowScreen()
+    renderLayout()
+    expect(screen.getByLabelText('打开导航')).toBeInTheDocument()
+    expect(screen.queryByLabelText('折叠侧边栏')).toBeNull()
+    expect(document.querySelector('aside.ant-layout-sider')).toBeNull()
+  })
+
+  it('narrow_openDrawer_showsSixNavItems', async () => {
+    stubNarrowScreen()
+    const user = userEvent.setup()
+    renderLayout()
+    await user.click(screen.getByLabelText('打开导航'))
+    for (const label of ['总览', '知识库', '文档管理', '备忘', '知识库测试', 'MCP 管理']) {
+      expect(screen.getByRole('menuitem', { name: label })).toBeInTheDocument()
+    }
+  })
+
+  /** 点一项以后抽屉收起、页面切过去：本测试无 Routes，用顶栏页名（resolvePageTitle）断言切换。 */
+  it('narrow_selectItem_closesDrawerAndSwitchesPage', async () => {
+    stubNarrowScreen()
+    const user = userEvent.setup()
+    renderLayout()
+    await user.click(screen.getByLabelText('打开导航'))
+    await user.click(screen.getByRole('menuitem', { name: '备忘' }))
+    // 抽屉经 rc-motion 收起有动画期：等菜单项真正离场再断言收起。
+    await waitFor(() => {
+      expect(screen.queryByRole('menuitem', { name: '备忘' })).toBeNull()
+    })
+    const banner = screen.getByRole('banner')
+    expect(within(banner).getByText('备忘')).toBeInTheDocument()
+  })
+
+  /** 桌面宽度：没有汉堡按钮，固定侧边栏照旧（全局 matchMedia 桩默认桌面形态）。 */
+  it('desktop_hasNoHamburger_fixedSiderStays', () => {
+    renderLayout()
+    expect(screen.queryByLabelText('打开导航')).toBeNull()
+    expect(screen.getByLabelText('折叠侧边栏')).toBeInTheDocument()
+    expect(document.querySelector('aside.ant-layout-sider')).not.toBeNull()
   })
 })

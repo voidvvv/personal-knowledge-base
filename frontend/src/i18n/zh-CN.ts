@@ -7,6 +7,7 @@ export const MESSAGES = {
   appBrandGlyph: '知',
   layout: {
     toggleSidebar: '折叠侧边栏',
+    openNavigation: '打开导航',
     workspaceLabel: '工作区',
     sideFootNote: '本地运行',
   },
@@ -118,7 +119,6 @@ export const MESSAGES = {
     timeFilterOpenEndedTo: '截至 {to}',
     timeFilterParseFailed: '时间解析失败，已按全部时间检索（结果未按时间筛选）',
     timeFilterValidField: '按业务有效时间：{range}（北京时间）',
-    factLine: '{subject} / {attribute} = {value}（有效 {from} 至 {to}）',
     citeBadgeMemo: '备忘',
     citeBadgeDocument: '文档',
     citeMemoTime: '记于 {time}（北京时间）',

@@ -884,3 +884,38 @@ button.kb-quick-card {
   text-align: left;
   cursor: pointer;
 }
+
+/* ============ 19.4 窄屏外壳：抽屉导航面板（断点唯一常量在 src/app/layout/shell.ts，样式侧无媒体查询） ============ */
+/* 窄屏抽屉面板底色跟侧边栏令牌，内部沿用桌面侧边栏的同一套类（kb-brand / kb-side-nav / kb-side-foot）。 */
+.kb-nav-drawer .ant-drawer-content {
+  background: var(--kb-color-sidebar);
+}
+
+.kb-nav-drawer .ant-drawer-body {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 抽屉里的菜单沿用桌面侧边栏规则：菜单占满剩余高度（Sider 内容列排布同款）。 */
+.kb-nav-drawer .kb-side-nav {
+  flex: 1;
+}
+
+/* ============ 19.7 第 6 条 触控尺寸公共约定（D72；备忘页面批次套用，本批先用在外壳汉堡按钮） ============ */
+/*
+ * 用法（19.7 第 6 条：点击目标 ≥44×44、按钮间隔 ≥8px；整行可点由页面把可点区域做成整行）：
+ * - 可点控件（按钮、入口行）：加 .kb-touch-target —— 最小 44×44 像素；
+ * - 并排按钮的容器：加 .kb-touch-row —— flex + 8px 间距（var(--kb-space)），满足按钮之间 ≥8px；
+ * - 列表项整行可点：行容器自身做成可点元素（宽度 100%）并套 .kb-touch-target；
+ *   不依赖触屏专属事件（长按、双指缩放都不用），鼠标同样可用（19.8）。
+ */
+.kb-touch-target {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.kb-touch-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--kb-space);
+}
