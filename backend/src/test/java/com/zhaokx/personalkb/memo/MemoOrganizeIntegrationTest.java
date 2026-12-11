@@ -69,9 +69,11 @@ class MemoOrganizeIntegrationTest extends AbstractIntegrationTest {
         gateway.reset();
     }
 
-    @Test
-    void generatesSuggestionsAndAdoptsAllThree() throws Exception {
-        String content = "供应商 A 的联系人换成李工了，月底前给答复";
+    /** 一次生成三类建议的公共准备：目标先以空建议 READY，再让同文来源命中候选。 */
+    private record SuggestionPair(String target, String source, String prompt, JsonNode detail) {
+    }
+
+    private SuggestionPair createAllThreePair(String content) throws Exception {
         String target = createMemo(content);
         awaitReady(target);
         awaitOrganize(target, MemoOrganizeStatus.NO_SUGGESTION);
@@ -86,28 +88,37 @@ class MemoOrganizeIntegrationTest extends AbstractIntegrationTest {
         String source = createMemo(content);
         awaitReady(source);
         awaitOrganize(source, MemoOrganizeStatus.SUCCEEDED);
+        return new SuggestionPair(target, source, gateway.lastUserMessage(), getMemo(source));
+    }
 
+    @Test
+    void generatesSuggestionsAfterReady() throws Exception {
+        SuggestionPair pair = createAllThreePair("供应商 A 的联系人换成李工了，月底前给答复 #generate");
         // 候选只带同库当前有效备忘，排除自己；请求里没有别的候选
-        String prompt = gateway.lastUserMessage();
-        assertThat(prompt).contains("<candidate id=\"" + target + "\"");
-        assertThat(prompt).doesNotContain("<candidate id=\"" + source + "\"");
+        assertThat(pair.prompt()).contains("<candidate id=\"" + pair.target() + "\"");
+        assertThat(pair.prompt()).doesNotContain("<candidate id=\"" + pair.source() + "\"");
 
-        JsonNode detail = getMemo(source);
-        JsonNode suggestions = detail.path("data").path("suggestions");
+        JsonNode suggestions = pair.detail().path("data").path("suggestions");
         assertThat(suggestions.size()).isEqualTo(3);
         assertThat(suggestions.get(0).path("type").asString()).isEqualTo("kind");
         assertThat(suggestions.get(1).path("type").asString()).isEqualTo("validity");
         assertThat(suggestions.get(1).path("evidence").asString()).isEqualTo("月底前给答复");
         assertThat(suggestions.get(2).path("type").asString()).isEqualTo("supersede");
-        assertThat(suggestions.get(2).path("targetPreview").asString()).isEqualTo("供应商 A 的联系人换成李工了，月底前给答复");
+        assertThat(suggestions.get(2).path("targetPreview").asString())
+                .isEqualTo("供应商 A 的联系人换成李工了，月底前给答复 #generate");
         assertThat(suggestions.get(2).path("state").asString()).isEqualTo("PENDING");
 
         // 列表「待整理」记号来自建议数组的 state=PENDING
         JsonNode pendingList = listMemos(Map.of("pendingSuggestion", "true", "limit", "100"));
-        assertThat(idsOf(pendingList)).contains(source);
+        assertThat(idsOf(pendingList)).contains(pair.source());
+    }
 
-        int versionBefore = detail.path("data").path("version").asInt();
-        long chunksBefore = detail.path("data").path("chunkCount").asLong();
+    @Test
+    void adoptsAllThreeSuggestions() throws Exception {
+        SuggestionPair pair = createAllThreePair("供应商 A 的联系人换成李工了，月底前给答复 #adopt");
+        String source = pair.source();
+        int versionBefore = pair.detail().path("data").path("version").asInt();
+        long chunksBefore = pair.detail().path("data").path("chunkCount").asLong();
 
         // 采纳类别：只改 kind，不递增版本、不重新向量化
         JsonNode afterKind = postSuggestion(source, "kind", "adopt", 200).path("data");
@@ -124,7 +135,7 @@ class MemoOrganizeIntegrationTest extends AbstractIntegrationTest {
 
         // 采纳取代：目标旧备忘被当前这条取代（方向不能反）
         postSuggestion(source, "supersede", "adopt", 200);
-        assertThat(supersededBy(target)).isEqualTo(UUID.fromString(source));
+        assertThat(supersededBy(pair.target())).isEqualTo(UUID.fromString(source));
 
         // 每项只能处理一次
         assertThat(postSuggestion(source, "kind", "adopt", 409).path("code").asString())

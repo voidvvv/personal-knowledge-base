@@ -1,5 +1,6 @@
 package com.zhaokx.personalkb.memo.domain;
 
+import com.zhaokx.personalkb.document.domain.DocumentStatus;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +20,27 @@ public interface MemoOrganizeRepository {
      * 返回 false 表示不是 READY、版本已变或已经是 PENDING（重复触发不重复入队）。
      */
     boolean markPending(UUID documentId, int expectedVersion, Instant updatedAt);
+
+    /** READY 事件重投守卫：该版本此刻是否已经是 PENDING（崩溃后重投、同版本重复事件）。 */
+    boolean isPendingForVersion(UUID documentId, int expectedVersion);
+
+    /**
+     * 启动恢复：同一时刻只让一个实例扫描（事务级 advisory lock，复用现有重试/锁机制）。
+     * 调用方必须包在事务里，锁随事务结束释放。
+     */
+    boolean tryLockRecovery();
+
+    /**
+     * 启动恢复扫描：持久 PENDING 的备忘行，带当前 document version/ingest_revision 与
+     * 是否已有用户处理过的建议项。调用方按行决定重投或收尾到终态。
+     */
+    List<PendingRecovery> findPendingForRecovery(int limit);
+
+    /** 启动恢复：持久 PENDING 但不是 READY（入库失败/长期未完成）时收尾为 FAILED，清空建议。 */
+    boolean failPending(UUID documentId, int expectedVersion, Instant updatedAt);
+
+    /** 启动恢复：已有 ADOPTED/IGNORED 项时保留用户决定，只把状态收尾为 SUCCEEDED。 */
+    boolean settlePendingKeepingSuggestions(UUID documentId, int expectedVersion, Instant updatedAt);
 
     /**
      * 17.8.3 落结果：只有当前版本仍是 READY 且状态还是 PENDING 时才写。
@@ -48,4 +70,12 @@ public interface MemoOrganizeRepository {
 
     /** 17.8.3 取代建议的目标正文（响应装配时按当下数据刷新前 30 字，目标删除时为空）。 */
     Map<UUID, String> findContents(Set<UUID> documentIds);
+
+    /**
+     * 启动恢复的一行：document 当时的最新 version/ingest_revision、文档状态，
+     * 以及建议数组里是否已有 ADOPTED/IGNORED（有则不能再用新建议覆盖用户决定）。
+     */
+    record PendingRecovery(UUID documentId, int version, int ingestRevision,
+            DocumentStatus documentStatus, boolean hasHandledSuggestion) {
+    }
 }

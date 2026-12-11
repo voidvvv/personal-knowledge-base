@@ -51,7 +51,8 @@ public class MemoOrganizeWorker {
 
     /**
      * 17.8.1：入库置 READY 的同一事务里收到事件。先条件置 PENDING（版本守卫），
-     * 提交后入队；置不上说明版本已变或已经是 PENDING（重复触发），不再排队。
+     * 提交后入队。置不上时再确认「该版本此刻已经是 PENDING」——崩溃后重启的同版本重投、
+     * 同一 READY 事件的重复投递都要继续入队；队列按 (documentId, version, ingestRevision) 去重。
      */
     @EventListener
     public void onMemoReady(MemoReadyEvent event) {
@@ -59,7 +60,7 @@ public class MemoOrganizeWorker {
             return;
         }
         boolean marked = organizeRepository.markPending(event.documentId(), event.version(), Instant.now());
-        if (!marked) {
+        if (!marked && !organizeRepository.isPendingForVersion(event.documentId(), event.version())) {
             return;
         }
         MemoOrganizeJob job = new MemoOrganizeJob(event.documentId(), event.version(),

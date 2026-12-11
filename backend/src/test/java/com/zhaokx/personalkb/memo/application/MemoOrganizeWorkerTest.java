@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -55,6 +56,21 @@ class MemoOrganizeWorkerTest {
             worker.onMemoReady(new MemoReadyEvent(MEMO_ID, CATEGORY_ID, 3, 4));
             verify(repository).markPending(any(), anyInt(), any(Instant.class));
             verify(service, never()).process(any());
+        } finally {
+            worker.shutdown();
+        }
+    }
+
+    @Test
+    void alreadyPendingForCurrentVersionStillEnqueues() {
+        MemoOrganizeRepository repository = mock(MemoOrganizeRepository.class);
+        MemoOrganizeService service = mock(MemoOrganizeService.class);
+        when(repository.markPending(any(), anyInt(), any(Instant.class))).thenReturn(false);
+        when(repository.isPendingForVersion(any(), anyInt())).thenReturn(true);
+        MemoOrganizeWorker worker = worker(true, repository, service);
+        try {
+            worker.onMemoReady(new MemoReadyEvent(MEMO_ID, CATEGORY_ID, 3, 4));
+            verify(service, timeout(2000)).process(new MemoOrganizeJob(MEMO_ID, 3, 4));
         } finally {
             worker.shutdown();
         }

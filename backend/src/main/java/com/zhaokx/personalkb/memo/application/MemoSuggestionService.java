@@ -102,6 +102,7 @@ public class MemoSuggestionService {
                 memoService.updateValidity(currentMemoId, item.validFrom(), item.validUntil());
             }
             case SUPERSEDE -> adoptSupersede(currentMemoId, item);
+            default -> throw new IllegalStateException("未知建议类型: " + type);
         }
     }
 

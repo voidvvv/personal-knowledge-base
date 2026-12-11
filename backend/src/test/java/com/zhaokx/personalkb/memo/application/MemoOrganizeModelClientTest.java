@@ -7,7 +7,6 @@ import com.zhaokx.personalkb.common.api.ErrorCode;
 import com.zhaokx.personalkb.llm.ChatGateway;
 import com.zhaokx.personalkb.llm.ChatRequest;
 import com.zhaokx.personalkb.llm.ChatStreamHandle;
-import com.zhaokx.personalkb.llm.ChatStreamListener;
 import com.zhaokx.personalkb.llm.ChatTurn;
 import com.zhaokx.personalkb.llm.ChatUsage;
 import com.zhaokx.personalkb.llm.LlmException;

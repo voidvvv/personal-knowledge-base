@@ -242,6 +242,7 @@ public final class MemoSuggestionCodec {
             case SUPERSEDE -> new MemoSuggestion(type, state, null, null, null, null,
                     parseUuid(text(node.get("targetMemoId"))), text(node.get("reason")),
                     text(node.get("targetPreview")));
+            default -> throw new IllegalStateException("未知建议类型: " + type);
         };
     }
 
@@ -316,6 +317,7 @@ public final class MemoSuggestionCodec {
                     item.put("reason", suggestion.reason());
                 }
             }
+            default -> throw new IllegalStateException("未知建议类型: " + suggestion.type());
         }
         return item;
     }

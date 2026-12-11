@@ -77,9 +77,8 @@ public class DocumentProcessingService {
     public DocumentProcessingService(DocumentRepository documentRepository, ChunkRepository chunkRepository,
             DocumentTextRepository documentTextRepository, FileStorage fileStorage,
             DocumentParserRegistry parserRegistry, EmbeddingGateway embeddingGateway,
-            VectorBatchPlanner batchPlanner, TransactionTemplate transactionTemplate,
-            ProcessingSettings settings, ContentStores contentStores,
-            ApplicationEventPublisher eventPublisher) {
+            VectorBatchPlanner batchPlanner, ProcessingEvents processingEvents,
+            ProcessingSettings settings, ContentStores contentStores) {
         this.documentRepository = documentRepository;
         this.chunkRepository = chunkRepository;
         this.documentTextRepository = documentTextRepository;
@@ -89,14 +88,18 @@ public class DocumentProcessingService {
         this.parserRegistry = parserRegistry;
         this.embeddingGateway = embeddingGateway;
         this.batchPlanner = batchPlanner;
-        this.transactionTemplate = transactionTemplate;
+        this.transactionTemplate = processingEvents.transactions();
         this.splitter = new TextSplitter(settings.chunk().targetChars(), settings.chunk().maxChars(),
                 settings.chunk().overlapChars());
         this.parseExecutor = Executors.newFixedThreadPool(settings.ingest().workerThreads(),
                 Thread.ofPlatform().name("ingest-parse-", 0).factory());
         this.embeddingConcurrency = settings.zhipu().concurrency();
         this.embeddingDimensions = settings.zhipu().embeddingDimensions();
-        this.eventPublisher = eventPublisher;
+        this.eventPublisher = processingEvents.events();
+    }
+
+    /** 入库处理要用的“事务 + 领域事件”两个横切能力，打包成一个参数对象（控制构造参数个数）。 */
+    public record ProcessingEvents(TransactionTemplate transactions, ApplicationEventPublisher events) {
     }
 
     /** 入库处理所需的三个配置段（10.2），打包成一个参数对象。 */

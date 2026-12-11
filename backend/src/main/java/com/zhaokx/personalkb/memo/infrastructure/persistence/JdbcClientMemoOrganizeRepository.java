@@ -1,6 +1,7 @@
 package com.zhaokx.personalkb.memo.infrastructure.persistence;
 
 import com.pgvector.PGvector;
+import com.zhaokx.personalkb.document.domain.DocumentStatus;
 import com.zhaokx.personalkb.memo.domain.MemoCandidate;
 import com.zhaokx.personalkb.memo.domain.MemoKind;
 import com.zhaokx.personalkb.memo.domain.MemoOrganizeRepository;
@@ -121,6 +122,99 @@ public class JdbcClientMemoOrganizeRepository implements MemoOrganizeRepository 
                 .param("expectedVersion", expectedVersion)
                 .param("status", status.name())
                 .param("suggestions", suggestionsJson)
+                .param("updatedAt", asOffsetDateTime(updatedAt))
+                .update();
+        return affected == 1;
+    }
+
+    @Override
+    public boolean isPendingForVersion(UUID documentId, int expectedVersion) {
+        Boolean exists = jdbcClient.sql("""
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM kb_memo m
+                    JOIN kb_document d ON d.id = m.document_id
+                    WHERE m.document_id = :id
+                      AND d.source_type = 'MEMO'
+                      AND d.status = 'READY'
+                      AND d.version = :expectedVersion
+                      AND m.organize_status = 'PENDING'
+                )
+                """)
+                .param("id", documentId)
+                .param("expectedVersion", expectedVersion)
+                .query(Boolean.class)
+                .single();
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
+    public boolean tryLockRecovery() {
+        Boolean locked = jdbcClient.sql(
+                        "SELECT pg_try_advisory_xact_lock(hashtextextended('memo-organize-recovery', 0))")
+                .query(Boolean.class)
+                .single();
+        return Boolean.TRUE.equals(locked);
+    }
+
+    @Override
+    public List<PendingRecovery> findPendingForRecovery(int limit) {
+        return jdbcClient.sql("""
+                SELECT m.document_id, d.version, d.ingest_revision, d.status AS document_status,
+                       CASE WHEN jsonb_typeof(m.organize_suggestions) = 'array' THEN EXISTS (
+                           SELECT 1 FROM jsonb_array_elements(m.organize_suggestions) s
+                           WHERE s->>'state' IN ('ADOPTED', 'IGNORED')
+                       ) ELSE FALSE END AS has_handled
+                FROM kb_memo m
+                JOIN kb_document d ON d.id = m.document_id
+                WHERE m.organize_status = 'PENDING'
+                  AND d.source_type = 'MEMO'
+                ORDER BY m.organize_updated_at NULLS FIRST, m.document_id
+                LIMIT :limit
+                """)
+                .param("limit", limit)
+                .query((rs, rowNum) -> new PendingRecovery(
+                        rs.getObject("document_id", UUID.class),
+                        rs.getInt("version"),
+                        rs.getInt("ingest_revision"),
+                        DocumentStatus.valueOf(rs.getString("document_status")),
+                        rs.getBoolean("has_handled")))
+                .list();
+    }
+
+    @Override
+    public boolean failPending(UUID documentId, int expectedVersion, Instant updatedAt) {
+        int affected = jdbcClient.sql("""
+                UPDATE kb_memo m
+                SET organize_status = 'FAILED',
+                    organize_suggestions = '[]',
+                    organize_updated_at = :updatedAt
+                FROM kb_document d
+                WHERE m.document_id = d.id
+                  AND m.document_id = :id
+                  AND d.version = :expectedVersion
+                  AND m.organize_status = 'PENDING'
+                """)
+                .param("id", documentId)
+                .param("expectedVersion", expectedVersion)
+                .param("updatedAt", asOffsetDateTime(updatedAt))
+                .update();
+        return affected == 1;
+    }
+
+    @Override
+    public boolean settlePendingKeepingSuggestions(UUID documentId, int expectedVersion, Instant updatedAt) {
+        int affected = jdbcClient.sql("""
+                UPDATE kb_memo m
+                SET organize_status = 'SUCCEEDED', organize_updated_at = :updatedAt
+                FROM kb_document d
+                WHERE m.document_id = d.id
+                  AND m.document_id = :id
+                  AND d.version = :expectedVersion
+                  AND m.organize_status = 'PENDING'
+                """)
+                .param("id", documentId)
+                .param("expectedVersion", expectedVersion)
                 .param("updatedAt", asOffsetDateTime(updatedAt))
                 .update();
         return affected == 1;
