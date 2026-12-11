@@ -976,3 +976,12 @@ button.kb-quick-card {
   align-items: center;
   justify-content: center;
 }
+
+/* 抽屉关闭按钮：antd 默认 24×24 不达标；只挂 .kb-nav-drawer 作用域。 */
+.kb-nav-drawer .ant-drawer-close {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
