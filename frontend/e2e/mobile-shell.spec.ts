@@ -1,0 +1,50 @@
+import { expect, test } from '@playwright/test'
+
+/**
+ * 窄屏外壳 e2e（D73/19.4/FR-K14）：手机视口（390×844）下固定侧边栏换成抽屉。
+ * 汉堡开抽屉 → 六项可见 → 点「备忘」抽屉收起并到 /memos；外壳在该视口无横向滚动条。
+ * 断言方式照 sidebar-menu/theme 的既有口径（menuitem 角色可见性）；
+ * 视口按任务说明在本用例内设置（test.use），不改全局配置。
+ */
+test.describe('窄屏外壳（D73/FR-K14）', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+
+  test('手机视口：汉堡开抽屉、六项可见、点备忘到 /memos、无横向滚动条', async ({ page }) => {
+    await page.goto('/')
+    // 窄屏形态：没有固定侧边栏（桌面形态的 aside.ant-layout-sider 不存在）。
+    await expect(page.locator('aside.ant-layout-sider')).toHaveCount(0)
+
+    // 外壳在该视口不出现横向滚动条（进页面时先断言一次）。
+    // e2e tsconfig 无 DOM lib（12.5.4 口径）：经 globalThis 结构化取 documentElement。
+    const noHorizontalScroll = (): Promise<boolean> => page.evaluate(() => {
+      const doc = (globalThis as {
+        document?: { documentElement: { scrollWidth: number; clientWidth: number } }
+      }).document
+      if (doc === undefined) {
+        return false
+      }
+      return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth
+    })
+    expect(await noHorizontalScroll()).toBe(true)
+
+    // 顶栏左端汉堡按钮开抽屉。
+    const hamburger = page.getByRole('button', { name: '打开导航' })
+    await expect(hamburger).toBeVisible()
+    await hamburger.click()
+    const drawerMenu = page.locator('.ant-drawer-open .kb-side-nav')
+    await expect(drawerMenu).toBeVisible()
+    for (const item of ['总览', '知识库', '文档管理', '备忘', '知识库测试', 'MCP 管理']) {
+      await expect(drawerMenu.getByRole('menuitem', { name: item, exact: true })).toBeVisible()
+    }
+
+    // 抽屉开着时外壳也不横向滚动（抽屉是覆盖层，不应撑宽页面）。
+    expect(await noHorizontalScroll()).toBe(true)
+
+    // 点「备忘」：抽屉收起、路由到 /memos，顶栏页名切过去。
+    await drawerMenu.getByRole('menuitem', { name: '备忘', exact: true }).click()
+    await expect(page).toHaveURL(/\/memos$/)
+    await expect(page.locator('.ant-drawer-open')).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: '备忘', exact: true })).toBeVisible({ timeout: 15000 })
+    expect(await noHorizontalScroll()).toBe(true)
+  })
+})
