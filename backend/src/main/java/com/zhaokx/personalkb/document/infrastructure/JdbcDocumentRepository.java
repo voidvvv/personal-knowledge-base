@@ -168,6 +168,17 @@ public class JdbcDocumentRepository implements DocumentRepository {
     }
 
     @Override
+    public boolean isPending(UUID id) {
+        Boolean exists = jdbcClient.sql("""
+                SELECT EXISTS (SELECT 1 FROM kb_document WHERE id = :id AND status = 'PENDING')
+                """)
+                .param("id", id)
+                .query(Boolean.class)
+                .single();
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
     public boolean markReady(UUID id, int expectedAttempts, int expectedRevision, long charCount, long chunkCount,
             String embeddingModel, int embeddingDimensions) {
         int affected = jdbcClient.sql("""
@@ -246,6 +257,15 @@ public class JdbcDocumentRepository implements DocumentRepository {
                 WHERE status = 'PROCESSING' AND updated_at < now() - make_interval(mins => :staleMinutes)
                 """)
                 .param("staleMinutes", staleMinutes)
+                .update();
+    }
+
+    @Override
+    public int resetProcessingForRestart() {
+        return jdbcClient.sql("""
+                UPDATE kb_document SET status = 'PENDING', updated_at = now()
+                WHERE status = 'PROCESSING'
+                """)
                 .update();
     }
 

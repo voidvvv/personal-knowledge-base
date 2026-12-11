@@ -6,6 +6,9 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 17.9.1 第 5 步的重新向量化入口：图片文字变化后把文档置回待处理并交给入库 Worker，
@@ -22,16 +25,22 @@ public class MemoReindexer {
 
     private final DocumentRepository documentRepository;
     private final IngestionWorker ingestionWorker;
+    /** 独立新事务：提交后才入队，避免 afterCommit 绑定连接上的 PENDING 更新晚于 worker claim。 */
+    private final TransactionTemplate freshTransaction;
 
-    public MemoReindexer(DocumentRepository documentRepository, IngestionWorker ingestionWorker) {
+    public MemoReindexer(DocumentRepository documentRepository, IngestionWorker ingestionWorker,
+            PlatformTransactionManager transactionManager) {
         this.documentRepository = documentRepository;
         this.ingestionWorker = ingestionWorker;
+        this.freshTransaction = new TransactionTemplate(transactionManager);
+        this.freshTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     /** 重新合成正文与图片文字并重新向量化；不增加 version、不触发 409 冲突。 */
     public void request(UUID documentId) {
         try {
-            if (!documentRepository.prepareMemoReindex(documentId)) {
+            Boolean prepared = freshTransaction.execute(status -> documentRepository.prepareMemoReindex(documentId));
+            if (!Boolean.TRUE.equals(prepared)) {
                 return;
             }
             if (!ingestionWorker.enqueue(documentId)) {

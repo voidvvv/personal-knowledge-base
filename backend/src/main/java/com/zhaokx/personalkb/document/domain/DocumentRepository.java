@@ -47,6 +47,9 @@ public interface DocumentRepository {
     /** 重置为 PENDING（手动重试或巡检），清空错误信息并刷新 updated_at。 */
     void resetToPending(UUID id);
 
+    /** 认领失败/处理结束后复核：文档此刻是否仍停在 PENDING（用于补投最新待处理版本）。 */
+    boolean isPending(UUID id);
+
     /**
      * 8.1 原子写入的最后一步：置 READY。条件写入（A1 + 17.5.3）：仅当文档仍处于本处理者
      * 认领的状态（PROCESSING、attempts 与入库代号都匹配认领时的值）才生效，返回是否写入。
@@ -73,6 +76,12 @@ public interface DocumentRepository {
 
     /** 6.5 巡检：超过 staleMinutes 没有状态变化的 PROCESSING 重置为 PENDING，返回重置数量。 */
     int resetStaleProcessing(int staleMinutes);
+
+    /**
+     * 启动恢复（单实例契约）：重启后没有本进程的在途任务，把所有遗留 PROCESSING 重置为 PENDING，
+     * 交给启动巡检重新入队；避免崩溃后要等 10 分钟 stale 阈值。
+     */
+    int resetProcessingForRestart();
 
     /** 6.5 巡检：取最早的待处理文档 id（最多 limit 个）。 */
     List<UUID> findPendingIds(int limit);

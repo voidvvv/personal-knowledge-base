@@ -75,11 +75,34 @@ public class IngestionWorker {
             log.error("文档 {} 处理出现未预期异常", documentId, ex);
             documentRepository.markFailedIfProcessing(documentId,
                     ErrorCode.INTERNAL_ERROR.name(), "处理失败，请查看服务端日志");
+        } finally {
+            requeueIfStillPending(documentId);
+        }
+    }
+
+    /**
+     * 竞态兜底：任务认领时可能还没看到刚提交的「重新入队」版本（例如 afterCommit 的
+     * PENDING 更新晚于 claim），于是这次任务空跑；处理结束再复核一次，仍 PENDING
+     * 就补投一次。只补投一次、不轮询，重复任务由 claimPending 的 PENDING 条件去重。
+     */
+    private void requeueIfStillPending(UUID documentId) {
+        try {
+            if (documentRepository.isPending(documentId)) {
+                log.info("文档 {} 处理结束后仍为待处理，补投最新待处理版本", documentId);
+                enqueue(documentId);
+            }
+        } catch (RuntimeException ex) {
+            log.warn("文档 {} 处理结束后的待处理复核失败（交给巡检）: {}", documentId, ex.getMessage());
         }
     }
 
     @EventListener(ApplicationReadyEvent.class)
     public void onApplicationReady() {
+        // 单实例契约：重启后本进程没有在途任务，遗留 PROCESSING 立即回收，不等 10 分钟 stale 阈值。
+        int recovered = documentRepository.resetProcessingForRestart();
+        if (recovered > 0) {
+            log.info("入库重启恢复：重置上次未完成的 PROCESSING {} 个", recovered);
+        }
         inspect();
     }
 
