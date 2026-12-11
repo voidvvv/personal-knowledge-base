@@ -5,11 +5,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   MEMOS_KEY,
   MEMO_PAGE_SIZE,
+  memoDetailQueryKey,
   memoRefetchInterval,
+  useAdoptMemoSuggestion,
   useAppendMemoImages,
   useCreateMemo,
   useDeleteMemo,
   useDeleteMemoImage,
+  useIgnoreMemoSuggestion,
   useInfiniteMemos,
   useInvalidateMemo,
   useMemoDetail,
@@ -26,11 +29,13 @@ import {
   useFactHistory,
 } from './hooks'
 import {
+  adoptMemoSuggestion,
   appendMemoImages,
   deleteMemo,
   deleteMemoImage,
   fetchMemo,
   fetchMemos,
+  ignoreMemoSuggestion,
   invalidateMemo,
   setMemoValidity,
   supersedeMemo,
@@ -56,6 +61,8 @@ vi.mock('./api', () => ({
   invalidateMemo: vi.fn(),
   supersedeMemo: vi.fn(),
   unsupersedeMemo: vi.fn(),
+  adoptMemoSuggestion: vi.fn(),
+  ignoreMemoSuggestion: vi.fn(),
   fetchFacts: vi.fn(),
   createFact: vi.fn(),
   confirmFact: vi.fn(),
@@ -94,6 +101,8 @@ beforeEach(() => {
   vi.mocked(invalidateMemo).mockResolvedValue(memo as never)
   vi.mocked(supersedeMemo).mockResolvedValue(memo as never)
   vi.mocked(unsupersedeMemo).mockResolvedValue(memo as never)
+  vi.mocked(adoptMemoSuggestion).mockResolvedValue(memo as never)
+  vi.mocked(ignoreMemoSuggestion).mockResolvedValue(memo as never)
   vi.mocked(retryDocument).mockResolvedValue(undefined)
   vi.mocked(fetchFacts).mockResolvedValue([])
   vi.mocked(createFact).mockResolvedValue({ id: 'fact-1' } as never)
@@ -103,10 +112,18 @@ beforeEach(() => {
 })
 
 describe('memo hooks', () => {
-  it('memoRefetchInterval_pollsWhileIngesting', () => {
+  it('memoRefetchInterval_pollsWhileIngestingOrOrganizing', () => {
     expect(memoRefetchInterval({ state: { data: { processingStatus: 'PENDING' } } })).toBe(3000)
     expect(memoRefetchInterval({ state: { data: { processingStatus: 'PROCESSING' } } })).toBe(3000)
     expect(memoRefetchInterval({ state: { data: { processingStatus: 'READY' } } })).toBe(false)
+    // READY 之后整理建议还在跑：继续轮询到整理终态
+    expect(memoRefetchInterval({
+      state: { data: { processingStatus: 'READY', organizeStatus: 'PENDING' } },
+    })).toBe(3000)
+    expect(memoRefetchInterval({
+      state: { data: { processingStatus: 'READY', organizeStatus: 'SUCCEEDED' } },
+    })).toBe(false)
+    expect(memoRefetchInterval({ state: { data: { organizeStatus: 'PENDING' } } })).toBe(3000)
     expect(memoRefetchInterval({ state: {} })).toBe(false)
   })
 
@@ -240,6 +257,30 @@ describe('memo hooks', () => {
       await result.current.mutateAsync(MEMO_ID)
     })
     expect(unsupersedeMemo).toHaveBeenCalledWith(MEMO_ID, expect.anything())
+  })
+
+  it('useAdoptMemoSuggestion_sendsTypeUpdatesDetailAndInvalidatesList', async () => {
+    const { queryClient, Wrapper } = createWrapper()
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+    const { result } = renderHook(() => useAdoptMemoSuggestion(), { wrapper: Wrapper })
+    await act(async () => {
+      await result.current.mutateAsync({ id: MEMO_ID, type: 'validity' })
+    })
+    expect(adoptMemoSuggestion).toHaveBeenCalledWith(MEMO_ID, 'validity')
+    expect(queryClient.getQueryData(memoDetailQueryKey(MEMO_ID))).toEqual(memo)
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: [MEMOS_KEY] })
+  })
+
+  it('useIgnoreMemoSuggestion_sendsTypeUpdatesDetailAndInvalidatesList', async () => {
+    const { queryClient, Wrapper } = createWrapper()
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+    const { result } = renderHook(() => useIgnoreMemoSuggestion(), { wrapper: Wrapper })
+    await act(async () => {
+      await result.current.mutateAsync({ id: MEMO_ID, type: 'supersede' })
+    })
+    expect(ignoreMemoSuggestion).toHaveBeenCalledWith(MEMO_ID, 'supersede')
+    expect(queryClient.getQueryData(memoDetailQueryKey(MEMO_ID))).toEqual(memo)
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: [MEMOS_KEY] })
   })
 
   it('useRetryMemoIngest_retriesAndInvalidatesDocuments', async () => {

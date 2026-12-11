@@ -326,7 +326,7 @@ describe('MemosPage 列表与新建区', () => {
     expect(screen.queryByText('MEMO_DETAIL_PAGE')).toBeNull()
   })
 
-  it('入库中的行显示入库中；待整理标记与多图片余量也显示', () => {
+  it('入库中的行显示入库中；有 PENDING 建议与多图片余量也显示', () => {
     const images = Array.from({ length: 4 }, (_item, index) => ({
       ...memo.images[0],
       imageId: index === 0 ? IMAGE_ID : `44444444-4444-4444-8444-44444444444${String(index)}`,
@@ -335,6 +335,7 @@ describe('MemosPage 列表与新建区', () => {
       ...memo,
       processingStatus: 'PROCESSING',
       organizeStatus: 'PENDING',
+      suggestions: [{ type: 'kind', state: 'PENDING', value: 'FACT' }],
       images,
     }]
     mockList()
@@ -342,6 +343,17 @@ describe('MemosPage 列表与新建区', () => {
     expect(screen.getByText(t.detail.processing.PROCESSING)).toBeInTheDocument()
     expect(screen.getByText(list.suggestPending)).toBeInTheDocument()
     expect(screen.getByText(list.imageMore.replace('{n}', '1'))).toBeInTheDocument()
+  })
+
+  it('organizeStatus=PENDING 只是任务状态，没有 PENDING 建议时不显示待整理记号', () => {
+    listItems = [{
+      ...memo,
+      organizeStatus: 'PENDING',
+      suggestions: [{ type: 'kind', state: 'ADOPTED', value: 'FACT' }],
+    }]
+    mockList()
+    renderPage()
+    expect(screen.queryByText(list.suggestPending)).toBeNull()
   })
 
   it('入库失败的行显示重试并调用入库重试接口', async () => {

@@ -297,7 +297,7 @@ public class JdbcClientMemoRepository implements MemoRepository {
                 params.put("asOf", java.time.OffsetDateTime.ofInstant(asOf, java.time.ZoneOffset.UTC));
             }
             if (query.pendingSuggestion()) {
-                // 17.8.3：建议数组里至少一项 state = 'PENDING'；本批 organize_suggestions 恒为 []，恒为空结果
+                // 17.8.3：建议数组里至少一项 state = 'PENDING'（整理中/失败/无建议都不算）
                 conditions.add("""
                         jsonb_typeof(m.organize_suggestions) = 'array' AND EXISTS (
                             SELECT 1 FROM jsonb_array_elements(m.organize_suggestions) s

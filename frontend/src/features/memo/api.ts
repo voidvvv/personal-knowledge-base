@@ -7,7 +7,10 @@ import {
   memoSchema,
   type Memo,
   type MemoFact,
+  type MemoSuggestionType,
 } from './schemas'
+
+export type { MemoSuggestionType } from './schemas'
 
 const API_PREFIX = '/memos'
 
@@ -15,6 +18,8 @@ export interface MemoListParams {
   categoryId?: string
   keyword?: string
   validity?: 'VALID' | 'EXPIRED' | 'SUPERSEDED' | 'NOT_STARTED'
+  /** 17.8.3：只列至少有一项 state=PENDING 建议的备忘。 */
+  pendingSuggestion?: boolean
   sort?: 'recordedAt,desc' | 'recordedAt,asc'
   page?: number
   limit?: number
@@ -41,6 +46,7 @@ export async function fetchMemos(params: MemoListParams = {}): Promise<Page<Memo
   if (params.categoryId) search.set('categoryId', params.categoryId)
   if (params.keyword) search.set('keyword', params.keyword)
   if (params.validity) search.set('validity', params.validity)
+  if (params.pendingSuggestion === true) search.set('pendingSuggestion', 'true')
   if (params.sort) search.set('sort', params.sort)
   search.set('page', String(params.page ?? 1))
   search.set('limit', String(params.limit ?? 50))
@@ -173,6 +179,16 @@ export async function supersedeMemo(id: string, byMemoId: string): Promise<Memo>
 /** 17.4.2 撤销取代：没有取代关系时后端也返回 200。 */
 export async function unsupersedeMemo(id: string): Promise<Memo> {
   return request(memoSchema, `${API_PREFIX}/${id}/supersede`, { method: 'DELETE' })
+}
+
+/** 17.8.4 采纳一项整理建议：成功返回更新后的备忘；已处理过 409，type 不存在 404。 */
+export async function adoptMemoSuggestion(id: string, type: MemoSuggestionType): Promise<Memo> {
+  return request(memoSchema, `${API_PREFIX}/${id}/suggestions/${type}/adopt`, { method: 'POST' })
+}
+
+/** 17.8.4 忽略一项整理建议：只改该项 state，备忘本身不变。 */
+export async function ignoreMemoSuggestion(id: string, type: MemoSuggestionType): Promise<Memo> {
+  return request(memoSchema, `${API_PREFIX}/${id}/suggestions/${type}/ignore`, { method: 'POST' })
 }
 
 /** 20.5 图片读取走原始字节，不能经统一 JSON request；返回浏览器可直接使用的 URL。 */

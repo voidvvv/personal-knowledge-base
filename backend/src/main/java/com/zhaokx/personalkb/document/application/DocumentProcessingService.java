@@ -15,6 +15,7 @@ import com.zhaokx.personalkb.document.domain.DocumentParserRegistry;
 import com.zhaokx.personalkb.document.domain.DocumentRepository;
 import com.zhaokx.personalkb.document.domain.DocumentTextRepository;
 import com.zhaokx.personalkb.document.domain.MemoContentReader;
+import com.zhaokx.personalkb.document.domain.MemoReadyEvent;
 import com.zhaokx.personalkb.document.domain.ProcessingAbandonedException;
 import com.zhaokx.personalkb.document.domain.FileStorage;
 import com.zhaokx.personalkb.document.domain.ParsedBlock;
@@ -37,6 +38,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -70,11 +72,12 @@ public class DocumentProcessingService {
     private final ExecutorService parseExecutor;
     private final int embeddingConcurrency;
     private final int embeddingDimensions;
+    private final ApplicationEventPublisher eventPublisher;
 
     public DocumentProcessingService(DocumentRepository documentRepository, ChunkRepository chunkRepository,
             DocumentTextRepository documentTextRepository, FileStorage fileStorage,
             DocumentParserRegistry parserRegistry, EmbeddingGateway embeddingGateway,
-            VectorBatchPlanner batchPlanner, TransactionTemplate transactionTemplate,
+            VectorBatchPlanner batchPlanner, ProcessingEvents processingEvents,
             ProcessingSettings settings, ContentStores contentStores) {
         this.documentRepository = documentRepository;
         this.chunkRepository = chunkRepository;
@@ -85,13 +88,18 @@ public class DocumentProcessingService {
         this.parserRegistry = parserRegistry;
         this.embeddingGateway = embeddingGateway;
         this.batchPlanner = batchPlanner;
-        this.transactionTemplate = transactionTemplate;
+        this.transactionTemplate = processingEvents.transactions();
         this.splitter = new TextSplitter(settings.chunk().targetChars(), settings.chunk().maxChars(),
                 settings.chunk().overlapChars());
         this.parseExecutor = Executors.newFixedThreadPool(settings.ingest().workerThreads(),
                 Thread.ofPlatform().name("ingest-parse-", 0).factory());
         this.embeddingConcurrency = settings.zhipu().concurrency();
         this.embeddingDimensions = settings.zhipu().embeddingDimensions();
+        this.eventPublisher = processingEvents.events();
+    }
+
+    /** 入库处理要用的“事务 + 领域事件”两个横切能力，打包成一个参数对象（控制构造参数个数）。 */
+    public record ProcessingEvents(TransactionTemplate transactions, ApplicationEventPublisher events) {
     }
 
     /** 入库处理所需的三个配置段（10.2），打包成一个参数对象。 */
@@ -168,6 +176,7 @@ public class DocumentProcessingService {
                     0, 0, null, 0)) {
                 throw new ProcessingAbandonedException(document.id());
             }
+            publishMemoReady(document, claim);
         });
     }
 
@@ -333,7 +342,20 @@ public class DocumentProcessingService {
                     charCount, inserts.size(), inserts.getFirst().embeddingModel(), embeddingDimensions)) {
                 throw new ProcessingAbandonedException(document.id());
             }
+            publishMemoReady(document, claim);
         });
+    }
+
+    /**
+     * 17.8.1：备忘置 READY 的同一事务内发事件，由 memo 模块把 organize_status 置为 PENDING
+     * 并在提交后入队；非备忘来源不发。放进同一事务是为了让「READY → 整理中」没有可见空窗，
+     * 前端轮询不会在两者之间停住。
+     */
+    private void publishMemoReady(Document document, DocumentRepository.Claim claim) {
+        if (document.sourceType() == SourceType.MEMO) {
+            eventPublisher.publishEvent(new MemoReadyEvent(document.id(), document.categoryId(),
+                    document.version(), claim.ingestRevision()));
+        }
     }
 
     private void fail(UUID documentId, DocumentRepository.Claim claim, ErrorCode errorCode, String message) {

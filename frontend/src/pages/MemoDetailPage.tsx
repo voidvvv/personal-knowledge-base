@@ -8,14 +8,17 @@ import { MESSAGES } from '@/i18n/zh-CN'
 import { ApiError } from '@/shared/api/client'
 import { SoftBadge } from '@/shared/components/SoftBadge'
 import { formatBeijingDateTime, formatBeijingInput } from '@/shared/format/time'
-import type { Memo, MemoImage } from '@/features/memo/schemas'
+import type { Memo, MemoImage, MemoSuggestionType } from '@/features/memo/schemas'
 import { memoImageUrl } from '@/features/memo/api'
 import { compressImage } from '@/features/memo/image'
+import MemoSuggestions from '@/features/memo/components/MemoSuggestions'
 import { useDelayedDelete } from '@/features/memo/useDelayedDelete'
 import {
+  useAdoptMemoSuggestion,
   useAppendMemoImages,
   useDeleteMemo,
   useDeleteMemoImage,
+  useIgnoreMemoSuggestion,
   useInvalidateMemo,
   useMemoDetail,
   useMemos,
@@ -308,6 +311,8 @@ export default function MemoDetailPage() {
   const deleteImageMutation = useDeleteMemoImage()
   const retryMutation = useRetryMemoIngest()
   const deleteMutation = useDeleteMemo()
+  const adoptSuggestionMutation = useAdoptMemoSuggestion()
+  const ignoreSuggestionMutation = useIgnoreMemoSuggestion()
 
   const [editing, setEditing] = useState(false)
   /** 进入编辑时快照的服务端版本；查询缓存后台刷新不覆盖它，保存只认它（旧版本触发现有 409）。 */
@@ -321,6 +326,7 @@ export default function MemoDetailPage() {
   const [conflict, setConflict] = useState(false)
   const [supersedeOpen, setSupersedeOpen] = useState(false)
   const [supersedeError, setSupersedeError] = useState<string | null>(null)
+  const [suggestionError, setSuggestionError] = useState<string | null>(null)
 
   const { pendingId, requestDelete, undo } = useDelayedDelete({
     onDelete: (id) => {
@@ -481,6 +487,41 @@ export default function MemoDetailPage() {
     deleteImageMutation.mutate({ id: memo.id, imageId: image.imageId }, {
       onSuccess: () => void message.success(t.imageDeleted),
       onError: (error) => void message.error(imageErrorMessage(error)),
+    })
+  }
+
+  /** 17.8.4 采纳/忽略的 409 文案：冲突要清楚，建议保持待处理，刷新后还能看到。 */
+  const suggestionErrorText = (error: unknown): string => {
+    if (error instanceof ApiError) {
+      if (error.code === 'MEMO_SUGGESTION_CONFLICT') {
+        return t.suggestions.conflict
+      }
+      if (error.code === 'MEMO_SUPERSEDE_CONFLICT') {
+        return t.suggestions.supersedeConflict
+      }
+    }
+    return t.suggestions.actionFailed
+  }
+
+  const adoptSuggestion = (type: MemoSuggestionType) => {
+    setSuggestionError(null)
+    adoptSuggestionMutation.mutate({ id: memo.id, type }, {
+      onSuccess: () => void message.success(t.suggestions.adoptSuccess),
+      onError: (error) => {
+        setSuggestionError(suggestionErrorText(error))
+        void memoQuery.refetch()
+      },
+    })
+  }
+
+  const ignoreSuggestion = (type: MemoSuggestionType) => {
+    setSuggestionError(null)
+    ignoreSuggestionMutation.mutate({ id: memo.id, type }, {
+      onSuccess: () => void message.success(t.suggestions.ignoreSuccess),
+      onError: (error) => {
+        setSuggestionError(suggestionErrorText(error))
+        void memoQuery.refetch()
+      },
     })
   }
 
@@ -681,6 +722,16 @@ export default function MemoDetailPage() {
         onPickFiles={addImages}
         onRemove={removeImage}
       />
+
+      {!editing && (
+        <MemoSuggestions
+          memo={memo}
+          pending={adoptSuggestionMutation.isPending || ignoreSuggestionMutation.isPending}
+          errorText={suggestionError}
+          onAdopt={adoptSuggestion}
+          onIgnore={ignoreSuggestion}
+        />
+      )}
 
       <div className="kb-touch-row" style={{ marginTop: 16 }}>
         {editing ? (
