@@ -241,9 +241,15 @@ describe('CitationPanel 备忘跳详情与已删引用（FR-N8）', () => {
     )
   })
 
-  it('deletedMemo_showsMemoWording_withoutAnyJump', () => {
-    renderWithProviders(<CitationPanel citations={[{ ...memoCitation, documentExists: false }]} />)
-    expect(screen.getByTestId('citation-deleted-hint').textContent).toContain('引用的备忘已被删除')
+  /**
+   * 聚焦回归（V17 硬删除）：MEMO 被删除后正文已清空，提示只能写「引用的备忘已被删除」，
+   * 不得再声称展示回答时快照；普通文档仍保留现行快照语义。
+   */
+  it('deletedMemo_usesMemoWording_withoutSnapshotClaim', () => {
+    renderWithProviders(<CitationPanel citations={[{ ...memoCitation, documentExists: false, content: '' }]} />)
+    const hint = screen.getByTestId('citation-deleted-hint')
+    expect(hint.textContent).toBe('引用的备忘已被删除')
+    expect(hint.textContent).not.toContain('快照')
     expect(screen.queryByTestId('citation-memo-link')).toBeNull()
     expect(screen.queryByTestId('citation-doc-link')).toBeNull()
     // 类型/时间徽标仍保留（FR-N6 不因删除丢失）。
@@ -251,10 +257,23 @@ describe('CitationPanel 备忘跳详情与已删引用（FR-N8）', () => {
     expect(screen.getByTestId('citation-time').textContent).toContain('记于')
   })
 
-  it('deletedDocument_keepsDocumentWording', () => {
+  it('deletedDocument_keepsDocumentWording_andSnapshotSemantics', () => {
     renderWithProviders(<CitationPanel citations={[{ ...docCitation, documentExists: false }]} />)
-    expect(screen.getByTestId('citation-deleted-hint').textContent).toContain('引用的文档已被删除')
+    const hint = screen.getByTestId('citation-deleted-hint')
+    expect(hint.textContent).toContain('引用的文档已被删除')
+    expect(hint.textContent).toContain('回答时的内容快照')
     expect(screen.queryByTestId('citation-doc-link')).toBeNull()
+  })
+
+  /** 老引用 sourceType 为空（按文档处理）：删除后仍走文档快照措辞，不被误判成备忘。 */
+  it('deletedLegacyCitation_nullSourceType_keepsDocumentSnapshotWording', () => {
+    renderWithProviders(
+      <CitationPanel citations={[{ ...docCitation, sourceType: null, documentExists: false }]} />,
+    )
+    const hint = screen.getByTestId('citation-deleted-hint')
+    expect(hint.textContent).toContain('引用的文档已被删除')
+    expect(hint.textContent).toContain('回答时的内容快照')
+    expect(screen.queryByTestId('citation-memo-link')).toBeNull()
   })
 
   it('memoCitationWithFacts_stillNoFactBlock_butMemoLinkPresent', () => {

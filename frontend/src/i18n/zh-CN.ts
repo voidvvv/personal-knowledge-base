@@ -281,7 +281,7 @@ export const MESSAGES = {
     jumpToChunk: '查看切片',
     jumpToMemo: '查看备忘',
     documentDeleted: '引用的文档已被删除，以下为回答时的内容快照',
-    memoDeleted: '引用的备忘已被删除，以下为回答时的内容快照',
+    memoDeleted: '引用的备忘已被删除',
     examplesTitle: '示例问题',
     streaming: '生成中…',
     sideTitle: '选择知识库',
