@@ -647,7 +647,7 @@ describe('MemoDetailPage 删除 5 秒撤销', () => {
 })
 
 describe('MemoDetailPage 返回入口', () => {
-  it('返回按钮回到 /memos 旧桌面列表', async () => {
+  it('返回按钮回到 /memos 备忘列表', async () => {
     const user = userEvent.setup()
     renderDetail()
     await user.click(screen.getByRole('button', { name: /返回备忘/ }))

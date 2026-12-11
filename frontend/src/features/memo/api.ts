@@ -52,12 +52,60 @@ export async function fetchMemo(id: string): Promise<Memo> {
   return request(memoSchema, `${API_PREFIX}/${id}`)
 }
 
-export async function createMemo(input: { content: string; categoryId?: string; occurredAt?: string }): Promise<Memo> {
-  return request(memoSchema, API_PREFIX, {
-    method: 'POST',
-    body: JSON.stringify({ content: input.content, categoryId: input.categoryId ?? null,
-      occurredAt: input.occurredAt ?? null }),
-  })
+/** 02·19.7 第 3 项（D71）：保存请求超时 15 秒；超时不自动重发，界面提示后由老板点重试。 */
+export const MEMO_SAVE_TIMEOUT_MS = 15000
+
+export interface MemoCreateInput {
+  content: string
+  categoryId?: string | null
+  validFrom?: string | null
+  validUntil?: string | null
+  occurredAt?: string | null
+  kind?: string | null
+  /** 20.5：带图时走 multipart/form-data，字段名与 JSON 收法一致。 */
+  images?: File[]
+}
+
+function memoCreateJsonBody(input: MemoCreateInput): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    content: input.content,
+    categoryId: input.categoryId ?? null,
+    occurredAt: input.occurredAt ?? null,
+  }
+  if (input.validFrom !== undefined) body.validFrom = input.validFrom
+  if (input.validUntil !== undefined) body.validUntil = input.validUntil
+  if (input.kind !== undefined) body.kind = input.kind
+  return body
+}
+
+function memoCreateForm(input: MemoCreateInput, images: File[]): FormData {
+  const form = new FormData()
+  form.set('content', input.content)
+  if (input.categoryId) form.set('categoryId', input.categoryId)
+  if (input.validFrom) form.set('validFrom', input.validFrom)
+  if (input.validUntil) form.set('validUntil', input.validUntil)
+  if (input.occurredAt) form.set('occurredAt', input.occurredAt)
+  if (input.kind) form.set('kind', input.kind)
+  images.forEach((file) => form.append('images', file))
+  return form
+}
+
+/**
+ * 17.4.1 / 20.5 保存：不带图走 JSON（旧调用方兼容），带图走 multipart/form-data，
+ * 正文与图片一次提交；保存不等入库，响应里的 processingStatus 为 PENDING。
+ */
+export async function createMemo(input: MemoCreateInput): Promise<Memo> {
+  const images = input.images ?? []
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), MEMO_SAVE_TIMEOUT_MS)
+  try {
+    const init: RequestInit = images.length > 0
+      ? { method: 'POST', body: memoCreateForm(input, images), signal: controller.signal }
+      : { method: 'POST', body: JSON.stringify(memoCreateJsonBody(input)), signal: controller.signal }
+    return await request(memoSchema, API_PREFIX, init)
+  } finally {
+    clearTimeout(timeout)
+  }
 }
 
 export async function updateMemo(id: string, input: {

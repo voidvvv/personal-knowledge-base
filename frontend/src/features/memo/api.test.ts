@@ -12,6 +12,7 @@ import {
   fetchMemo,
   fetchMemos,
   invalidateMemo,
+  MEMO_SAVE_TIMEOUT_MS,
   memoImageUrl,
   setMemoValidity,
   supersedeMemo,
@@ -219,6 +220,70 @@ describe('memo api', () => {
     expect(JSON.parse(String(init.body))).toMatchObject({
       content: '正文', categoryId: CATEGORY_ID, occurredAt: '2026-12-01',
     })
+  })
+
+  it('createMemo_sendsOptionalTimesWhenGiven', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(memoSample, 201))
+    vi.stubGlobal('fetch', fetchMock)
+    await createMemo({
+      content: '正文',
+      validFrom: '2026-12-01',
+      validUntil: '2026-12-31',
+      occurredAt: '2026-12-02',
+      kind: 'EVENT',
+    })
+    const init = fetchMock.mock.calls[0][1] as RequestInit
+    expect(JSON.parse(String(init.body))).toEqual({
+      content: '正文',
+      categoryId: null,
+      occurredAt: '2026-12-02',
+      validFrom: '2026-12-01',
+      validUntil: '2026-12-31',
+      kind: 'EVENT',
+    })
+  })
+
+  it('createMemo_withImagesPostsMultipartWithTimesAndRepeatedImagesPart', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(memoSample, 201))
+    vi.stubGlobal('fetch', fetchMock)
+    const first = new File(['a'], 'a.png', { type: 'image/png' })
+    const second = new File(['b'], 'b.jpg', { type: 'image/jpeg' })
+    await createMemo({
+      content: '带图正文',
+      categoryId: CATEGORY_ID,
+      occurredAt: '2026-12-02',
+      images: [first, second],
+    })
+    const init = fetchMock.mock.calls[0][1] as RequestInit
+    expect(init.method).toBe('POST')
+    expect(init.body).toBeInstanceOf(FormData)
+    const form = init.body as FormData
+    expect(form.get('content')).toBe('带图正文')
+    expect(form.get('categoryId')).toBe(CATEGORY_ID)
+    expect(form.get('occurredAt')).toBe('2026-12-02')
+    expect(form.getAll('images')).toHaveLength(2)
+    expect((init.headers as Record<string, string>)['Content-Type']).toBeUndefined()
+  })
+
+  it('createMemo_abortsAfterSaveTimeoutSoDraftCanBeKept', async () => {
+    vi.useFakeTimers()
+    try {
+      const fetchMock = vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => {
+          reject(new DOMException('Aborted', 'AbortError'))
+        })
+      }))
+      vi.stubGlobal('fetch', fetchMock)
+      const outcome = createMemo({ content: '超时正文' }).then(
+        () => null,
+        (error: unknown) => error,
+      )
+      await vi.advanceTimersByTimeAsync(MEMO_SAVE_TIMEOUT_MS)
+      const error = await outcome
+      expect(error).toMatchObject({ name: 'AbortError' })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('updateMemo_sendsFullReplacementWithVersion', async () => {

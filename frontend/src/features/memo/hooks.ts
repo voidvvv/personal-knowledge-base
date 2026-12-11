@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { retryDocument } from '@/features/document/api'
 import {
   appendMemoImages,
@@ -52,6 +52,20 @@ export function useMemoDetail(id: string) {
 
 export function useMemos(params: MemoListParams = {}) {
   return useQuery({ queryKey: [MEMOS_KEY, params], queryFn: () => fetchMemos(params) })
+}
+
+/** 02·19.7 第 6 项 / 19.3.1：列表每页 20、上拉加载更多；不用下拉刷新与虚拟滚动。 */
+export const MEMO_PAGE_SIZE = 20
+
+export function useInfiniteMemos(params: MemoListParams = {}) {
+  return useInfiniteQuery({
+    queryKey: [MEMOS_KEY, 'infinite', params],
+    queryFn: ({ pageParam }) => fetchMemos({ ...params, page: pageParam, limit: MEMO_PAGE_SIZE }),
+    initialPageParam: 1,
+    // 后端返回 page/limit/total；只有还有下一页时才给下一页参数。
+    getNextPageParam: (lastPage) =>
+      lastPage.page * lastPage.limit < lastPage.total ? lastPage.page + 1 : undefined,
+  })
 }
 
 export function useCreateMemo() {

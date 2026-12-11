@@ -4,11 +4,13 @@ import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   MEMOS_KEY,
+  MEMO_PAGE_SIZE,
   memoRefetchInterval,
   useAppendMemoImages,
   useCreateMemo,
   useDeleteMemo,
   useDeleteMemoImage,
+  useInfiniteMemos,
   useInvalidateMemo,
   useMemoDetail,
   useMemos,
@@ -113,6 +115,23 @@ describe('memo hooks', () => {
     const { result } = renderHook(() => useMemos({ categoryId: 'cat-1', validity: 'VALID' }), { wrapper: Wrapper })
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     expect(fetchMemos).toHaveBeenCalledWith({ categoryId: 'cat-1', validity: 'VALID' })
+  })
+
+  it('useInfiniteMemos_pagesByTwentyAndUsesTotalForNextPage', async () => {
+    vi.mocked(fetchMemos)
+      .mockResolvedValueOnce({ items: [], total: 21, page: 1, limit: MEMO_PAGE_SIZE })
+      .mockResolvedValueOnce({ items: [], total: 21, page: 2, limit: MEMO_PAGE_SIZE })
+    const { Wrapper } = createWrapper()
+    const { result } = renderHook(() => useInfiniteMemos({ keyword: '李工' }), { wrapper: Wrapper })
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(fetchMemos).toHaveBeenCalledWith({ keyword: '李工', page: 1, limit: MEMO_PAGE_SIZE })
+    expect(result.current.hasNextPage).toBe(true)
+
+    await act(async () => {
+      await result.current.fetchNextPage()
+    })
+    expect(fetchMemos).toHaveBeenLastCalledWith({ keyword: '李工', page: 2, limit: MEMO_PAGE_SIZE })
+    await waitFor(() => expect(result.current.hasNextPage).toBe(false))
   })
 
   it('useMemoDetail_fetchesMemoById', async () => {

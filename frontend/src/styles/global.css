@@ -985,3 +985,190 @@ button.kb-quick-card {
   align-items: center;
   justify-content: center;
 }
+
+/* ============ 里程碑四第三批：备忘列表与新建区（P6 / 19.3.1 / 19.7 / 19.8） ============ */
+/* 手机优先、桌面限宽 720px 居中：同一个类在宽窄屏都成立，不写媒体查询（断点只由外壳的
+   shell.ts 定义一次）。列表项整行可点，行高与所有按钮至少 44×44。 */
+.kb-memo-page {
+  max-width: 720px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.kb-memo-card {
+  background: var(--kb-color-surface);
+  border: 1px solid var(--kb-color-border);
+  border-radius: var(--kb-radius-card);
+  box-shadow: var(--kb-shadow-card);
+  padding: 16px;
+}
+
+.kb-memo-create-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.kb-memo-create-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--kb-space);
+  margin-top: 8px;
+}
+
+.kb-memo-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.kb-memo-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 4px 8px;
+  border-radius: var(--kb-radius-pill);
+  background: var(--kb-color-primary-soft);
+  color: var(--kb-color-text);
+  font-size: 12px;
+}
+
+.kb-memo-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 180px;
+}
+
+.kb-memo-options {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.kb-memo-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.kb-memo-search {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.kb-memo-search.ant-input-affix-wrapper {
+  min-height: 44px;
+  align-items: center;
+}
+
+.kb-memo-search .ant-input {
+  min-height: 44px;
+}
+
+.kb-memo-filter .ant-radio-button-wrapper {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.kb-memo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.kb-memo-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 12px;
+  border: 1px solid var(--kb-color-border);
+  border-radius: var(--kb-radius-card);
+  background: var(--kb-color-surface);
+  color: var(--kb-color-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.kb-memo-item:hover {
+  background: var(--kb-color-hover-bg);
+}
+
+.kb-memo-item:focus-visible {
+  outline: 2px solid var(--kb-color-primary);
+  outline-offset: 2px;
+}
+
+.kb-memo-item-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.kb-memo-item-content {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.kb-memo-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.kb-memo-thumb {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border: 1px solid var(--kb-color-border);
+  border-radius: var(--kb-radius-small);
+}
+
+.kb-memo-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--kb-color-text-secondary);
+  font-size: 12px;
+}
+
+.kb-memo-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.kb-memo-item-actions .ant-btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.kb-memo-empty {
+  padding: 32px 16px;
+  text-align: center;
+  color: var(--kb-color-text-secondary);
+}
+
+.kb-memo-load-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+}
