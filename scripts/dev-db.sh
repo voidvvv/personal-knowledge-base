@@ -1,8 +1,14 @@
 #!/bin/sh
 # v2 开发/测试专用库 kb-dev-v2（PostgreSQL 17 + pgvector，端口 5433）的启动与卸载。
 # 用法（仓库根目录）：
-#   sh scripts/dev-db.sh up     启动容器并等待健康，确保 vector 扩展存在
-#   sh scripts/dev-db.sh down   卸载：删容器 + 数据卷 + 网络，不留别的
+#   sh scripts/dev-db.sh up     启动容器并等待健康，确保初始化卷与仓库脚本一致、vector 扩展存在
+#   sh scripts/dev-db.sh down   卸载：删容器 + 数据卷 + 初始化卷 + 网络，不留别的
+#
+# 给同事的说明（起不来时先看这个）：
+#   容器 kb-dev-v2 起不来（比如 Exited 127）时，先看挂载：docker inspect kb-dev-v2 的 Mounts
+#   里应该是两个数据卷（kb-dev-v2-pgdata 数据、kb-dev-v2-init 初始化脚本），不应该有指向某个
+#   工作树的路径。不要自己删卷：kb-dev-v2-pgdata 里是本地测试库的全部数据。拿不准就停下来问项目经理。
+#
 # 连接信息：localhost:5433，库 knowledge_base_dev，用户 kb_dev（见 .env.dev.example）。
 set -u
 
@@ -12,6 +18,9 @@ cd "$ROOT"
 COMPOSE_FILE=deploy/docker-compose.dev-v2.yml
 PORT=5433
 CONTAINER=kb-dev-v2
+IMAGE=pgvector/pgvector:pg17
+INIT_VOLUME=kb-dev-v2-init
+INIT_SQL=deploy/init/dev-v2-init.sql
 
 # 端口占用探测：连接被拒=空闲；其余视为占用（同 start.sh）
 port_busy() {
@@ -29,11 +38,38 @@ wait_healthy() {
   return 1
 }
 
+# 确保初始化卷 kb-dev-v2-init 里有当前仓库的初始化脚本：
+#   卷不存在则创建（已存在时是幂等 no-op）；再用同一个镜像的一次性容器
+#   （--pull never 不拉镜像，--rm 用完即删）把工作树的 INIT_SQL 经 stdin 送进容器，
+#   在容器里比对校验和，与卷内 /vol/01-init.sql 一致就不拷，不一样或没有才拷。
+ensure_init_volume() {
+  docker volume create "$INIT_VOLUME" >/dev/null
+  if [ $? -ne 0 ]; then
+    echo "创建初始化卷 $INIT_VOLUME 失败（Docker 没起来？）。" >&2
+    exit 1
+  fi
+  if [ ! -f "$INIT_SQL" ]; then
+    echo "当前分支没有 $INIT_SQL，无法保证初始化卷内容。" >&2
+    exit 1
+  fi
+  # 容器侧命令写成单行：本仓库没有 .gitattributes，工作树被 CRLF 化后，
+  # 多行字符串里的 \r 会让容器内的 dash 解析失败；单行字符串不受影响。
+  # entrypoint 写裸名 sh（不带前导 /）：Git Bash 的 MSYS 路径转换会把 "/bin/sh"
+  # 当成宿主机路径改写成 Git 安装目录，导致一次性容器起不来；裸名不受转换影响。
+  docker run --rm -i --pull never \
+    -v "$INIT_VOLUME:/vol" \
+    --entrypoint sh "$IMAGE" -c 'cat > /tmp/incoming.sql; a=$(md5sum < /tmp/incoming.sql | cut -d" " -f1); if [ -f /vol/01-init.sql ]; then b=$(md5sum < /vol/01-init.sql | cut -d" " -f1); else b=""; fi; if [ "$a" = "$b" ] && [ -n "$b" ]; then echo same; else cp /tmp/incoming.sql /vol/01-init.sql && echo copied; fi' < "$INIT_SQL"
+  if [ $? -ne 0 ]; then
+    echo "把初始化脚本写进卷 $INIT_VOLUME 失败，docker 报错见上。" >&2
+    exit 1
+  fi
+}
+
 if [ "${1:-}" = "down" ]; then
-  echo "卸载 v2 测试库：删容器 $CONTAINER + 卷 kb-dev-v2-pgdata + 网络 kb-dev-v2-net…"
+  echo "卸载 v2 测试库：删容器 $CONTAINER + 卷 kb-dev-v2-pgdata + 初始化卷 $INIT_VOLUME + 网络 kb-dev-v2-net…"
   docker compose -f "$COMPOSE_FILE" down -v
   if [ $? -eq 0 ]; then
-    echo "已卸载：容器、数据卷、网络均已删除。"
+    echo "已卸载：容器、数据卷、初始化卷、网络均已删除。"
   else
     echo "卸载失败，请检查 docker 状态。" >&2
     exit 1
@@ -62,14 +98,17 @@ if port_busy; then
   exit 1
 fi
 
-echo "1/3 启动 $CONTAINER（PostgreSQL 17 + pgvector，端口 $PORT）…"
+echo "1/4 确保初始化卷 $INIT_VOLUME 与当前仓库脚本一致…"
+ensure_init_volume
+echo "  （same=卷内已是当前脚本，无需更新；copied=已把仓库脚本拷入卷）"
+echo "2/4 启动 $CONTAINER（PostgreSQL 17 + pgvector，端口 $PORT）…"
 docker compose -f "$COMPOSE_FILE" up -d
 if [ $? -ne 0 ]; then echo "容器启动失败，详见上方 docker 报错。" >&2; exit 1; fi
 if ! wait_healthy; then
   echo "容器未在 120 秒内变为 healthy，docker logs $CONTAINER 查看日志。" >&2
   exit 1
 fi
-echo "2/3 容器已健康，确保 vector 扩展存在…"
+echo "3/4 容器已健康，确保 vector 扩展存在…"
 docker exec "$CONTAINER" psql -U kb_dev -d knowledge_base_dev -c "CREATE EXTENSION IF NOT EXISTS vector;" >/dev/null
-echo "3/3 就绪：localhost:$PORT / 库 knowledge_base_dev / 用户 kb_dev"
+echo "4/4 就绪：localhost:$PORT / 库 knowledge_base_dev / 用户 kb_dev"
 echo "  后端连接用仓库根目录的 .env.dev（复制 .env.dev.example，值一致）。"

@@ -2,6 +2,9 @@
 # 与 v1 的 kb-postgres（5432）完全独立；线上 Neon 不经由此文件。
 # 本文件不引用 ${DB_*} 环境变量：取值全部写死为开发专用值，
 # 进程环境里的 DB_*（本机是 Neon 连接参数）不会影响本文件。
+# 初始化脚本不挂工作树里的文件：挂在 Docker 管理的具名卷 kb-dev-v2-init 上，
+# 由 scripts/dev-db.sh 在启动前保证卷里是当前仓库的 deploy/init/dev-v2-init.sql——
+# 容器的启动不依赖任何一个工作树的路径。
 # 启动：sh scripts/dev-db.sh up    卸载：sh scripts/dev-db.sh down（删容器+卷+网络）。
 name: kb-dev-v2
 
@@ -19,7 +22,7 @@ services:
       - "5433:5432"
     volumes:
       - kb-dev-v2-pgdata:/var/lib/postgresql/data
-      - ./init/dev-v2-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - kb-dev-v2-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U kb_dev -d knowledge_base_dev"]
       interval: 5s
@@ -28,6 +31,8 @@ services:
 volumes:
   kb-dev-v2-pgdata:
     name: kb-dev-v2-pgdata
+  kb-dev-v2-init:
+    name: kb-dev-v2-init
 networks:
   default:
     name: kb-dev-v2-net

@@ -186,6 +186,7 @@ v2 开发与测试一律用本地独立测试库：Docker 容器 kb-dev-v2（Pos
 | 端口 | 5433（宿主机）→ 5432（容器内） |
 | 库 / 用户 / 密码 | knowledge_base_dev / kb_dev / kb-dev-v2-local（开发专用，可公开） |
 | 数据卷 | kb-dev-v2-pgdata（具名卷） |
+| 初始化卷 | kb-dev-v2-init（具名卷，存放初始化脚本 01-init.sql；启动前由 dev-db 脚本保证与仓库 deploy/init/dev-v2-init.sql 一致） |
 | 网络 | kb-dev-v2-net（具名网络） |
 | 连接文件 | 仓库根目录 .env.dev（被 .gitignore 忽略，不提交；样例 .env.dev.example 已提交，复制为 .env.dev 即可用） |
 
@@ -200,6 +201,8 @@ sh scripts/dev-db.sh down    # 卸载 = 删容器 + 卷 kb-dev-v2-pgdata + 网�
 powershell -ExecutionPolicy Bypass -File scripts\dev-db.ps1 up
 powershell -ExecutionPolicy Bypass -File scripts\dev-db.ps1 down
 ```
+
+起不来（比如 Exited 127）先看挂载：`docker inspect kb-dev-v2` 的 Mounts 里应该是两个具名卷（kb-dev-v2-pgdata 数据、kb-dev-v2-init 初始化脚本），不应该有指向某个工作树的路径；**不要自己删卷**（kb-dev-v2-pgdata 里是本地测试库的全部数据），拿不准就停下来问项目经理。
 
 ### v2 开发/测试各一条命令
 
