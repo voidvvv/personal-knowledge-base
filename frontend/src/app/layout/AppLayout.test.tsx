@@ -109,6 +109,36 @@ describe('AppLayout 窄屏（D73/19.4）', () => {
     window.matchMedia = stub as unknown as typeof window.matchMedia
   }
 
+  /** 可派发 change 事件的桩：记录监听器，供「跨断点实时切换形态」用例触发。 */
+  function stubSwitchableMedia(): MediaQueryList[] {
+    const lists: MediaQueryList[] = []
+    const stub = (query: string): MediaQueryList => {
+      const matches = query === SHELL_NARROW_MEDIA_QUERY
+      const listeners: Array<(event: { matches: boolean }) => void> = []
+      const list = {
+        matches,
+        media: query,
+        onchange: null,
+        addListener: () => undefined,
+        removeListener: () => undefined,
+        addEventListener: (_type: string, listener: (event: { matches: boolean }) => void) => {
+          listeners.push(listener)
+        },
+        removeEventListener: () => undefined,
+        dispatchEvent: () => false,
+      }
+      ;(list as unknown as { __fire: (matches: boolean) => void }).__fire = (matches: boolean) => {
+        for (const listener of listeners) {
+          listener({ matches })
+        }
+      }
+      lists.push(list as unknown as MediaQueryList)
+      return list as unknown as MediaQueryList
+    }
+    window.matchMedia = stub as unknown as typeof window.matchMedia
+    return lists
+  }
+
   afterEach(() => {
     window.matchMedia = originalMatchMedia
   })
@@ -151,6 +181,22 @@ describe('AppLayout 窄屏（D73/19.4）', () => {
     renderLayout()
     expect(screen.queryByLabelText('打开导航')).toBeNull()
     expect(screen.getByLabelText('折叠侧边栏')).toBeInTheDocument()
+    expect(document.querySelector('aside.ant-layout-sider')).not.toBeNull()
+  })
+
+  /** 跨过断点实时切换形态、不刷新（19.4）：窄屏起家 → 窗口变宽 → 回到桌面形态。 */
+  it('crossingBreakpoint_switchesFormLive', async () => {
+    const lists = stubSwitchableMedia()
+    renderLayout()
+    expect(screen.getByLabelText('打开导航')).toBeInTheDocument()
+    // 窗口变宽（桌面查询 matches 翻 true）：外壳实时回桌面形态，出现折叠按钮与固定侧边栏。
+    for (const list of lists) {
+      ;(list as unknown as { __fire: (matches: boolean) => void }).__fire(true)
+    }
+    await waitFor(() => {
+      expect(screen.getByLabelText('折叠侧边栏')).toBeInTheDocument()
+    })
+    expect(screen.queryByLabelText('打开导航')).toBeNull()
     expect(document.querySelector('aside.ant-layout-sider')).not.toBeNull()
   })
 })
