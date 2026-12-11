@@ -58,7 +58,7 @@ export function AppLayout() {
         <Drawer
           rootClassName="kb-nav-drawer"
           placement="left"
-          width={280}
+          size={280}
           open={isDrawerOpen}
           onClose={() => setIsDrawerOpen(false)}
           styles={{ body: { padding: 0 } }}
