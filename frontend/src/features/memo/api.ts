@@ -13,8 +13,16 @@ const API_PREFIX = '/memos'
 
 export interface MemoListParams {
   categoryId?: string
+  keyword?: string
+  validity?: 'VALID' | 'EXPIRED' | 'SUPERSEDED' | 'NOT_STARTED'
+  sort?: 'recordedAt,desc' | 'recordedAt,asc'
   page?: number
   limit?: number
+}
+
+export interface MemoValidityInput {
+  validFrom?: string | null
+  validUntil?: string | null
 }
 
 export interface FactInput {
@@ -31,9 +39,17 @@ export interface FactInput {
 export async function fetchMemos(params: MemoListParams = {}): Promise<Page<Memo>> {
   const search = new URLSearchParams()
   if (params.categoryId) search.set('categoryId', params.categoryId)
+  if (params.keyword) search.set('keyword', params.keyword)
+  if (params.validity) search.set('validity', params.validity)
+  if (params.sort) search.set('sort', params.sort)
   search.set('page', String(params.page ?? 1))
   search.set('limit', String(params.limit ?? 50))
   return request(memoPageSchema, `${API_PREFIX}?${search.toString()}`)
+}
+
+/** 17.4.1 详情：编号不存在或不是备忘时后端返回 404。 */
+export async function fetchMemo(id: string): Promise<Memo> {
+  return request(memoSchema, `${API_PREFIX}/${id}`)
 }
 
 export async function createMemo(input: { content: string; categoryId?: string; occurredAt?: string }): Promise<Memo> {
@@ -47,7 +63,7 @@ export async function createMemo(input: { content: string; categoryId?: string; 
 export async function updateMemo(id: string, input: {
   version: number
   content: string
-  occurredAt?: string
+  occurredAt?: string | null
   /** docs/05 §2.1（评审批次）：修改是全量替换，未编辑的类别/有效期必须原样带回，否则会被清空。 */
   kind?: string | null
   validFrom?: string | null
@@ -68,6 +84,53 @@ export async function updateMemo(id: string, input: {
 
 export async function deleteMemo(id: string): Promise<void> {
   await request(z.unknown(), `${API_PREFIX}/${id}`, { method: 'DELETE' })
+}
+
+/** 20.5 追加图片：multipart/form-data，可重复的文件部件 images，一次可多张；返回更新后的备忘。 */
+export async function appendMemoImages(id: string, files: File[]): Promise<Memo> {
+  const form = new FormData()
+  files.forEach((file) => form.append('images', file))
+  return request(memoSchema, `${API_PREFIX}/${id}/images`, { method: 'POST', body: form })
+}
+
+/** 20.5 删除一张图片：返回删除后的备忘对象。 */
+export async function deleteMemoImage(id: string, imageId: string): Promise<Memo> {
+  return request(memoSchema, `${API_PREFIX}/${id}/images/${imageId}`, { method: 'DELETE' })
+}
+
+/** 17.4.2 设或清除有效期：两条一起全量替换。 */
+export async function setMemoValidity(id: string, input: MemoValidityInput): Promise<Memo> {
+  return request(memoSchema, `${API_PREFIX}/${id}/validity`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      validFrom: input.validFrom ?? null,
+      validUntil: input.validUntil ?? null,
+    }),
+  })
+}
+
+/** 17.4.2 标失效：服务端用 now 作有效期至。 */
+export async function invalidateMemo(id: string): Promise<Memo> {
+  return request(memoSchema, `${API_PREFIX}/${id}/invalidate`, { method: 'POST' })
+}
+
+/** 17.4.2 取代：把 {id} 这一条标成被 byMemoId 取代。 */
+export async function supersedeMemo(id: string, byMemoId: string): Promise<Memo> {
+  return request(memoSchema, `${API_PREFIX}/${id}/supersede`, {
+    method: 'PUT',
+    body: JSON.stringify({ byMemoId }),
+  })
+}
+
+/** 17.4.2 撤销取代：没有取代关系时后端也返回 200。 */
+export async function unsupersedeMemo(id: string): Promise<Memo> {
+  return request(memoSchema, `${API_PREFIX}/${id}/supersede`, { method: 'DELETE' })
+}
+
+/** 20.5 图片读取走原始字节，不能经统一 JSON request；返回浏览器可直接使用的 URL。 */
+export function memoImageUrl(id: string, imageId: string): string {
+  const base = import.meta.env.VITE_API_BASE_URL ?? ''
+  return `${base}/api/v1${API_PREFIX}/${id}/images/${imageId}`
 }
 
 export async function fetchFacts(id: string, asOfValid?: string): Promise<MemoFact[]> {

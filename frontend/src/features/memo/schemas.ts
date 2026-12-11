@@ -1,6 +1,19 @@
 import { z } from 'zod'
 import { pageSchema } from '@/shared/api/schemas'
 
+/** 20.5 备忘对象里的 images 数组项（rec_error 不出接口，识别留给里程碑六）。 */
+export const memoImageSchema = z.object({
+  imageId: z.uuid(),
+  seq: z.number().int(),
+  mimeType: z.string(),
+  byteSize: z.number(),
+  recState: z.string(),
+  recText: z.string().nullable(),
+  recEdited: z.boolean(),
+})
+
+export type MemoImage = z.infer<typeof memoImageSchema>
+
 export const memoSchema = z.object({
   id: z.uuid(),
   categoryId: z.uuid(),
@@ -23,6 +36,8 @@ export const memoSchema = z.object({
   chunkCount: z.number(),
   organizeStatus: z.string(),
   suggestions: z.unknown(),
+  /** V18/20.5：列表、详情、保存与修改的响应都带；旧接口夹具缺失时按空数组处理。 */
+  images: z.array(memoImageSchema).optional(),
 })
 
 export type Memo = z.infer<typeof memoSchema>

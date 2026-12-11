@@ -7,6 +7,7 @@ const OverviewPage = lazy(() => import('./pages/OverviewPage'))
 const KbPage = lazy(() => import('./pages/KbPage'))
 const DocumentsPage = lazy(() => import('./pages/DocumentsPage'))
 const MemosPage = lazy(() => import('./pages/MemosPage'))
+const MemoDetailPage = lazy(() => import('./pages/MemoDetailPage'))
 const ChatPage = lazy(() => import('./pages/ChatPage'))
 const McpPage = lazy(() => import('./pages/McpPage'))
 const StylesPage = lazy(() => import('./pages/dev/StylesPage'))
@@ -27,6 +28,7 @@ export const router = createBrowserRouter([
       { path: 'kb', element: <LazyPage><KbPage /></LazyPage> },
       { path: 'documents', element: <LazyPage><DocumentsPage /></LazyPage> },
       { path: 'memos', element: <LazyPage><MemosPage /></LazyPage> },
+      { path: 'memos/:id', element: <LazyPage><MemoDetailPage /></LazyPage> },
       { path: 'chat', element: <LazyPage><ChatPage /></LazyPage> },
       { path: 'mcp', element: <LazyPage><McpPage /></LazyPage> },
       ...(import.meta.env.DEV ? [{ path: 'dev/styles', element: <LazyPage><StylesPage /></LazyPage> }] : []),

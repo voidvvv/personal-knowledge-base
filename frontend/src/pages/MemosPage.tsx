@@ -2,6 +2,7 @@ import { useState } from 'react'
 import {
   Alert, Button, Drawer, Empty, Input, Popconfirm, Select, Space, Table, Typography, message,
 } from 'antd'
+import { useNavigate } from 'react-router'
 import { MESSAGES } from '@/i18n/zh-CN'
 import { SoftBadge } from '@/shared/components/SoftBadge'
 import { useCategories } from '@/features/category/hooks'
@@ -32,6 +33,7 @@ function factInterval(fact: MemoFact): string {
 
 /** 常规备忘界面（docs/05 §2）：保存、修改、删除、事实与历史查询的最小闭环。 */
 export default function MemosPage() {
+  const navigate = useNavigate()
   const categoriesQuery = useCategories({ limit: 100 })
   const [categoryId, setCategoryId] = useState<string | undefined>()
   const [newContent, setNewContent] = useState('')
@@ -137,6 +139,7 @@ export default function MemosPage() {
             width: 240,
             render: (_value, memo) => (
               <Space wrap>
+                <Button size="small" onClick={() => navigate(`/memos/${memo.id}`)}>{MESSAGES.memo.view}</Button>
                 <Button size="small" onClick={() => {
                   setEditing(memo)
                   setEditContent(memo.content)

@@ -1,20 +1,54 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { retryDocument } from '@/features/document/api'
 import {
+  appendMemoImages,
   deleteMemo,
+  deleteMemoImage,
   confirmFact,
   createFact,
   createMemo,
   fetchCurrentFact,
   fetchFactHistory,
   fetchFacts,
+  fetchMemo,
   fetchMemos,
+  invalidateMemo,
+  setMemoValidity,
+  supersedeMemo,
+  unsupersedeMemo,
   updateMemo,
   type FactInput,
   type FactQuery,
   type MemoListParams,
+  type MemoValidityInput,
 } from './api'
 
 export const MEMOS_KEY = 'memos'
+export const MEMO_DETAIL_KEY = 'memo-detail'
+
+export function memoDetailQueryKey(id: string) {
+  return [MEMOS_KEY, MEMO_DETAIL_KEY, id] as const
+}
+
+/** 详情轮询：入库中每 3 秒刷新一次，完成/失败后停止。 */
+export function memoRefetchInterval(
+  query: { state: { data?: { processingStatus?: string | null } } },
+): number | false {
+  const status = query.state.data?.processingStatus
+  return status === 'PENDING' || status === 'PROCESSING' ? 3000 : false
+}
+
+export function useMemoDetail(id: string) {
+  return useQuery({
+    queryKey: memoDetailQueryKey(id),
+    queryFn: () => fetchMemo(id),
+    enabled: id.length > 0,
+    // 404 不重试，直接给“不存在”的空态；其他错误由页面提供重试按钮。
+    retry: false,
+    refetchInterval: memoRefetchInterval,
+    refetchIntervalInBackground: false,
+  })
+}
 
 export function useMemos(params: MemoListParams = {}) {
   return useQuery({ queryKey: [MEMOS_KEY, params], queryFn: () => fetchMemos(params) })
@@ -35,7 +69,7 @@ export function useUpdateMemo() {
       id: string
       version: number
       content: string
-      occurredAt?: string
+      occurredAt?: string | null
       kind?: string | null
       validFrom?: string | null
       validUntil?: string | null
@@ -56,6 +90,67 @@ export function useDeleteMemo() {
   return useMutation({
     mutationFn: deleteMemo,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [MEMOS_KEY] }),
+  })
+}
+
+/** 图片增删不核对也不递增版本号；成功后统一失效列表与详情。 */
+export function useAppendMemoImages() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (args: { id: string; files: File[] }) => appendMemoImages(args.id, args.files),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: [MEMOS_KEY] }),
+  })
+}
+
+export function useDeleteMemoImage() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (args: { id: string; imageId: string }) => deleteMemoImage(args.id, args.imageId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: [MEMOS_KEY] }),
+  })
+}
+
+export function useSetMemoValidity() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (args: { id: string; input: MemoValidityInput }) => setMemoValidity(args.id, args.input),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: [MEMOS_KEY] }),
+  })
+}
+
+export function useInvalidateMemo() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: invalidateMemo,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: [MEMOS_KEY] }),
+  })
+}
+
+export function useSupersedeMemo() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (args: { id: string; byMemoId: string }) => supersedeMemo(args.id, args.byMemoId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: [MEMOS_KEY] }),
+  })
+}
+
+export function useUnsupersedeMemo() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: unsupersedeMemo,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: [MEMOS_KEY] }),
+  })
+}
+
+/** 入库失败重试：备忘的编号就是文档编号，复用 POST /documents/{id}/retry。 */
+export function useRetryMemoIngest() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: retryDocument,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: [MEMOS_KEY] })
+      void queryClient.invalidateQueries({ queryKey: ['documents'] })
+    },
   })
 }
 

@@ -5,12 +5,12 @@ import { MemoryRouter } from 'react-router'
 import type { ReactNode } from 'react'
 
 /** 组件测试渲染工具：带 Query、antd App（useApp 上下文）与 Router 包裹。 */
-export function renderWithProviders(ui: ReactNode) {
+export function renderWithProviders(ui: ReactNode, options: { initialEntries?: string[] } = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={queryClient}>
       <AntdApp>
-        <MemoryRouter initialEntries={['/']}>
+        <MemoryRouter initialEntries={options.initialEntries ?? ['/']}>
           {ui}
         </MemoryRouter>
       </AntdApp>
