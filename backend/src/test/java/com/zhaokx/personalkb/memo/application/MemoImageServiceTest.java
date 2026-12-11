@@ -139,6 +139,26 @@ class MemoImageServiceTest {
     }
 
     @Test
+    void listImages_existingMemo_returnsMetadata() {
+        when(memoRepository.findViewByDocumentId(MEMO_ID)).thenReturn(Optional.of(view(true)));
+        when(imageRepository.findByDocumentId(MEMO_ID))
+                .thenReturn(List.of(image(MemoImageRecState.DONE, "a.png")));
+
+        var images = service(Path.of("target/test-uploads")).listImages(MEMO_ID);
+
+        assertThat(images).hasSize(1);
+        assertThat(images.getFirst().imageId()).isEqualTo(IMAGE_ID);
+    }
+
+    @Test
+    void listImages_deletedMemo_is404() {
+        when(memoRepository.findViewByDocumentId(MEMO_ID)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service(Path.of("target/test-uploads")).listImages(MEMO_ID))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("备忘不存在");
+    }
+
+    @Test
     void readThumbnail_existingImage_returnsBytes(@TempDir Path dir) {
         when(memoRepository.findViewByDocumentId(MEMO_ID)).thenReturn(Optional.of(view(true)));
         when(imageRepository.findByImageId(MEMO_ID, IMAGE_ID))

@@ -49,6 +49,20 @@ public class MemoImageController {
         this.responseAssembler = responseAssembler;
     }
 
+    /**
+     * 引用缩略图的最小发现接口：只列现存备忘的图片编号/顺序/类型/字节数，
+     * 不返回存储键或字节；备忘已删/不存在返回 404。前端只对 citation 里
+     * documentExists != false 的 MEMO id 懒加载。
+     */
+    @GetMapping
+    public ApiResponse<List<MemoImageSummaryResponse>> list(@PathVariable UUID id,
+            HttpServletRequest request) {
+        List<MemoImageSummaryResponse> images = memoImageService.listImages(id).stream()
+                .map(MemoImageSummaryResponse::from)
+                .toList();
+        return ApiResponse.ok(images, requestId(request));
+    }
+
     /** 20.5 追加图片：multipart/form-data，可重复的文件部件 images，一次可追加多张；返回追加后的备忘对象。 */
     @PostMapping
     public ResponseEntity<ApiResponse<MemoResponse>> append(

@@ -98,6 +98,16 @@ public class MemoImageService {
                         id -> grouped.getOrDefault(id, List.of())));
     }
 
+    /**
+     * 引用缩略图的最小发现接口：只返回这条现存备忘的图片编号/顺序/类型/字节数，
+     * 不返回存储键、不返回字节、不读其他备忘。已删除的备忘 404（引用方不会对已删引用调用）。
+     */
+    @Transactional(readOnly = true)
+    public List<MemoImage> listImages(UUID memoId) {
+        requireMemo(memoId);
+        return imageRepository.findByDocumentId(memoId);
+    }
+
     /** 单条图片的行记录（读取接口先核对归属，再取字节）。 */
     @Transactional(readOnly = true)
     public MemoImage imageOf(UUID memoId, UUID imageId) {
