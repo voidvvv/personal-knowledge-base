@@ -1,15 +1,23 @@
-import { describe, expect, it } from 'vitest'
-import { screen } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useLocation } from 'react-router'
 import { renderWithProviders } from '@/test/utils'
+import { fetchCitationImages } from '@/features/chat/api'
 import { CitationPanel } from './CitationPanel'
+
+vi.mock('@/features/chat/api', () => ({ fetchCitationImages: vi.fn() }))
 
 /** 路由探针：MemoryRouter 下断言 navigate 的落点（FR-N8 备忘/文档两条跳转）。 */
 function LocationProbe() {
   const location = useLocation()
   return <div data-testid="location-probe">{`${location.pathname}${location.search}`}</div>
 }
+
+beforeEach(() => {
+  vi.mocked(fetchCitationImages).mockReset()
+  vi.mocked(fetchCitationImages).mockResolvedValue([])
+})
 
 /** 引用折叠区：文档名+预览渲染；点击"查看切片"跳转文档页深链接（FR-E4 P1）。 */
 describe('CitationPanel', () => {
@@ -295,5 +303,79 @@ describe('CitationPanel 备忘跳详情与已删引用（FR-N8）', () => {
     expect(screen.queryByTestId('citation-fact')).toBeNull()
     expect(screen.queryByText(/原文依据/)).toBeNull()
     expect(screen.getByTestId('citation-memo-link')).toHaveTextContent('查看备忘')
+  })
+})
+
+/**
+ * FR-N6 / M6：带图备忘引用按现存 MEMO id 懒加载缩略图；无图、已删、非备忘、
+ * 旧版引用都不应读无关备忘或渲染图片。缩略图仍走既有最小权限读取接口。
+ */
+describe('CitationPanel 引用缩略图（FR-N6 / M6）', () => {
+  const base = {
+    rank: 1,
+    chunkId: '3f2504e0-4f89-11d3-9a0c-0305e82c3301',
+    documentId: '3f2504e0-4f89-11d3-9a0c-0305e82c3302',
+    documentTitle: '联系人备忘',
+    categoryName: null as string | null,
+    chunkIndex: 0,
+    content: '联系人李工',
+    similarity: 0.9,
+  }
+  const memo = { ...base, sourceType: 'MEMO' as const, recordedAt: '2026-11-20T06:30:00Z' }
+  const image = {
+    imageId: '9f2504e0-4f89-11d3-9a0c-0305e82c3309',
+    seq: 1,
+    mimeType: 'image/jpeg',
+    byteSize: 128,
+  }
+
+  it('memoWithImage_rendersLazyThumbnailFromScopedEndpoint', async () => {
+    vi.mocked(fetchCitationImages).mockResolvedValue([image])
+    renderWithProviders(<CitationPanel citations={[memo]} />)
+
+    const thumbnail = await screen.findByTestId('citation-thumbnail')
+    expect(thumbnail).toHaveAttribute('loading', 'lazy')
+    expect(thumbnail).toHaveAttribute('decoding', 'async')
+    expect(thumbnail).toHaveAttribute(
+      'src',
+      expect.stringContaining(`/memos/${base.documentId}/images/${image.imageId}/thumbnail`),
+    )
+    expect(fetchCitationImages).toHaveBeenCalledWith(base.documentId)
+  })
+
+  it('memoWithoutImages_rendersNoThumbnail', async () => {
+    renderWithProviders(<CitationPanel citations={[memo]} />)
+    await waitFor(() => expect(fetchCitationImages).toHaveBeenCalled())
+    expect(screen.queryByTestId('citation-thumbnail')).toBeNull()
+  })
+
+  it('deletedMemo_neverFetchesOrShowsThumbnail', () => {
+    renderWithProviders(<CitationPanel citations={[{ ...memo, documentExists: false }]} />)
+    expect(fetchCitationImages).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('citation-thumbnail')).toBeNull()
+  })
+
+  it('documentCitation_neverFetchesThumbnail', () => {
+    renderWithProviders(
+      <CitationPanel citations={[{ ...memo, sourceType: 'UPLOAD' as const }]} />,
+    )
+    expect(fetchCitationImages).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('citation-thumbnail')).toBeNull()
+  })
+
+  it('legacyMemoWithoutImageFields_discoversAndRenders', async () => {
+    // 旧版引用没有图片字段：仍按现存 MEMO id 发现，不要求接口新增字段。
+    vi.mocked(fetchCitationImages).mockResolvedValue([image])
+    const legacyMemo = { ...base, sourceType: 'MEMO' as const }
+    renderWithProviders(<CitationPanel citations={[legacyMemo]} />)
+    expect(await screen.findByTestId('citation-thumbnail')).toBeInTheDocument()
+  })
+
+  it('thumbnailLoadError_hidesBrokenImage', async () => {
+    vi.mocked(fetchCitationImages).mockResolvedValue([image])
+    renderWithProviders(<CitationPanel citations={[memo]} />)
+    const thumbnail = await screen.findByTestId('citation-thumbnail')
+    fireEvent.error(thumbnail)
+    await waitFor(() => expect(screen.queryByTestId('citation-thumbnail')).toBeNull())
   })
 })

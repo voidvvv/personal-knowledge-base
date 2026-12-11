@@ -324,6 +324,7 @@ export const MESSAGES = {
     citeNotReferenced: '未在回答中引用',
     jumpToChunk: '查看切片',
     jumpToMemo: '查看备忘',
+    citationThumbnailAlt: '引用备忘图片',
     documentDeleted: '引用的文档已被删除，以下为回答时的内容快照',
     memoDeleted: '引用的备忘已被删除',
     examplesTitle: '示例问题',

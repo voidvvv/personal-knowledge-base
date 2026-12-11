@@ -19,12 +19,15 @@ const createSessionMock = vi.fn(async () => ({
   updatedAt: '',
 }))
 const deleteSessionMock = vi.fn(async () => undefined)
+type CitationImageSummary = { imageId: string; seq: number; mimeType: string; byteSize: number }
+const citationImagesMock = vi.fn(async (): Promise<CitationImageSummary[]> => [])
 
 vi.mock('@/features/chat/api', () => ({
   createSession: (...args: unknown[]) => createSessionMock(...(args as [])),
   deleteSession: (...args: unknown[]) => deleteSessionMock(...(args as [])),
   fetchMessages: vi.fn(async () => ({ items: [], total: 0, page: 1, limit: 20 })),
   sendMessageNonStream: vi.fn(),
+  fetchCitationImages: (...args: unknown[]) => citationImagesMock(...(args as [])),
 }))
 
 vi.mock('@/shared/sse/useChatStream', () => ({
@@ -120,6 +123,8 @@ beforeEach(() => {
   streamMock.mockReset()
   createSessionMock.mockClear()
   deleteSessionMock.mockClear()
+  citationImagesMock.mockReset()
+  citationImagesMock.mockResolvedValue([])
   fetchCategoriesMock.mockReset()
   fetchCategoriesMock.mockResolvedValue({
     items: [category(CAT1, 'M4测试库')],
@@ -287,6 +292,51 @@ describe('ChatPage 手机形态（FR-N8 / 19.6）', () => {
     renderWithProviders(<ChatPage />)
     expect(document.querySelector('.kb-chat-input-zone')).toHaveClass('kb-chat-input-zone-mobile')
     expect(document.querySelector('.kb-chat-scroll')).toHaveClass('kb-chat-scroll-narrow')
+  })
+
+  /** FR-N6 / M7：窄屏引用卡里的带图备忘按现存 MEMO id 懒加载并渲染缩略图。 */
+  it('narrow_memoCitationWithImage_rendersThumbnail', async () => {
+    stubNarrowScreen()
+    useUiStore.setState({ isSidebarCollapsed: false, selectedCategoryIds: [CAT1] })
+    citationImagesMock.mockResolvedValue([{
+      imageId: '9f2504e0-4f89-11d3-9a0c-0305e82c3309',
+      seq: 1,
+      mimeType: 'image/jpeg',
+      byteSize: 128,
+    }])
+    useChatStore.setState({
+      sessionId: 'session-1',
+      messages: [{
+        id: 'message-1',
+        role: 'ASSISTANT',
+        content: '这是回答 [1]',
+        status: 'COMPLETE',
+        errorMessage: null,
+        usage: null,
+        timeFilter: null,
+        citations: [{
+          rank: 1,
+          chunkId: '3f2504e0-4f89-11d3-9a0c-0305e82c3301',
+          documentId: '3f2504e0-4f89-11d3-9a0c-0305e82c3302',
+          documentTitle: '联系人备忘',
+          categoryName: null,
+          chunkIndex: 0,
+          content: '联系人李工',
+          similarity: 0.9,
+          documentExists: true,
+          sourceType: 'MEMO',
+          recordedAt: '2026-11-20T06:30:00Z',
+          referenced: true,
+        }],
+      }],
+    })
+    renderWithProviders(<ChatPage />)
+    const thumbnail = await screen.findByTestId('citation-thumbnail')
+    expect(thumbnail).toHaveAttribute('loading', 'lazy')
+    expect(thumbnail).toHaveClass('kb-cite-thumb')
+    expect(thumbnail.getAttribute('src')).toContain(
+      '/memos/3f2504e0-4f89-11d3-9a0c-0305e82c3302/images/9f2504e0-4f89-11d3-9a0c-0305e82c3309/thumbnail',
+    )
   })
 
   /** 桌面形态保持原样：固定左栏 aside、卡片内输入区、没有手机触发按钮与底部面板。 */

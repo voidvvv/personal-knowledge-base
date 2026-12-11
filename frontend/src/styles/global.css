@@ -673,6 +673,18 @@ body {
   flex: 1;
 }
 
+/* FR-N6：带图备忘引用的缩略图（由现存 MEMO id 懒加载；已删引用不请求、不渲染）。 */
+.kb-cite-thumb {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--kb-color-border);
+  background: var(--kb-color-fill);
+  display: block;
+  margin-bottom: 4px;
+}
+
 .kb-cite-doc {
   font-size: 13px;
   color: var(--kb-color-heading);

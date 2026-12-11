@@ -1,7 +1,11 @@
+import { useState } from 'react'
 import { Button } from 'antd'
 import { ReadOutlined } from '@ant-design/icons'
+import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
 import { MESSAGES } from '@/i18n/zh-CN'
+import { memoImageThumbnailUrl } from '@/features/memo/api'
+import { fetchCitationImages } from '@/features/chat/api'
 import { formatBeijingDate, formatBeijingDateTime } from '@/shared/format/time'
 import type { ChatCitation, ChatTimeFilter } from '@/shared/sse/useChatStream'
 
@@ -61,9 +65,40 @@ function citationTimeText(citation: ChatCitation): string {
     : MESSAGES.chat.citeDocTime.replace('{date}', date)
 }
 
+/**
+ * FR-N6 引用缩略图：只对现存 MEMO 引用懒加载最小图片元数据，再用既有
+ * 最小权限缩略图接口取图；已删引用完全不请求。发现失败/图片 404 时静默不显示，
+ * 不读无关备忘、不暴露存储键或路径。
+ */
+function CitationThumbnail({ memoId }: { memoId: string }) {
+  const [failed, setFailed] = useState(false)
+  const images = useQuery({
+    queryKey: ['citation-images', memoId],
+    queryFn: () => fetchCitationImages(memoId),
+    enabled: memoId.length > 0,
+    retry: false,
+    staleTime: Infinity,
+  })
+  const image = images.data?.[0]
+  if (failed || image === undefined) {
+    return null
+  }
+  return (
+    <img
+      className="kb-cite-thumb"
+      data-testid="citation-thumbnail"
+      src={memoImageThumbnailUrl(memoId, image.imageId)}
+      alt={MESSAGES.chat.citationThumbnailAlt}
+      loading="lazy"
+      decoding="async"
+      onError={() => setFailed(true)}
+    />
+  )
+}
+
 /** 17.6.6 引用来源卡片 + FR-N6 类型/时间标注 + FR-N8 备忘可点进详情。
  * 备忘引用跳 /memos/:id（M4 详情路由），文档引用仍跳 /documents 切片深链接；
- * 已删除来源（documentExists=false）只显示快照提示、不给跳转；缩略图依赖 M6 图片字段，留 M6。 */
+ * 已删除来源（documentExists=false）只显示快照提示、不给跳转、也不加载缩略图。 */
 export function CitationPanel({ citations, timeFilter }: {
   citations: readonly ChatCitation[]
   timeFilter?: ChatTimeFilter | null
@@ -93,6 +128,9 @@ export function CitationPanel({ citations, timeFilter }: {
         <div key={citation.rank + '-' + citation.chunkId} className="kb-cite-item">
           <span className="kb-cite-no" aria-hidden="true">{citation.rank}</span>
           <div className="kb-cite-main">
+            {isMemo && citation.documentExists !== false && (
+              <CitationThumbnail memoId={citation.documentId} />
+            )}
             <div className="kb-cite-doc">
               <span className="kb-cite-doc-title">{citation.documentTitle}</span>
               <span

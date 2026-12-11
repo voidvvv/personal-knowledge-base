@@ -33,6 +33,19 @@ export const chatCitationSchema = z.object({
 
 export type ChatCitation = z.infer<typeof chatCitationSchema>
 
+/**
+ * FR-N6 引用缩略图的最小发现项：只含编号/顺序/类型/字节数，不含存储键或图片文字。
+ * 老引用没有图片字段时，按 citation 的现存 MEMO id 懒加载这个列表。
+ */
+export const memoImageSummarySchema = z.object({
+  imageId: z.uuid(),
+  seq: z.number().int(),
+  mimeType: z.string(),
+  byteSize: z.number(),
+})
+
+export type MemoImageSummary = z.infer<typeof memoImageSummarySchema>
+
 export const chatMessageSchema = z.object({
   id: z.uuid(),
   sessionId: z.uuid(),

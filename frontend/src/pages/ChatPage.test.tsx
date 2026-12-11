@@ -21,6 +21,7 @@ vi.mock('@/features/chat/api', () => ({
   deleteSession: vi.fn(async () => undefined),
   fetchMessages: vi.fn(async () => ({ items: [], total: 0, page: 1, limit: 20 })),
   sendMessageNonStream: vi.fn(),
+  fetchCitationImages: vi.fn(async () => []),
 }))
 
 vi.mock('@/shared/sse/useChatStream', () => ({
