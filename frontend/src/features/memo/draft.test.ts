@@ -4,6 +4,7 @@ import {
   EMPTY_MEMO_DRAFT,
   hasMemoDraftContent,
   isMemoDraftEmpty,
+  MAX_MEMO_DRAFT_IMAGES,
   MEMO_DRAFT_STORAGE_KEY,
   readMemoDraft,
   writeMemoDraft,
@@ -26,6 +27,7 @@ describe('memo draft (FR-K12 / 19.7 D68)', () => {
       validFrom: '2026-12-01',
       validUntil: '2026-12-31',
       occurredAt: '2026-12-02',
+      images: [{ name: 'card.jpg', type: 'image/jpeg', size: 128, lastModified: 1_760_000_000_000 }],
     })
     expect(readMemoDraft()).toEqual({
       content: '供应商 A 换联系人',
@@ -33,7 +35,22 @@ describe('memo draft (FR-K12 / 19.7 D68)', () => {
       validFrom: '2026-12-01',
       validUntil: '2026-12-31',
       occurredAt: '2026-12-02',
+      images: [{ name: 'card.jpg', type: 'image/jpeg', size: 128, lastModified: 1_760_000_000_000 }],
     })
+  })
+
+  it('imageRefs_areMetadataOnly_neverBytes', () => {
+    writeMemoDraft({
+      ...EMPTY_MEMO_DRAFT,
+      images: [{ name: 'card.jpg', type: 'image/jpeg', size: 128, lastModified: 1_760_000_000_000 }],
+    })
+    const raw = JSON.parse(localStorage.getItem(MEMO_DRAFT_STORAGE_KEY) ?? '{}') as {
+      images?: Array<Record<string, unknown>>
+    }
+    expect(Object.keys(raw.images?.[0] ?? {}).sort()).toEqual(['lastModified', 'name', 'size', 'type'])
+    expect(raw.images?.[0]).not.toHaveProperty('data')
+    expect(raw.images?.[0]).not.toHaveProperty('content')
+    expect(raw.images?.[0]).not.toHaveProperty('bytes')
   })
 
   it('clear_removesTheOnlyKey', () => {
@@ -61,19 +78,49 @@ describe('memo draft (FR-K12 / 19.7 D68)', () => {
       validFrom: '',
       validUntil: '',
       occurredAt: '',
+      images: [],
     })
   })
 
-  it('hasContent_ignoresACategoryOnlyDraft', () => {
+  it('read_filtersBadImageRefsAndCapsAtNine', () => {
+    const good = { name: 'a.jpg', type: 'image/jpeg', size: 1, lastModified: 1 }
+    localStorage.setItem(MEMO_DRAFT_STORAGE_KEY, JSON.stringify({
+      content: '',
+      images: [
+        good,
+        null,
+        'bad',
+        { name: '', type: 'image/jpeg', size: 1, lastModified: 1 },
+        { name: 'b.jpg', type: 9, size: 'x', lastModified: -1 },
+        ...Array.from({ length: 12 }, (_item, index) => ({ ...good, name: `many-${String(index)}.jpg` })),
+      ],
+    }))
+    const draft = readMemoDraft()
+    expect(draft?.images).toHaveLength(MAX_MEMO_DRAFT_IMAGES)
+    expect(draft?.images[0]).toEqual(good)
+    expect(draft?.images[1]).toEqual({
+      name: 'b.jpg', type: '', size: 0, lastModified: 0,
+    })
+  })
+
+  it('hasContent_ignoresACategoryOnlyDraft_butCountsImageRefs', () => {
     expect(hasMemoDraftContent({ ...EMPTY_MEMO_DRAFT, categoryId: 'cat-1' })).toBe(false)
     expect(hasMemoDraftContent({ ...EMPTY_MEMO_DRAFT, content: '  ' })).toBe(false)
     expect(hasMemoDraftContent({ ...EMPTY_MEMO_DRAFT, occurredAt: '2026-12-02' })).toBe(true)
+    expect(hasMemoDraftContent({
+      ...EMPTY_MEMO_DRAFT,
+      images: [{ name: 'a.jpg', type: 'image/jpeg', size: 1, lastModified: 1 }],
+    })).toBe(true)
   })
 
   it('isEmpty_onlyWhenEveryFieldIsBlank', () => {
     expect(isMemoDraftEmpty(EMPTY_MEMO_DRAFT)).toBe(true)
     expect(isMemoDraftEmpty({ ...EMPTY_MEMO_DRAFT, categoryId: 'cat-1' })).toBe(false)
     expect(isMemoDraftEmpty({ ...EMPTY_MEMO_DRAFT, content: 'x' })).toBe(false)
+    expect(isMemoDraftEmpty({
+      ...EMPTY_MEMO_DRAFT,
+      images: [{ name: 'a.jpg', type: 'image/jpeg', size: 1, lastModified: 1 }],
+    })).toBe(false)
   })
 
   it('storageFailures_doNotThrow', () => {

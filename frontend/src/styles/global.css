@@ -1104,14 +1104,18 @@ button.kb-quick-card {
   background: var(--kb-color-hover-bg);
 }
 
-.kb-memo-item:focus-visible {
-  outline: 2px solid var(--kb-color-primary);
-  outline-offset: 2px;
-}
-
 .kb-memo-item-main {
   flex: 1 1 auto;
   min-width: 0;
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--kb-radius-small);
+}
+
+.kb-memo-item-main:focus-visible {
+  outline: 2px solid var(--kb-color-primary);
+  outline-offset: 2px;
 }
 
 .kb-memo-item-content {

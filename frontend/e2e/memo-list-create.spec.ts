@@ -47,8 +47,12 @@ test.describe('备忘列表与新建区（P6 / 19.3）', () => {
       // 入库完成后刷新为“已入库，可以检索”（真实向量化，最多等 90 秒）。
       await expect(page.getByTestId('memo-save-feedback')).toContainText('已入库，可以检索', { timeout: 90000 })
 
-      // 点整行进已验收的详情页，修改正文。
-      await row.click()
+      // 点整行进已验收的详情页：行内主交互是独立链接，键盘 Enter 也能进。
+      expect(await row.getAttribute('role')).toBeNull()
+      const rowLink = row.getByRole('link', { name: /打开备忘/ })
+      await expect(rowLink).toBeVisible()
+      await rowLink.focus()
+      await page.keyboard.press('Enter')
       await expect(page).toHaveURL(/\/memos\/[0-9a-f-]+$/)
       await expect(page.getByRole('heading', { name: '备忘详情' })).toBeVisible()
       await expect(page.getByText(content)).toBeVisible()

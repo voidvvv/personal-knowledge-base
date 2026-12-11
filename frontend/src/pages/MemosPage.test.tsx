@@ -11,17 +11,13 @@ import { useCategories } from '@/features/category/hooks'
 import {
   useCreateMemo,
   useDeleteMemo,
-  useFacts,
-  useConfirmFact,
-  useCreateFact,
-  useCurrentFact,
-  useFactHistory,
   useInfiniteMemos,
   useMemoDetail,
   useRetryMemoIngest,
 } from '@/features/memo/hooks'
 
 const messageMocks = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }))
+const compressImageMock = vi.hoisted(() => vi.fn())
 
 vi.mock('antd', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>()
@@ -34,11 +30,6 @@ vi.mock('@/features/memo/hooks', () => ({
   useCreateMemo: vi.fn(),
   useDeleteMemo: vi.fn(),
   useRetryMemoIngest: vi.fn(),
-  useFacts: vi.fn(),
-  useCurrentFact: vi.fn(),
-  useFactHistory: vi.fn(),
-  useCreateFact: vi.fn(),
-  useConfirmFact: vi.fn(),
 }))
 
 vi.mock('@/features/category/hooks', () => ({
@@ -46,7 +37,7 @@ vi.mock('@/features/category/hooks', () => ({
 }))
 
 vi.mock('@/features/memo/image', () => ({
-  compressImage: vi.fn(async (file: File) => file),
+  compressImage: compressImageMock,
 }))
 
 const t = MESSAGES.memo
@@ -56,6 +47,7 @@ const list = t.list
 const MEMO_ID = '11111111-1111-4111-8111-111111111111'
 const IMAGE_ID = '33333333-3333-4333-8333-333333333333'
 const CATEGORY_ID = '22222222-2222-4222-8222-222222222222'
+const CATEGORY2_ID = '22222222-2222-4222-8222-222222222223'
 
 const memo = {
   id: MEMO_ID,
@@ -98,6 +90,16 @@ function mutation(mutate: ReturnType<typeof vi.fn> = vi.fn()) {
   return { mutate, isPending: false }
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (error: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
 function renderPage() {
   return renderWithProviders(
     <Routes>
@@ -134,9 +136,29 @@ function mockList(): void {
   } as never)
 }
 
+function draft(content: string, extra: Record<string, unknown> = {}): void {
+  localStorage.setItem('kb.memoDraft', JSON.stringify({
+    content,
+    categoryId: null,
+    validFrom: '',
+    validUntil: '',
+    occurredAt: '',
+    images: [],
+    ...extra,
+  }))
+}
+
+async function uploadAndWaitReady(user: ReturnType<typeof userEvent.setup>, file: File): Promise<void> {
+  await user.upload(screen.getByTestId('memo-pick-input'), file)
+  await screen.findByText(file.name)
+  await waitFor(() => expect(screen.queryByText(form.imageProcessing)).toBeNull())
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
+  compressImageMock.mockReset()
+  compressImageMock.mockImplementation(async (file: File) => file)
   createMutate = vi.fn()
   deleteMutate = vi.fn()
   retryMutate = vi.fn()
@@ -149,7 +171,15 @@ beforeEach(() => {
   detailData = undefined
 
   vi.mocked(useCategories).mockReturnValue({
-    data: { items: [{ id: CATEGORY_ID, name: '备忘' }], total: 1, page: 1, limit: 100 },
+    data: {
+      items: [
+        { id: CATEGORY_ID, name: '备忘' },
+        { id: CATEGORY2_ID, name: '工作' },
+      ],
+      total: 2,
+      page: 1,
+      limit: 100,
+    },
     isLoading: false,
   } as never)
   mockList()
@@ -159,11 +189,6 @@ beforeEach(() => {
   vi.mocked(useCreateMemo).mockReturnValue(mutation(createMutate) as never)
   vi.mocked(useDeleteMemo).mockReturnValue(mutation(deleteMutate) as never)
   vi.mocked(useRetryMemoIngest).mockReturnValue(mutation(retryMutate) as never)
-  vi.mocked(useFacts).mockReturnValue({ data: [] } as never)
-  vi.mocked(useCurrentFact).mockReturnValue({ data: undefined, error: null } as never)
-  vi.mocked(useFactHistory).mockReturnValue({ data: [] } as never)
-  vi.mocked(useCreateFact).mockReturnValue(mutation() as never)
-  vi.mocked(useConfirmFact).mockReturnValue(mutation() as never)
 })
 
 afterEach(() => {
@@ -172,7 +197,7 @@ afterEach(() => {
 })
 
 describe('MemosPage 列表与新建区', () => {
-  it('渲染新建区、搜索筛选、列表项与 44px 触控类', () => {
+  it('渲染新建区、搜索筛选、列表项与触控类', () => {
     renderPage()
     expect(screen.getByRole('heading', { name: t.title })).toBeInTheDocument()
     expect(screen.getByTestId('memo-create')).toBeInTheDocument()
@@ -191,9 +216,13 @@ describe('MemosPage 列表与新建区', () => {
       `/api/v1/memos/${MEMO_ID}/images/${IMAGE_ID}`,
     )
     const row = screen.getByTestId(`memo-item-${MEMO_ID}`)
-    expect(row).toHaveClass('kb-touch-target')
-    expect(within(row).getByRole('button', { name: /事\s*实/ })).toBeInTheDocument()
+    expect(row.tagName).toBe('ARTICLE')
+    expect(row).not.toHaveAttribute('role')
+    const link = within(row).getByRole('link', { name: new RegExp(list.open) })
+    expect(link).toHaveClass('kb-touch-target')
+    expect(within(link).queryByRole('button')).toBeNull()
     expect(within(row).getByRole('button', { name: /删\s*除/ })).toBeInTheDocument()
+    expect(within(row).queryByTestId(`memo-facts-${MEMO_ID}`)).toBeNull()
     expect(vi.mocked(useInfiniteMemos)).toHaveBeenLastCalledWith({ keyword: undefined, validity: undefined })
   })
 
@@ -261,10 +290,22 @@ describe('MemosPage 列表与新建区', () => {
     expect(fetchNextPage).toHaveBeenCalledTimes(1)
   })
 
-  it('点列表项进入已验收的详情页', async () => {
+  it('行内链接可键盘进入详情；行内按钮是链接之外的同级交互', async () => {
     const user = userEvent.setup()
     renderPage()
-    await user.click(screen.getByTestId(`memo-item-${MEMO_ID}`))
+    const row = screen.getByTestId(`memo-item-${MEMO_ID}`)
+    const link = within(row).getByRole('link', { name: new RegExp(list.open) })
+    expect(within(row).getByRole('button', { name: /删\s*除/ }).closest('a')).toBeNull()
+    link.focus()
+    expect(link).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByText('MEMO_DETAIL_PAGE')).toBeInTheDocument()
+  })
+
+  it('行内非按钮/链接区域仍可打开详情', () => {
+    renderPage()
+    const row = screen.getByTestId(`memo-item-${MEMO_ID}`)
+    fireEvent.click(row)
     expect(screen.getByText('MEMO_DETAIL_PAGE')).toBeInTheDocument()
   })
 
@@ -295,14 +336,6 @@ describe('MemosPage 列表与新建区', () => {
     await user.click(screen.getByTestId(`memo-retry-${MEMO_ID}`))
     expect(retryMutate).toHaveBeenCalledWith(MEMO_ID, expect.anything())
   })
-
-  it('事实按钮打开既有事实抽屉，当前事实入口不回退', async () => {
-    const user = userEvent.setup()
-    renderPage()
-    await user.click(screen.getByTestId(`memo-facts-${MEMO_ID}`))
-    expect(screen.getByText(t.factsTitle)).toBeInTheDocument()
-    expect(screen.getByTestId('memo-fact-add')).toBeInTheDocument()
-  })
 })
 
 describe('MemosPage 新建保存', () => {
@@ -312,6 +345,15 @@ describe('MemosPage 新建保存', () => {
     await user.click(screen.getByTestId('memo-create-save'))
     expect(createMutate).not.toHaveBeenCalled()
     expect(screen.getByText(form.contentRequired)).toBeInTheDocument()
+  })
+
+  it('保存请求在途时重复点击只派发一次', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await user.type(screen.getByTestId('memo-new-content'), '只派发一次')
+    await user.click(screen.getByTestId('memo-create-save'))
+    await user.click(screen.getByTestId('memo-create-save'))
+    expect(createMutate).toHaveBeenCalledTimes(1)
   })
 
   it('保存正文与可选项时带默认备忘库、写草稿并显示已保存正在入库', async () => {
@@ -342,16 +384,15 @@ describe('MemosPage 新建保存', () => {
     expect(draftAtSave).toContain('供应商 A 换联系人')
     expect(screen.getByTestId('memo-save-feedback')).toHaveTextContent(form.savePending)
     expect(screen.getByTestId('memo-new-content')).toHaveValue('')
+    expect(localStorage.getItem('kb.memoDraft')).toBeNull()
   })
 
-  it('拍照/选图先压缩再随保存请求提交；非图片被拒收', async () => {
+  it('选图先压缩再随保存提交；非图片被拒收', async () => {
     const user = userEvent.setup()
-    const { compressImage } = await import('@/features/memo/image')
     renderPage()
     const image = new File(['a'], 'card.png', { type: 'image/png' })
-    await user.upload(screen.getByTestId('memo-pick-input'), image)
-    await waitFor(() => expect(compressImage).toHaveBeenCalledWith(image))
-    expect(await screen.findByText('card.png')).toBeInTheDocument()
+    await uploadAndWaitReady(user, image)
+    expect(compressImageMock).toHaveBeenCalledWith(image)
 
     const notImage = new File(['x'], 'note.txt', { type: 'text/plain' })
     fireEvent.change(screen.getByTestId('memo-pick-input'), { target: { files: [notImage] } })
@@ -362,13 +403,112 @@ describe('MemosPage 新建保存', () => {
     expect(createMutate.mock.calls[0][0]).toMatchObject({ images: [image] })
   })
 
+  it('选择后立即保存：压缩未完成不派发，完成后保存带上图片', async () => {
+    const user = userEvent.setup()
+    const gate = deferred<File>()
+    compressImageMock.mockImplementationOnce(() => gate.promise)
+    renderPage()
+    const image = new File(['a'], 'card.png', { type: 'image/png' })
+    await user.upload(screen.getByTestId('memo-pick-input'), image)
+    expect(await screen.findByText('card.png')).toBeInTheDocument()
+    expect(screen.getByText(form.imageProcessing)).toBeInTheDocument()
+
+    await user.type(screen.getByTestId('memo-new-content'), '图文正文')
+    await user.click(screen.getByTestId('memo-create-save'))
+    await user.click(screen.getByTestId('memo-create-save'))
+    expect(createMutate).not.toHaveBeenCalled()
+    expect(screen.getAllByText(form.imagesProcessing).length).toBeGreaterThan(0)
+    const storedDraft = JSON.parse(localStorage.getItem('kb.memoDraft') ?? '{}') as { images?: unknown[] }
+    expect(storedDraft.images).toHaveLength(1)
+
+    await act(async () => {
+      gate.resolve(image)
+    })
+    await waitFor(() => expect(screen.queryByText(form.imageProcessing)).toBeNull())
+    await user.click(screen.getByTestId('memo-create-save'))
+    expect(createMutate).toHaveBeenCalledTimes(1)
+    expect(createMutate.mock.calls[0][0]).toMatchObject({ content: '图文正文', images: [image] })
+  })
+
+  it('压缩中移除图片：迟到的压缩结果不回填，保存不带它', async () => {
+    const user = userEvent.setup()
+    const gate = deferred<File>()
+    compressImageMock.mockImplementationOnce(() => gate.promise)
+    renderPage()
+    const image = new File(['a'], 'card.png', { type: 'image/png' })
+    await user.upload(screen.getByTestId('memo-pick-input'), image)
+    expect(await screen.findByText('card.png')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: `${form.removeImage} card.png` }))
+    expect(screen.queryByText('card.png')).toBeNull()
+    await act(async () => {
+      gate.resolve(image)
+    })
+    await waitFor(() => expect(screen.queryByText('card.png')).toBeNull())
+
+    await user.type(screen.getByTestId('memo-new-content'), '只有文字')
+    await user.click(screen.getByTestId('memo-create-save'))
+    expect(createMutate.mock.calls[0][0]).toMatchObject({ images: [] })
+  })
+
+  it('压缩失败：撤掉占位并提示，文字仍可保存', async () => {
+    const user = userEvent.setup()
+    compressImageMock.mockRejectedValueOnce(new Error('decode failed'))
+    messageMocks.error.mockClear()
+    renderPage()
+    const image = new File(['a'], 'card.png', { type: 'image/png' })
+    await user.upload(screen.getByTestId('memo-pick-input'), image)
+    await waitFor(() => expect(messageMocks.error).toHaveBeenCalledWith(form.imageProcessFailed))
+    expect(screen.queryByText('card.png')).toBeNull()
+    await user.type(screen.getByTestId('memo-new-content'), '处理失败仍可保存文字')
+    await user.click(screen.getByTestId('memo-create-save'))
+    expect(createMutate.mock.calls[0][0]).toMatchObject({
+      content: '处理失败仍可保存文字', images: [],
+    })
+  })
+
+  it('压缩中途切库：完成后图片仍属于当前草稿，保存用新库', async () => {
+    const user = userEvent.setup()
+    const gate = deferred<File>()
+    compressImageMock.mockImplementationOnce(() => gate.promise)
+    renderPage()
+    const image = new File(['a'], 'card.png', { type: 'image/png' })
+    await user.upload(screen.getByTestId('memo-pick-input'), image)
+    await user.click(screen.getByTestId('memo-options-toggle'))
+    const selector = screen.getByTestId('memo-category')
+    await user.click(selector)
+    await user.click(await screen.findByText('工作'))
+    expect(await screen.findByText('card.png')).toBeInTheDocument()
+    await act(async () => {
+      gate.resolve(image)
+    })
+    await waitFor(() => expect(screen.queryByText(form.imageProcessing)).toBeNull())
+    await user.type(screen.getByTestId('memo-new-content'), '切库图文')
+    await user.click(screen.getByTestId('memo-create-save'))
+    expect(createMutate.mock.calls[0][0]).toMatchObject({ categoryId: CATEGORY2_ID, images: [image] })
+  })
+
+  it('压缩中关闭页面：草稿保留图片引用，迟到结果不再改状态', async () => {
+    const user = userEvent.setup()
+    const gate = deferred<File>()
+    compressImageMock.mockImplementationOnce(() => gate.promise)
+    const view = renderPage()
+    const image = new File(['a'], 'card.png', { type: 'image/png' })
+    await user.upload(screen.getByTestId('memo-pick-input'), image)
+    await screen.findByText('card.png')
+    view.unmount()
+    await act(async () => {
+      gate.resolve(image)
+    })
+    const stored = JSON.parse(localStorage.getItem('kb.memoDraft') ?? '{}') as { images?: unknown[] }
+    expect(stored.images).toHaveLength(1)
+  })
+
   it('移除已选图片后保存不再带它', async () => {
     const user = userEvent.setup()
     renderPage()
     const image = new File(['a'], 'card.png', { type: 'image/png' })
-    await user.upload(screen.getByTestId('memo-pick-input'), image)
-    await screen.findByText('card.png')
-    await user.click(screen.getByRole('button', { name: `${form.removeImage} 1` }))
+    await uploadAndWaitReady(user, image)
+    await user.click(screen.getByRole('button', { name: `${form.removeImage} card.png` }))
     expect(screen.queryByText('card.png')).toBeNull()
   })
 
@@ -401,7 +541,6 @@ describe('MemosPage 新建保存', () => {
     expect(localStorage.getItem('kb.memoDraft')).toContain('没发出去的正文')
     view.unmount()
 
-    messageMocks.error.mockClear()
     createMutate.mockImplementation((_input, options: MutationOptions) => {
       const abort = new Error('aborted')
       abort.name = 'AbortError'
@@ -431,13 +570,7 @@ describe('MemosPage 新建保存', () => {
 
   it('本地草稿挂载时恢复并可清空；离线显示只在本机的提示', async () => {
     const user = userEvent.setup()
-    localStorage.setItem('kb.memoDraft', JSON.stringify({
-      content: '上次没发出去的正文',
-      categoryId: null,
-      validFrom: '',
-      validUntil: '',
-      occurredAt: '',
-    }))
+    draft('上次没发出去的正文')
     renderPage()
     expect(screen.getByTestId('memo-new-content')).toHaveValue('上次没发出去的正文')
     expect(screen.getByTestId('memo-draft-notice')).toBeInTheDocument()
@@ -449,6 +582,21 @@ describe('MemosPage 新建保存', () => {
     const offlineView = renderPage()
     expect(screen.getByText(form.offline)).toBeInTheDocument()
     offlineView.unmount()
+  })
+
+  it('图片引用草稿：重开提示需重新选择，不伪造文件、不把旧引用提交', async () => {
+    const user = userEvent.setup()
+    draft('带图草稿', {
+      images: [{ name: 'card.jpg', type: 'image/jpeg', size: 128, lastModified: 1_760_000_000_000 }],
+    })
+    renderPage()
+    expect(screen.getByTestId('memo-new-content')).toHaveValue('带图草稿')
+    expect(screen.getByTestId('memo-draft-images-notice')).toHaveTextContent(
+      form.draftImagesLost.replace('{n}', '1'),
+    )
+    expect(screen.queryByTestId('memo-selected-files')).toBeNull()
+    await user.click(screen.getByTestId('memo-create-save'))
+    expect(createMutate.mock.calls[0][0]).toMatchObject({ content: '带图草稿', images: [] })
   })
 })
 

@@ -3,7 +3,7 @@ import { CameraOutlined, PictureOutlined } from '@ant-design/icons'
 import {
   Alert, Button, Input, Popconfirm, Radio, Select, Skeleton, Typography, message,
 } from 'antd'
-import { useNavigate } from 'react-router'
+import { useNavigate, Link } from 'react-router'
 import { MESSAGES } from '@/i18n/zh-CN'
 import { ApiError } from '@/shared/api/client'
 import { SoftBadge } from '@/shared/components/SoftBadge'
@@ -11,9 +11,9 @@ import { formatBeijingDateTime } from '@/shared/format/time'
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue'
 import { useCategories } from '@/features/category/hooks'
 import { memoImageUrl } from '@/features/memo/api'
-import { MemoFactsDrawer } from '@/features/memo/components/MemoFactsDrawer'
 import {
   clearMemoDraft, hasMemoDraftContent, isMemoDraftEmpty, readMemoDraft, writeMemoDraft,
+  type MemoDraftImageRef,
 } from '@/features/memo/draft'
 import { compressImage } from '@/features/memo/image'
 import {
@@ -40,6 +40,25 @@ const VALIDITY_TONE = {
 
 type ListFilter = 'ALL' | 'VALID' | 'EXPIRED'
 type FieldErrors = Record<string, string>
+
+/**
+ * 新建区里的一张图片。选图后先占位（processing），压缩完才变成 ready；
+ * 移除按 id 处理，迟到的压缩结果找不到占位就丢弃，不会把已删的图塞回表单。
+ */
+interface SelectedImage extends MemoDraftImageRef {
+  id: string
+  status: 'processing' | 'ready'
+  file?: File
+}
+
+function imageRef(image: SelectedImage): MemoDraftImageRef {
+  return {
+    name: image.name,
+    type: image.type,
+    size: image.size,
+    lastModified: image.lastModified,
+  }
+}
 
 function fieldErrorsFrom(error: ApiError): FieldErrors {
   const result: FieldErrors = {}
@@ -83,19 +102,27 @@ export default function MemosPage() {
   const [draftRestored, setDraftRestored] = useState(
     initialDraft !== null && hasMemoDraftContent(initialDraft),
   )
+  /** 重开后读到的图片引用：只用于提示「需重新选择」，不会变回 File。 */
+  const [restoredImageRefs, setRestoredImageRefs] = useState<MemoDraftImageRef[]>(
+    initialDraft?.images ?? [],
+  )
   const [optionsOpen, setOptionsOpen] = useState(false)
-  const [files, setFiles] = useState<File[]>([])
+  const [images, setImages] = useState<SelectedImage[]>([])
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [saveError, setSaveError] = useState<string | null>(null)
   const [lastSavedId, setLastSavedId] = useState<string | null>(null)
   const [keyword, setKeyword] = useState('')
   const [filter, setFilter] = useState<ListFilter>('ALL')
-  const [factsFor, setFactsFor] = useState<Memo | null>(null)
   const [offline, setOffline] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false)
 
   const cameraInputRef = useRef<HTMLInputElement>(null)
   const pickInputRef = useRef<HTMLInputElement>(null)
   const loadMoreRef = useRef<HTMLDivElement>(null)
+  /** 选图批次代号：清空/保存成功/卸载时自增，迟到的压缩结果直接丢弃。 */
+  const imageGenerationRef = useRef(0)
+  const imageSeqRef = useRef(0)
+  /** 同步提交闸门：请求在途时即使按钮还没重渲染，也挡住第二次 mutate。 */
+  const submitInFlightRef = useRef(false)
 
   const debouncedKeyword = useDebouncedValue(keyword, SEARCH_DEBOUNCE_MS)
   const listParams = useMemo(() => ({
@@ -120,6 +147,14 @@ export default function MemosPage() {
   )
   const hasFilter = debouncedKeyword.trim() !== '' || filter !== 'ALL'
   const createdStatus = lastSavedId === null ? null : createdQuery.data?.processingStatus ?? null
+  const processingImageCount = images.filter((image) => image.status === 'processing').length
+  const readyImageFiles = images.flatMap((image) => (image.status === 'ready' && image.file !== undefined
+    ? [image.file] : []))
+  /** 草稿图片引用：本次会话选中的图优先；重开后没有 File，就保留读到的旧引用提示。 */
+  const draftImages = useMemo(
+    () => (images.length > 0 ? images.map(imageRef) : restoredImageRefs),
+    [images, restoredImageRefs],
+  )
 
   const { pendingId, requestDelete, undo } = useDelayedDelete({
     onDelete: (id) => {
@@ -131,6 +166,7 @@ export default function MemosPage() {
   })
 
   // 本地草稿：每次改动写回单键 kb.memoDraft；全空时清键。
+  // 图片只写引用元数据，不写字节；处理中的图片也先写引用，关页面后能提示重新选择。
   useEffect(() => {
     const draft = {
       content,
@@ -138,13 +174,19 @@ export default function MemosPage() {
       validFrom,
       validUntil,
       occurredAt,
+      images: draftImages,
     }
     if (isMemoDraftEmpty(draft)) {
       clearMemoDraft()
       return
     }
     writeMemoDraft(draft)
-  }, [content, categoryId, validFrom, validUntil, occurredAt])
+  }, [content, categoryId, validFrom, validUntil, occurredAt, draftImages])
+
+  // 卸载时让迟到的压缩结果失效，避免关闭页面后仍改状态。
+  useEffect(() => () => {
+    imageGenerationRef.current += 1
+  }, [])
 
   // 没有网络：输入中的内容留在本地草稿（FR-K12），联网后由老板点保存。
   useEffect(() => {
@@ -174,13 +216,20 @@ export default function MemosPage() {
     return () => observer.disconnect()
   }, [hasNextPage, isFetchingNextPage, fetchNextPage])
 
+  const resetImagePipeline = () => {
+    // 自增代号：正在压缩的批次完成后不再改本表单（清空/保存成功/卸载都走这里）。
+    imageGenerationRef.current += 1
+    setImages([])
+    setRestoredImageRefs([])
+  }
+
   const resetForm = () => {
     setContent('')
     setCategoryId(undefined)
     setValidFrom('')
     setValidUntil('')
     setOccurredAt('')
-    setFiles([])
+    resetImagePipeline()
     setFieldErrors({})
     setSaveError(null)
     setDraftRestored(false)
@@ -199,7 +248,15 @@ export default function MemosPage() {
   }
 
   const handleSave = () => {
-    if (content.trim() === '' && files.length === 0) {
+    // 正在压缩/已有请求在途：都不派发新的保存，避免只提交文字或重复提交。
+    if (submitInFlightRef.current || createMemo.isPending) {
+      return
+    }
+    if (processingImageCount > 0) {
+      setSaveError(form.imagesProcessing)
+      return
+    }
+    if (content.trim() === '' && readyImageFiles.length === 0) {
       setSaveError(form.contentRequired)
       return
     }
@@ -209,30 +266,25 @@ export default function MemosPage() {
       validFrom,
       validUntil,
       occurredAt,
+      images: draftImages,
     }
     // 保存前先落草稿：请求发不出去或超时，内容也还在。
     writeMemoDraft(draft)
     setSaveError(null)
     setFieldErrors({})
     setLastSavedId(null)
+    submitInFlightRef.current = true
     createMemo.mutate({
       content,
       categoryId: effectiveCategoryId,
       validFrom: validFrom.trim() === '' ? null : validFrom.trim(),
       validUntil: validUntil.trim() === '' ? null : validUntil.trim(),
       occurredAt: occurredAt.trim() === '' ? null : occurredAt.trim(),
-      images: files,
+      images: readyImageFiles,
     }, {
       onSuccess: (memo) => {
         clearMemoDraft()
-        setContent('')
-        setCategoryId(undefined)
-        setValidFrom('')
-        setValidUntil('')
-        setOccurredAt('')
-        setFiles([])
-        setFieldErrors({})
-        setDraftRestored(false)
+        resetForm()
         setLastSavedId(memo.id)
         void message.success(form.savePending)
       },
@@ -247,6 +299,9 @@ export default function MemosPage() {
         }
         setSaveError(saveErrorMessage(error))
       },
+      onSettled: () => {
+        submitInFlightRef.current = false
+      },
     })
   }
 
@@ -259,7 +314,7 @@ export default function MemosPage() {
       void message.error(form.onlyImages)
       return
     }
-    const remaining = MAX_MEMO_IMAGES - files.length
+    const remaining = MAX_MEMO_IMAGES - images.length
     if (remaining <= 0) {
       void message.warning(form.maxImages)
       return
@@ -268,8 +323,46 @@ export default function MemosPage() {
     if (picked.length > remaining) {
       void message.warning(form.maxImages)
     }
-    void Promise.all(accepted.map((file) => compressImage(file))).then((compressed) => {
-      setFiles((previous) => [...previous, ...compressed].slice(0, MAX_MEMO_IMAGES))
+    const generation = imageGenerationRef.current
+    const placeholders: SelectedImage[] = accepted.map((file) => {
+      imageSeqRef.current += 1
+      return {
+        id: `memo-image-${String(imageSeqRef.current)}`,
+        name: file.name,
+        type: file.type,
+        size: file.size,
+        lastModified: file.lastModified,
+        status: 'processing',
+      }
+    })
+    // 重新选图后，之前重开时读到的旧引用不再有意义。
+    setRestoredImageRefs([])
+    setImages((previous) => [...previous, ...placeholders].slice(0, MAX_MEMO_IMAGES))
+    accepted.forEach((file, index) => {
+      const placeholder = placeholders[index]
+      void compressImage(file).then((compressed) => {
+        if (generation !== imageGenerationRef.current) {
+          return
+        }
+        setImages((previous) => previous.map((image) => (image.id === placeholder.id
+          ? {
+            ...image,
+            status: 'ready',
+            file: compressed,
+            name: compressed.name,
+            type: compressed.type,
+            size: compressed.size,
+            lastModified: compressed.lastModified,
+          }
+          : image)))
+      }).catch(() => {
+        if (generation !== imageGenerationRef.current) {
+          return
+        }
+        // 失败就撤掉占位，不让一个坏图卡住保存；草稿随状态更新。
+        setImages((previous) => previous.filter((image) => image.id !== placeholder.id))
+        void message.error(form.imageProcessFailed)
+      })
     })
   }
 
@@ -279,8 +372,8 @@ export default function MemosPage() {
     handlePickedFiles(picked)
   }
 
-  const removeFile = (index: number) => {
-    setFiles((previous) => previous.filter((_file, position) => position !== index))
+  const removeImage = (id: string) => {
+    setImages((previous) => previous.filter((image) => image.id !== id))
   }
 
   const retryRowIngest = (memo: Memo) => {
@@ -324,25 +417,24 @@ export default function MemosPage() {
     const ingesting = processing === 'PENDING' || processing === 'PROCESSING'
     const safeContent = memo.content === '' ? MESSAGES.memo.detail.emptyContent : memo.content
     return (
-      <div
+      <article
         key={memo.id}
-        className="kb-memo-item kb-touch-target"
-        role="button"
-        tabIndex={0}
+        className="kb-memo-item"
         data-testid={`memo-item-${memo.id}`}
-        aria-label={`${list.open}：${safeContent}`}
-        onClick={() => openRow(memo)}
-        onKeyDown={(event) => {
-          if (event.target !== event.currentTarget) {
+        onClick={(event) => {
+          // 鼠标点非链接、非按钮区域也能打开；键盘与读屏走行内链接。
+          const target = event.target as HTMLElement | null
+          if (target !== null && target.closest('a,button') !== null) {
             return
           }
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault()
-            openRow(memo)
-          }
+          openRow(memo)
         }}
       >
-        <div className="kb-memo-item-main">
+        <Link
+          to={`/memos/${memo.id}`}
+          className="kb-memo-item-main kb-touch-target"
+          aria-label={`${list.open}：${safeContent}`}
+        >
           <div className="kb-memo-item-content">{safeContent}</div>
           {renderThumbnails(memo, images)}
           <div className="kb-memo-item-meta">
@@ -360,11 +452,10 @@ export default function MemosPage() {
             )}
             {memo.organizeStatus === 'PENDING' && <SoftBadge tone="neutral" text={list.suggestPending} />}
           </div>
-        </div>
+        </Link>
         <div
           className="kb-memo-item-actions"
           onClick={(event) => event.stopPropagation()}
-          onKeyDown={(event) => event.stopPropagation()}
         >
           {failed && (
             <Button
@@ -375,13 +466,6 @@ export default function MemosPage() {
               {list.retryIngest}
             </Button>
           )}
-          <Button
-            size="small"
-            data-testid={`memo-facts-${memo.id}`}
-            onClick={() => setFactsFor(memo)}
-          >
-            {list.facts}
-          </Button>
           <Popconfirm
             title={list.deleteConfirmTitle}
             description={list.deleteConfirmBody}
@@ -400,7 +484,7 @@ export default function MemosPage() {
             </Button>
           </Popconfirm>
         </div>
-      </div>
+      </article>
     )
   }
 
@@ -470,7 +554,7 @@ export default function MemosPage() {
           <Button
             icon={<CameraOutlined />}
             className="kb-touch-target"
-            disabled={files.length >= MAX_MEMO_IMAGES}
+            disabled={images.length >= MAX_MEMO_IMAGES}
             onClick={() => cameraInputRef.current?.click()}
           >
             {form.camera}
@@ -478,7 +562,7 @@ export default function MemosPage() {
           <Button
             icon={<PictureOutlined />}
             className="kb-touch-target"
-            disabled={files.length >= MAX_MEMO_IMAGES}
+            disabled={images.length >= MAX_MEMO_IMAGES}
             onClick={() => pickInputRef.current?.click()}
           >
             {form.pickImage}
@@ -495,24 +579,32 @@ export default function MemosPage() {
           </Button>
         </div>
 
-        {files.length > 0 && (
+        {images.length > 0 && (
           <div className="kb-memo-files" data-testid="memo-selected-files">
-            <span>{form.imageCount.replace('{n}', String(files.length))}</span>
-            {files.map((file, index) => (
-              <span className="kb-memo-file" key={`${file.name}-${String(index)}`}>
-                <span className="kb-memo-file-name">{file.name}</span>
+            <span>{form.imageCount.replace('{n}', String(images.length))}</span>
+            {images.map((image) => (
+              <span className="kb-memo-file" key={image.id}>
+                <span className="kb-memo-file-name">{image.name}</span>
+                {image.status === 'processing' && (
+                  <span data-testid={`memo-image-processing-${image.id}`}>{form.imageProcessing}</span>
+                )}
                 <Button
                   type="text"
                   size="small"
                   className="kb-touch-target"
-                  aria-label={`${form.removeImage} ${String(index + 1)}`}
-                  onClick={() => removeFile(index)}
+                  aria-label={`${form.removeImage} ${image.name}`}
+                  onClick={() => removeImage(image.id)}
                 >
                   ×
                 </Button>
               </span>
             ))}
           </div>
+        )}
+        {processingImageCount > 0 && (
+          <Typography.Text type="secondary" data-testid="memo-images-processing">
+            {form.imagesProcessing}
+          </Typography.Text>
         )}
 
         {optionsOpen && (
@@ -578,6 +670,15 @@ export default function MemosPage() {
                 {form.clearDraft}
               </Button>
             )}
+          />
+        )}
+        {restoredImageRefs.length > 0 && (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginTop: 12 }}
+            data-testid="memo-draft-images-notice"
+            message={form.draftImagesLost.replace('{n}', String(restoredImageRefs.length))}
           />
         )}
         {offline && (
@@ -689,8 +790,6 @@ export default function MemosPage() {
           </Button>
         </div>
       )}
-
-      <MemoFactsDrawer key={factsFor?.id ?? 'closed'} memo={factsFor} onClose={() => setFactsFor(null)} />
     </div>
   )
 }
