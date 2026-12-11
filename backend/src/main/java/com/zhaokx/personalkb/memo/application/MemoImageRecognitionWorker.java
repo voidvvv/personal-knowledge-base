@@ -96,8 +96,22 @@ public class MemoImageRecognitionWorker {
         }
     }
 
+    /**
+     * 重启恢复：进程重启后没有在途任务，所有 PROCESSING 认领都已失效，
+     * 直接全部重置为 PENDING（不等认领超时），随后巡检重新排队。
+     */
     @EventListener(ApplicationReadyEvent.class)
     public void onApplicationReady() {
+        if (properties.enabled()) {
+            try {
+                int reset = imageRepository.resetStaleRecognition(Instant.now(), Instant.now());
+                if (reset > 0) {
+                    log.info("图片识别重启恢复：重置上次未完成的认领 {} 张", reset);
+                }
+            } catch (RuntimeException ex) {
+                log.warn("图片识别重启恢复失败（交给巡检重试）: {}", ex.getMessage());
+            }
+        }
         inspect();
     }
 
