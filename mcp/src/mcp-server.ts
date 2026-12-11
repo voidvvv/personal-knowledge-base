@@ -52,8 +52,8 @@ interface MatchedCategoryPayload {
   similarity: number;
 }
 
-/** 工具出参的切片形状（16.4 + docs/05 §2.4）：带来源类型、记录时间与可见事实。
- * docs/06 §7 第 4 条：整条还是切片还没定，M5 暂留现行切片形状。 */
+/** docs/06 §7 第 4 条 + 老板交接授权：采用「切片级结果 + 整条备忘元数据」的推荐方案。
+ * 普通文档切片不出现这些字段；MEMO 切片补足整条备忘的时间、状态、后继与图片张数。 */
 interface ToolChunk {
   rank: number;
   similarity: number;
@@ -68,7 +68,22 @@ interface ToolChunk {
   /** docs/05 §8：事件发生时间；老数据为空表示未知。 */
   occurredAt: string | null;
   facts: MemoFactRow[];
+  /** 最近修改时间（02·17.3 / D51）；仅 MEMO 切片出现。 */
+  updatedAt?: string | null;
+  /** 业务生效时间；仅 MEMO 切片出现，可空。 */
+  validFrom?: string | null;
+  /** 有效期至；仅 MEMO 切片出现，可空。 */
+  validUntil?: string | null;
+  /** 17.3 四态，按本次请求的 asOf 现算；仅 MEMO 切片出现。 */
+  status?: MemoStatus;
+  /** 被哪条备忘取代（后继的备忘编号，即文档编号）；仅 MEMO 切片出现。 */
+  supersededBy?: string | null;
+  /** 图片张数（FR-O2）；仅 MEMO 切片出现，不返回图片本身。 */
+  imageCount?: number;
 }
+
+/** 17.3 的四种状态，按顺序判，取第一个成立的。 */
+export type MemoStatus = 'SUPERSEDED' | 'EXPIRED' | 'NOT_STARTED' | 'VALID';
 
 /** docs/05 §2.5：可选时间参数；不传时维持原来的「当前」语义。 */
 interface TimeArgs {
@@ -126,22 +141,55 @@ function memoMaxOrNull(configured: number): number | null {
   return configured > 0 ? configured : null;
 }
 
-/** 工具出参带上来源类型、记录时间与可见事实（docs/05 §2.4/§2.6）。 */
-function toToolChunks(chunks: readonly RetrievedChunk[]): ToolChunk[] {
-  return chunks.map((chunk) => ({
-    rank: chunk.rank,
-    similarity: chunk.similarity,
-    knowledgeBaseId: chunk.knowledgeBaseId,
-    knowledgeBaseName: chunk.knowledgeBaseName,
-    documentId: chunk.documentId,
-    documentTitle: chunk.documentTitle,
-    headingPath: chunk.headingPath,
-    content: chunk.content,
-    sourceType: chunk.sourceType,
-    recordedAt: chunk.recordedAt,
-    occurredAt: chunk.occurredAt,
-    facts: chunk.facts,
-  }));
+/** 17.3 顺序：已被取代 → 已过期 → 未生效 → 有效。判断基准用本次请求的 asOf，
+ * 不另取墙钟；固定 asOf 的调用可复验（主应用 MemoValidity.compute 同口径）。 */
+export function memoStatusOf(
+  chunk: Pick<RetrievedChunk, 'memoSupersededBy' | 'memoValidFrom' | 'memoValidUntil'>,
+  asOf: Date,
+): MemoStatus {
+  if (chunk.memoSupersededBy !== null) {
+    return 'SUPERSEDED';
+  }
+  const asOfMs = asOf.getTime();
+  if (chunk.memoValidUntil !== null && Date.parse(chunk.memoValidUntil) <= asOfMs) {
+    return 'EXPIRED';
+  }
+  if (chunk.memoValidFrom !== null && Date.parse(chunk.memoValidFrom) > asOfMs) {
+    return 'NOT_STARTED';
+  }
+  return 'VALID';
+}
+
+/** 工具出参：普通文档保持原切片形状；MEMO 切片补整条备忘元数据（125 推荐方案）。 */
+function toToolChunks(chunks: readonly RetrievedChunk[], asOf: Date): ToolChunk[] {
+  return chunks.map((chunk) => {
+    const base: ToolChunk = {
+      rank: chunk.rank,
+      similarity: chunk.similarity,
+      knowledgeBaseId: chunk.knowledgeBaseId,
+      knowledgeBaseName: chunk.knowledgeBaseName,
+      documentId: chunk.documentId,
+      documentTitle: chunk.documentTitle,
+      headingPath: chunk.headingPath,
+      content: chunk.content,
+      sourceType: chunk.sourceType,
+      recordedAt: chunk.recordedAt,
+      occurredAt: chunk.occurredAt,
+      facts: chunk.facts,
+    };
+    if (chunk.sourceType !== 'MEMO') {
+      return base;
+    }
+    return {
+      ...base,
+      updatedAt: chunk.memoUpdatedAt,
+      validFrom: chunk.memoValidFrom,
+      validUntil: chunk.memoValidUntil,
+      status: memoStatusOf(chunk, asOf),
+      supersededBy: chunk.memoSupersededBy,
+      imageCount: chunk.memoImageCount,
+    };
+  });
 }
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
@@ -413,7 +461,7 @@ export async function searchAutoMatch(context: ToolRequestContext, args: SearchA
     occurredUntil: time.occurredRangeUntil,
     historyMode: time.historyMode,
   });
-  return { matchedKnowledgeBases: matched, chunks: toToolChunks(chunks), message: null, ...response };
+  return { matchedKnowledgeBases: matched, chunks: toToolChunks(chunks, time.asOf), message: null, ...response };
 }
 
 export async function searchInCategories(context: ToolRequestContext, args: SearchInArgs): Promise<SearchPayload> {
@@ -453,7 +501,7 @@ export async function searchInCategories(context: ToolRequestContext, args: Sear
     historyMode: time.historyMode,
   });
   return {
-    chunks: toToolChunks(chunks),
+    chunks: toToolChunks(chunks, time.asOf),
     message: null,
     serverNow: now.toISOString(),
     serverTimezone: SERVER_TIMEZONE,

@@ -101,7 +101,8 @@ function contextWith(db: FakeDb, overrides: Partial<McpConfig> = {}) {
 }
 
 let nextId = 0;
-function chunkRow(sourceType: 'MEMO' | 'UPLOAD', content?: string): Record<string, unknown> {
+function chunkRow(sourceType: 'MEMO' | 'UPLOAD', content?: string,
+    extra: Record<string, unknown> = {}): Record<string, unknown> {
   nextId += 1;
   const memo = sourceType === 'MEMO';
   return {
@@ -119,7 +120,11 @@ function chunkRow(sourceType: 'MEMO' | 'UPLOAD', content?: string): Record<strin
     memo_valid_from: null,
     memo_valid_until: null,
     memo_occurred_at: null,
+    memo_updated_at: memo ? new Date('2026-12-02T00:00:00Z') : null,
+    memo_superseded_by: null,
+    memo_image_count: 0,
     has_documents: !memo,
+    ...extra,
   };
 }
 
@@ -203,6 +208,104 @@ describe('includeMemos（02·18.4，默认 true，关掉时行为不变）', () 
     expect(withMemoCategory([DOC_KB, MEMO_KB], MEMO_KB, true, true)).toEqual([DOC_KB, MEMO_KB]);
     expect(withMemoCategory([DOC_KB], MEMO_KB, false, true)).toEqual([DOC_KB]);
     expect(withMemoCategory([DOC_KB], MEMO_KB, true, false)).toEqual([DOC_KB]);
+  });
+});
+
+describe('备忘元数据（125 采用切片级 + 整条元数据）', () => {
+  it('MEMO 切片补状态/后继/图片数/时间，普通文档不出现新增备忘字段（固定 asOf）', async () => {
+    const db = new FakeDb();
+    const activeId = '10000000-0000-4000-8000-000000000101';
+    const successorId = '10000000-0000-4000-8000-000000000102';
+    const supersededId = '10000000-0000-4000-8000-000000000103';
+    const documentId = '10000000-0000-4000-8000-000000000104';
+    const active = chunkRow('MEMO', '当前联系人', {
+      document_id: activeId,
+      recorded_at: new Date('2026-01-01T00:00:00Z'),
+      memo_updated_at: new Date('2026-01-02T00:00:00Z'),
+      memo_occurred_at: new Date('2025-12-31T00:00:00Z'),
+      memo_image_count: 2,
+    });
+    const superseded = chunkRow('MEMO', '旧联系人', {
+      document_id: supersededId,
+      memo_superseded_by: successorId,
+      memo_image_count: 0,
+    });
+    const expiredId = '10000000-0000-4000-8000-000000000105';
+    const expired = chunkRow('MEMO', '已过期备忘', {
+      document_id: expiredId,
+      memo_valid_until: new Date('2026-01-01T00:00:00Z'),
+      memo_image_count: 1,
+    });
+    const documentChunk = chunkRow('UPLOAD', '普通文档片段', {
+      document_id: documentId,
+    });
+    db.chunkRows = [active, superseded, expired, documentChunk];
+    const payload = await searchInCategories(contextWith(db), {
+      question: '联系人是谁',
+      knowledgeBaseIds: [DOC_KB, MEMO_KB],
+      includeMemos: false,
+      asOf: '2026-12-10',
+    });
+    // 显式给出备忘库：不重复加；includeMemos=false 只影响自动并入，不影响显式 id。
+    expect(searchedCategoryIds(db)).toEqual([DOC_KB, MEMO_KB]);
+    expect(payload.includedMemos).toBe(false);
+
+    const activeChunk = payload.chunks.find((chunk) => chunk.documentId === activeId);
+    expect(activeChunk).toMatchObject({
+      sourceType: 'MEMO',
+      recordedAt: '2026-01-01T00:00:00.000Z',
+      occurredAt: '2025-12-31T00:00:00.000Z',
+      updatedAt: '2026-01-02T00:00:00.000Z',
+      validFrom: null,
+      validUntil: null,
+      status: 'VALID',
+      supersededBy: null,
+      imageCount: 2,
+    });
+    const supersededChunk = payload.chunks.find((chunk) => chunk.documentId === supersededId);
+    expect(supersededChunk?.status).toBe('SUPERSEDED');
+    expect(supersededChunk?.supersededBy).toBe(successorId);
+    const expiredChunk = payload.chunks.find((chunk) => chunk.documentId === expiredId);
+    expect(expiredChunk).toMatchObject({ status: 'EXPIRED', imageCount: 1 });
+
+    const normal = payload.chunks.find((chunk) => chunk.documentId === documentId);
+    expect(normal?.sourceType).toBe('UPLOAD');
+    // 普通文档保持原切片形状：不出现任何新增备忘字段（不是 null 占位）。
+    for (const key of ['updatedAt', 'validFrom', 'validUntil', 'status', 'supersededBy', 'imageCount']) {
+      expect(Object.prototype.hasOwnProperty.call(normal, key), key).toBe(false);
+    }
+  });
+
+  it('含备忘开关与时间上限：默认并入备忘库、limit 50 候选放大、状态按固定 asOf 而非墙钟', async () => {
+    const autoDb = new FakeDb();
+    autoDb.matchRows = [{ id: DOC_KB, name: '文档库', similarity: 0.9 }];
+    autoDb.chunkRows = [chunkRow('MEMO')];
+    const auto = await searchAutoMatch(contextWith(autoDb), { question: 'q' });
+    expect(searchedCategoryIds(autoDb)).toEqual([DOC_KB, MEMO_KB]);
+    expect(auto.includedMemos).toBe(true);
+
+    // asOf=2020-01-01（北京时间）：valid_until=2021 应 VALID、valid_from=2021 应 NOT_STARTED。
+    // 若状态混用墙钟（2026），两条会分别变成 EXPIRED / VALID，本测试会失败。
+    const db = new FakeDb();
+    for (let index = 0; index < 60; index++) {
+      db.chunkRows.push(chunkRow('MEMO', '固定 asOf 备忘 ' + index, {
+        document_id: '10000000-0000-4000-8000-' + String(index).padStart(12, '0'),
+        memo_valid_until: index % 2 === 0 ? new Date('2021-01-01T00:00:00Z') : null,
+        memo_valid_from: index % 2 === 1 ? new Date('2021-01-01T00:00:00Z') : null,
+        memo_image_count: index,
+      }));
+    }
+    const payload = await searchInCategories(contextWith(db), {
+      question: 'q',
+      knowledgeBaseIds: [MEMO_KB],
+      includeMemos: false,
+      asOf: '2020-01-01',
+      limit: 50,
+    });
+    expect(payload.chunks).toHaveLength(50);
+    expect(db.chunkCalls().at(-1)!.values[2]).toBe(50);
+    expect(payload.chunks[0]).toMatchObject({ status: 'VALID', imageCount: 0 });
+    expect(payload.chunks[1]).toMatchObject({ status: 'NOT_STARTED', imageCount: 1 });
   });
 });
 
