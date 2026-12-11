@@ -68,31 +68,33 @@ public class IngestionWorker {
 
     private void processSafely(final UUID documentId) {
         try {
-            processingService.process(documentId);
+            DocumentProcessingService.ProcessingOutcome outcome = processingService.process(documentId);
+            // A1：旧处理者失去处理权后不得启动任意 PENDING；只有正常结束/失败且文档已经
+            // 出现更新的 ingest_revision 时，才是可证的新一代，补投一次。
+            if (outcome != null && outcome.mayRecheckNewerRevision()) {
+                requeueIfNewerRevisionPending(documentId, outcome.claimedRevision());
+            }
         } catch (Exception ex) {
             // 未预期异常兜底：不让线程池吞掉异常。A1 条件写入：仅当文档仍处于
             // PROCESSING 才置 FAILED，避免覆盖巡检重置/其他处理者的状态
             log.error("文档 {} 处理出现未预期异常", documentId, ex);
             documentRepository.markFailedIfProcessing(documentId,
                     ErrorCode.INTERNAL_ERROR.name(), "处理失败，请查看服务端日志");
-        } finally {
-            requeueIfStillPending(documentId);
         }
     }
 
     /**
-     * 竞态兜底：任务认领时可能还没看到刚提交的「重新入队」版本（例如 afterCommit 的
-     * PENDING 更新晚于 claim），于是这次任务空跑；处理结束再复核一次，仍 PENDING
-     * 就补投一次。只补投一次、不轮询，重复任务由 claimPending 的 PENDING 条件去重。
+     * 可证的新代补投：仅当文档仍 PENDING 且 ingest_revision 大于本次认领代号时补投一次。
+     * 同代 PENDING（巡检 stale 重置、旧任务丢失处理权）不在这里启动，仍按 A1 等巡检。
      */
-    private void requeueIfStillPending(UUID documentId) {
+    private void requeueIfNewerRevisionPending(UUID documentId, int claimedRevision) {
         try {
-            if (documentRepository.isPending(documentId)) {
-                log.info("文档 {} 处理结束后仍为待处理，补投最新待处理版本", documentId);
+            if (documentRepository.isPendingWithRevisionNewerThan(documentId, claimedRevision)) {
+                log.info("文档 {} 出现更新的入库代号，补投最新待处理版本", documentId);
                 enqueue(documentId);
             }
         } catch (RuntimeException ex) {
-            log.warn("文档 {} 处理结束后的待处理复核失败（交给巡检）: {}", documentId, ex.getMessage());
+            log.warn("文档 {} 处理结束后的新代复核失败（交给巡检）: {}", documentId, ex.getMessage());
         }
     }
 

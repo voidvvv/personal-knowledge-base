@@ -168,11 +168,15 @@ public class JdbcDocumentRepository implements DocumentRepository {
     }
 
     @Override
-    public boolean isPending(UUID id) {
+    public boolean isPendingWithRevisionNewerThan(UUID id, int comparedRevision) {
         Boolean exists = jdbcClient.sql("""
-                SELECT EXISTS (SELECT 1 FROM kb_document WHERE id = :id AND status = 'PENDING')
+                SELECT EXISTS (
+                    SELECT 1 FROM kb_document
+                    WHERE id = :id AND status = 'PENDING' AND ingest_revision > :comparedRevision
+                )
                 """)
                 .param("id", id)
+                .param("comparedRevision", comparedRevision)
                 .query(Boolean.class)
                 .single();
         return Boolean.TRUE.equals(exists);

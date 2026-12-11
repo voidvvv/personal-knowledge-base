@@ -47,8 +47,8 @@ public interface DocumentRepository {
     /** 重置为 PENDING（手动重试或巡检），清空错误信息并刷新 updated_at。 */
     void resetToPending(UUID id);
 
-    /** 认领失败/处理结束后复核：文档此刻是否仍停在 PENDING（用于补投最新待处理版本）。 */
-    boolean isPending(UUID id);
+    /** 处理结束后复核：文档是否 PENDING 且 ingest_revision 已大于本次认领代号（可证的新代）。 */
+    boolean isPendingWithRevisionNewerThan(UUID id, int comparedRevision);
 
     /**
      * 8.1 原子写入的最后一步：置 READY。条件写入（A1 + 17.5.3）：仅当文档仍处于本处理者

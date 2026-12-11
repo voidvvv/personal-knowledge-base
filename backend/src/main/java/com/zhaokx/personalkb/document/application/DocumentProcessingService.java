@@ -110,29 +110,64 @@ public class DocumentProcessingService {
     public record ContentStores(WebPageContentStore webPages, MemoContentReader memos) {
     }
 
-    public void process(UUID documentId) {
+    public ProcessingOutcome process(UUID documentId) {
         DocumentRepository.Claim claim = documentRepository.claimPending(documentId).orElse(null);
         if (claim == null) {
-            return;
+            return ProcessingOutcome.notClaimed();
         }
         Document document = documentRepository.findById(documentId).orElseThrow();
         try {
             processClaimed(document, claim);
+            return ProcessingOutcome.completed(claim);
         } catch (ProcessingAbandonedException ex) {
             log.info("文档 {} 处理中止: {}", documentId, ex.getMessage());
+            return ProcessingOutcome.abandoned(claim);
         } catch (DocumentParsingException ex) {
             fail(documentId, claim, ex.getErrorCode(), ex.getMessage());
+            return ProcessingOutcome.failed(claim);
         } catch (LlmException ex) {
             // B2（M2 评审）：保留适配器抛出的真实错误码与文案——重试耗尽由适配器报
             // EMBEDDING_FAILED（文案含"已自动重试 3 次"），未重试的上游错误保留
             // EMBEDDING_UPSTREAM_ERROR 等真实码，不再统一改写成"已自动重试 3 次"
             fail(documentId, claim, ex.getErrorCode(), ex.getMessage());
+            return ProcessingOutcome.failed(claim);
         } catch (StorageException ex) {
             log.warn("文档 {} 存储读取失败: {}", documentId, ex.getMessage());
             fail(documentId, claim, ErrorCode.STORAGE_ERROR, "文件存储读写失败，请检查存储目录");
+            return ProcessingOutcome.failed(claim);
         } catch (RuntimeException ex) {
             log.error("文档 {} 处理出现未预期异常", documentId, ex);
             fail(documentId, claim, ErrorCode.INTERNAL_ERROR, "处理失败，请查看服务端日志");
+            return ProcessingOutcome.failed(claim);
+        }
+    }
+
+    /** 一次处理的结果：只有认领成功且结束/失败后才允许复核“更新的发布代”。 */
+    public record ProcessingOutcome(boolean claimed, int claimedRevision, Result result) {
+
+        public enum Result {
+            COMPLETED, ABANDONED, FAILED, NOT_CLAIMED
+        }
+
+        public static ProcessingOutcome completed(DocumentRepository.Claim claim) {
+            return new ProcessingOutcome(true, claim.ingestRevision(), Result.COMPLETED);
+        }
+
+        public static ProcessingOutcome abandoned(DocumentRepository.Claim claim) {
+            return new ProcessingOutcome(true, claim.ingestRevision(), Result.ABANDONED);
+        }
+
+        public static ProcessingOutcome failed(DocumentRepository.Claim claim) {
+            return new ProcessingOutcome(true, claim.ingestRevision(), Result.FAILED);
+        }
+
+        public static ProcessingOutcome notClaimed() {
+            return new ProcessingOutcome(false, -1, Result.NOT_CLAIMED);
+        }
+
+        /** 失去处理权的旧任务不得启动任意 PENDING（A1）；只允许正常结束/失败后复核更新代。 */
+        public boolean mayRecheckNewerRevision() {
+            return claimed && (result == Result.COMPLETED || result == Result.FAILED);
         }
     }
 
