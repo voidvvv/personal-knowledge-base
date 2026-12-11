@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { ArrowLeftOutlined } from '@ant-design/icons'
 import {
-  Alert, Button, Input, Modal, Popconfirm, Select, Skeleton, Space, Typography, message,
+  Alert, Button, Input, Modal, Popconfirm, Select, Skeleton, Space, Switch, Typography, message,
 } from 'antd'
 import { Link, useNavigate, useParams } from 'react-router'
 import { MESSAGES } from '@/i18n/zh-CN'
@@ -22,11 +22,13 @@ import {
   useInvalidateMemo,
   useMemoDetail,
   useMemos,
+  useRetryMemoImageRecognition,
   useRetryMemoIngest,
   useSetMemoValidity,
   useSupersedeMemo,
   useUnsupersedeMemo,
   useUpdateMemo,
+  useUpdateMemoImageText,
 } from '@/features/memo/hooks'
 
 const t = MESSAGES.memo.detail
@@ -96,21 +98,59 @@ function Field(props: { label: string; children: ReactNode }) {
   )
 }
 
+/** 17.9.3 一张图的识别状态文案：识别中 / 待识别 / 失败 / 关闭 / 空。 */
+function imageRecognitionText(image: MemoImage, recognitionEnabled: boolean): string {
+  if (image.recState === 'PROCESSING' || image.recState === 'PENDING') {
+    return t.imageRecognizing
+  }
+  if (!recognitionEnabled || image.recState === 'DISABLED') {
+    return t.imageRecognitionDisabled
+  }
+  if (image.recState === 'FAILED') {
+    return t.imageUnrecognized
+  }
+  return ''
+}
+
 function MemoImages(props: {
   memoId: string
   images: MemoImage[]
   editing: boolean
   addPending: boolean
   removePending: boolean
+  recognitionEnabled: boolean
+  textPendingId: string | null
+  retryPending: boolean
   onPickFiles: (files: File[]) => void
   onRemove: (image: MemoImage) => void
+  onSaveText: (imageId: string, text: string) => void
+  onRetry: () => void
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [broken, setBroken] = useState<Record<string, boolean>>({})
+  const [editingTextId, setEditingTextId] = useState<string | null>(null)
+  const [textDraft, setTextDraft] = useState('')
+  const failed = props.images.some((image) => image.recState === 'FAILED')
 
   return (
     <section aria-label={t.images} style={{ marginTop: 16 }}>
       <Typography.Title level={5}>{t.images}</Typography.Title>
+      <Space wrap size={8} style={{ marginBottom: 4 }}>
+        <Typography.Text type="secondary">
+          {`${t.imageRecognition}：${props.recognitionEnabled ? t.imageRecognitionOn : t.imageRecognitionOff}`}
+        </Typography.Text>
+        {props.recognitionEnabled && failed && (
+          <Button
+            size="small"
+            className="kb-touch-target"
+            data-testid="memo-image-retry"
+            loading={props.retryPending}
+            onClick={props.onRetry}
+          >
+            {t.retryImageRecognition}
+          </Button>
+        )}
+      </Space>
       {props.images.length === 0 && <Typography.Text type="secondary">{t.noImages}</Typography.Text>}
       <div
         style={{
@@ -120,64 +160,128 @@ function MemoImages(props: {
           marginTop: 8,
         }}
       >
-        {props.images.map((image, index) => (
-          <figure key={image.imageId} style={{ margin: 0, minWidth: 0 }}>
-            {broken[image.imageId] === true ? (
-              <div
-                style={{
-                  minHeight: 100,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  borderRadius: 8,
-                  background: 'var(--kb-color-fill)',
-                  color: 'var(--kb-color-text-secondary)',
-                  padding: 8,
-                  textAlign: 'center',
-                }}
-              >
-                {t.imageBroken}
-              </div>
-            ) : (
-              <img
-                src={memoImageUrl(props.memoId, image.imageId)}
-                alt={t.imageAlt.replace('{n}', String(index + 1))}
-                style={{ width: '100%', maxWidth: '100%', height: 'auto', borderRadius: 8, display: 'block' }}
-                onError={() => setBroken((previous) => ({ ...previous, [image.imageId]: true }))}
-              />
-            )}
-            <figcaption style={{ marginTop: 4 }}>
-              {image.recText ? (
-                <Typography.Text type="secondary" style={{ fontSize: 12, wordBreak: 'break-word' }}>
-                  {t.aiText}：{image.recText}
-                </Typography.Text>
-              ) : (
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  {image.recState === 'PENDING' ? t.imageUnrecognized : ''}
-                </Typography.Text>
-              )}
-              {props.editing && (
-                <Popconfirm
-                  title={t.removeImageConfirm}
-                  okText={t.removeImage}
-                  cancelText={t.cancel}
-                  onConfirm={() => props.onRemove(image)}
-                  okButtonProps={{ danger: true }}
+        {props.images.map((image, index) => {
+          const statusText = imageRecognitionText(image, props.recognitionEnabled)
+          return (
+            <figure key={image.imageId} style={{ margin: 0, minWidth: 0 }}>
+              {broken[image.imageId] === true ? (
+                <div
+                  style={{
+                    minHeight: 100,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderRadius: 8,
+                    background: 'var(--kb-color-fill)',
+                    color: 'var(--kb-color-text-secondary)',
+                    padding: 8,
+                    textAlign: 'center',
+                  }}
                 >
-                  <Button
-                    danger
-                    size="small"
-                    className="kb-touch-target"
-                    disabled={props.removePending}
-                    style={{ marginTop: 4 }}
-                  >
-                    {t.removeImage}
-                  </Button>
-                </Popconfirm>
+                  {t.imageBroken}
+                </div>
+              ) : (
+                <img
+                  src={memoImageUrl(props.memoId, image.imageId)}
+                  alt={t.imageAlt.replace('{n}', String(index + 1))}
+                  style={{ width: '100%', maxWidth: '100%', height: 'auto', borderRadius: 8, display: 'block' }}
+                  onError={() => setBroken((previous) => ({ ...previous, [image.imageId]: true }))}
+                />
               )}
-            </figcaption>
-          </figure>
-        ))}
+              <figcaption style={{ marginTop: 4 }}>
+                {editingTextId === image.imageId ? (
+                  <div>
+                    <Input.TextArea
+                      data-testid={`memo-image-text-input-${image.imageId}`}
+                      aria-label={t.editImageText}
+                      rows={4}
+                      value={textDraft}
+                      onChange={(event) => setTextDraft(event.target.value)}
+                    />
+                    <Space wrap size={4} style={{ marginTop: 4 }}>
+                      <Button
+                        size="small"
+                        type="primary"
+                        className="kb-touch-target"
+                        data-testid={`memo-image-text-save-${image.imageId}`}
+                        loading={props.textPendingId === image.imageId}
+                        disabled={props.textPendingId !== null}
+                        onClick={() => {
+                          props.onSaveText(image.imageId, textDraft)
+                          setEditingTextId(null)
+                        }}
+                      >
+                        {t.saveImageText}
+                      </Button>
+                      <Button
+                        size="small"
+                        className="kb-touch-target"
+                        onClick={() => setEditingTextId(null)}
+                      >
+                        {t.cancelEditImageText}
+                      </Button>
+                    </Space>
+                  </div>
+                ) : (
+                  <>
+                    {image.recText ? (
+                      <Typography.Text type="secondary" style={{ fontSize: 12, wordBreak: 'break-word' }}>
+                        {t.aiText}：{image.recText}
+                      </Typography.Text>
+                    ) : (
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        {statusText}
+                      </Typography.Text>
+                    )}
+                    {image.recText && image.recEdited && (
+                      <SoftBadge tone="neutral" text={t.imageEdited} />
+                    )}
+                    {image.recState === 'FAILED' && image.recError && (
+                      <Typography.Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                        {image.recError}
+                      </Typography.Text>
+                    )}
+                    {(image.recText !== null || image.recState === 'DONE'
+                      || image.recState === 'FAILED') && (
+                      <Button
+                        type="text"
+                        size="small"
+                        className="kb-touch-target"
+                        data-testid={`memo-image-edit-text-${image.imageId}`}
+                        disabled={props.textPendingId !== null}
+                        onClick={() => {
+                          setTextDraft(image.recText ?? '')
+                          setEditingTextId(image.imageId)
+                        }}
+                      >
+                        {t.editImageText}
+                      </Button>
+                    )}
+                  </>
+                )}
+                {props.editing && (
+                  <Popconfirm
+                    title={t.removeImageConfirm}
+                    okText={t.removeImage}
+                    cancelText={t.cancel}
+                    onConfirm={() => props.onRemove(image)}
+                    okButtonProps={{ danger: true }}
+                  >
+                    <Button
+                      danger
+                      size="small"
+                      className="kb-touch-target"
+                      disabled={props.removePending}
+                      style={{ marginTop: 4 }}
+                    >
+                      {t.removeImage}
+                    </Button>
+                  </Popconfirm>
+                )}
+              </figcaption>
+            </figure>
+          )
+        })}
       </div>
       {props.editing && (
         <div style={{ marginTop: 12 }}>
@@ -309,6 +413,8 @@ export default function MemoDetailPage() {
   const unsupersedeMutation = useUnsupersedeMemo()
   const appendMutation = useAppendMemoImages()
   const deleteImageMutation = useDeleteMemoImage()
+  const updateImageTextMutation = useUpdateMemoImageText()
+  const retryImageRecognitionMutation = useRetryMemoImageRecognition()
   const retryMutation = useRetryMemoIngest()
   const deleteMutation = useDeleteMemo()
   const adoptSuggestionMutation = useAdoptMemoSuggestion()
@@ -322,6 +428,7 @@ export default function MemoDetailPage() {
   const [editValidFrom, setEditValidFrom] = useState('')
   const [editValidUntil, setEditValidUntil] = useState('')
   const [editOccurredAt, setEditOccurredAt] = useState('')
+  const [editRecognitionEnabled, setEditRecognitionEnabled] = useState(true)
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [conflict, setConflict] = useState(false)
   const [supersedeOpen, setSupersedeOpen] = useState(false)
@@ -361,6 +468,7 @@ export default function MemoDetailPage() {
     setEditValidFrom(formatBeijingInput(target.validFrom))
     setEditValidUntil(formatBeijingInput(target.validUntil))
     setEditOccurredAt(formatBeijingInput(target.occurredAt))
+    setEditRecognitionEnabled(target.imageRecognitionEnabled ?? true)
     setFieldErrors({})
     setConflict(false)
   }
@@ -426,6 +534,7 @@ export default function MemoDetailPage() {
       validFrom: editValidFrom.trim() === '' ? null : editValidFrom.trim(),
       validUntil: editValidUntil.trim() === '' ? null : editValidUntil.trim(),
       occurredAt: editOccurredAt.trim() === '' ? null : editOccurredAt.trim(),
+      imageRecognitionEnabled: editRecognitionEnabled,
     }, {
       onSuccess: () => {
         setEditing(false)
@@ -487,6 +596,20 @@ export default function MemoDetailPage() {
     deleteImageMutation.mutate({ id: memo.id, imageId: image.imageId }, {
       onSuccess: () => void message.success(t.imageDeleted),
       onError: (error) => void message.error(imageErrorMessage(error)),
+    })
+  }
+
+  const saveImageText = (imageId: string, text: string) => {
+    updateImageTextMutation.mutate({ id: memo.id, imageId, text }, {
+      onSuccess: () => void message.success(t.imageTextSaved),
+      onError: () => void message.error(t.actionFailed),
+    })
+  }
+
+  const retryImageRecognition = () => {
+    retryImageRecognitionMutation.mutate(memo.id, {
+      onSuccess: () => void message.success(t.imageRecognitionRetried),
+      onError: () => void message.error(t.imageRetryFailed),
     })
   }
 
@@ -664,6 +787,21 @@ export default function MemoDetailPage() {
           {fieldErrors.occurredAt !== undefined && (
             <Typography.Text type="danger">{fieldErrors.occurredAt}</Typography.Text>
           )}
+
+          <label htmlFor="memo-detail-image-recognition" style={{ display: 'block', marginTop: 12 }}>
+            {t.imageRecognition}
+          </label>
+          <Space align="center" size={8}>
+            <Switch
+              id="memo-detail-image-recognition"
+              data-testid="memo-detail-image-recognition"
+              checked={editRecognitionEnabled}
+              onChange={(checked: boolean) => setEditRecognitionEnabled(checked)}
+            />
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {t.imageRecognitionHint}
+            </Typography.Text>
+          </Space>
         </section>
       ) : (
         <section aria-label={t.content}>
@@ -702,6 +840,13 @@ export default function MemoDetailPage() {
               text={processingText(processing)}
             />
           </Field>
+          <Field label={t.imageRecognition}>
+            <Typography.Text>
+              {(memo.imageRecognitionEnabled ?? true)
+                && (memo.imageRecognitionStatus ?? 'NONE') !== 'DISABLED'
+                ? t.imageRecognitionOn : t.imageRecognitionOff}
+            </Typography.Text>
+          </Field>
           {memo.supersededBy !== null && (
             <Field label={t.supersededBy}>
               <Link to={`/memos/${memo.supersededBy}`}>{t.supersededByLink}</Link>
@@ -719,8 +864,15 @@ export default function MemoDetailPage() {
         editing={editing}
         addPending={appendMutation.isPending}
         removePending={deleteImageMutation.isPending}
+        recognitionEnabled={(memo.imageRecognitionEnabled ?? true)
+          && (memo.imageRecognitionStatus ?? 'NONE') !== 'DISABLED'}
+        textPendingId={updateImageTextMutation.isPending
+          ? updateImageTextMutation.variables?.imageId ?? null : null}
+        retryPending={retryImageRecognitionMutation.isPending}
         onPickFiles={addImages}
         onRemove={removeImage}
+        onSaveText={saveImageText}
+        onRetry={retryImageRecognition}
       />
 
       {!editing && (

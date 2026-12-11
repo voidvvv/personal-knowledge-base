@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { CameraOutlined, PictureOutlined } from '@ant-design/icons'
 import {
-  Alert, Button, Input, Popconfirm, Radio, Select, Skeleton, Typography, message,
+  Alert, Button, Input, Popconfirm, Radio, Select, Skeleton, Switch, Typography, message,
 } from 'antd'
 import { useNavigate, Link } from 'react-router'
 import { MESSAGES } from '@/i18n/zh-CN'
@@ -100,6 +100,8 @@ export default function MemosPage() {
   const [validFrom, setValidFrom] = useState(initialDraft?.validFrom ?? '')
   const [validUntil, setValidUntil] = useState(initialDraft?.validUntil ?? '')
   const [occurredAt, setOccurredAt] = useState(initialDraft?.occurredAt ?? '')
+  /** 17.9.3 按条图片识别开关：默认开；随保存提交。 */
+  const [imageRecognitionEnabled, setImageRecognitionEnabled] = useState(true)
   const [draftRestored, setDraftRestored] = useState(
     initialDraft !== null && hasMemoDraftContent(initialDraft),
   )
@@ -230,6 +232,7 @@ export default function MemosPage() {
     setValidFrom('')
     setValidUntil('')
     setOccurredAt('')
+    setImageRecognitionEnabled(true)
     resetImagePipeline()
     setFieldErrors({})
     setSaveError(null)
@@ -281,6 +284,7 @@ export default function MemosPage() {
       validFrom: validFrom.trim() === '' ? null : validFrom.trim(),
       validUntil: validUntil.trim() === '' ? null : validUntil.trim(),
       occurredAt: occurredAt.trim() === '' ? null : occurredAt.trim(),
+      imageRecognitionEnabled,
       images: readyImageFiles,
     }, {
       onSuccess: (memo) => {
@@ -657,6 +661,17 @@ export default function MemosPage() {
             {fieldErrors.occurredAt !== undefined && (
               <Typography.Text type="danger">{fieldErrors.occurredAt}</Typography.Text>
             )}
+            <div className="kb-memo-option-row">
+              <Typography.Text>{form.imageRecognition}</Typography.Text>
+              <Switch
+                data-testid="memo-image-recognition"
+                checked={imageRecognitionEnabled}
+                onChange={(checked: boolean) => setImageRecognitionEnabled(checked)}
+              />
+            </div>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {form.imageRecognitionHint}
+            </Typography.Text>
           </div>
         )}
 

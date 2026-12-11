@@ -15,10 +15,12 @@ import {
   fetchMemos,
   ignoreMemoSuggestion,
   invalidateMemo,
+  retryMemoImageRecognition,
   setMemoValidity,
   supersedeMemo,
   unsupersedeMemo,
   updateMemo,
+  updateMemoImageText,
   type FactInput,
   type FactQuery,
   type MemoListParams,
@@ -38,14 +40,20 @@ export function memoDetailQueryKey(id: string) {
  * 继续刷新，直到 SUCCEEDED/NO_SUGGESTION/FAILED，否则建议永远不出现。
  */
 export function memoRefetchInterval(
-  query: { state: { data?: { processingStatus?: string | null; organizeStatus?: string | null } } },
+  query: { state: { data?: {
+    processingStatus?: string | null
+    organizeStatus?: string | null
+    imageRecognitionStatus?: string | null
+  } } },
 ): number | false {
   const data = query.state.data
   if (data === undefined) {
     return false
   }
   const ingesting = data.processingStatus === 'PENDING' || data.processingStatus === 'PROCESSING'
-  return ingesting || data.organizeStatus === 'PENDING' ? 3000 : false
+  // 17.9：图片识别在后台串行跑；识别中/待识别时继续轮询，识别完成状态才会出现。
+  const recognizing = data.imageRecognitionStatus === 'PENDING'
+  return ingesting || recognizing || data.organizeStatus === 'PENDING' ? 3000 : false
 }
 
 export function useMemoDetail(id: string) {
@@ -97,6 +105,7 @@ export function useUpdateMemo() {
       kind?: string | null
       validFrom?: string | null
       validUntil?: string | null
+      imageRecognitionEnabled?: boolean
     }) => updateMemo(args.id, {
       version: args.version,
       content: args.content,
@@ -104,6 +113,7 @@ export function useUpdateMemo() {
       kind: args.kind,
       validFrom: args.validFrom,
       validUntil: args.validUntil,
+      imageRecognitionEnabled: args.imageRecognitionEnabled,
     }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [MEMOS_KEY] }),
   })
@@ -131,6 +141,31 @@ export function useDeleteMemoImage() {
   return useMutation({
     mutationFn: (args: { id: string; imageId: string }) => deleteMemoImage(args.id, args.imageId),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [MEMOS_KEY] }),
+  })
+}
+
+/** 17.9.3 改一张图的识别文字：立即写回详情并把列表标脏。 */
+export function useUpdateMemoImageText() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (args: { id: string; imageId: string; text: string }) =>
+      updateMemoImageText(args.id, args.imageId, args.text),
+    onSuccess: (memo) => {
+      queryClient.setQueryData(memoDetailQueryKey(memo.id), memo)
+      void queryClient.invalidateQueries({ queryKey: [MEMOS_KEY] })
+    },
+  })
+}
+
+/** 17.9.3 重试失败/卡住的图片识别：后端异步重跑，详情轮询会跟到完成。 */
+export function useRetryMemoImageRecognition() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: retryMemoImageRecognition,
+    onSuccess: (memo) => {
+      queryClient.setQueryData(memoDetailQueryKey(memo.id), memo)
+      void queryClient.invalidateQueries({ queryKey: [MEMOS_KEY] })
+    },
   })
 }
 

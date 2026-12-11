@@ -68,6 +68,8 @@ export interface MemoCreateInput {
   validUntil?: string | null
   occurredAt?: string | null
   kind?: string | null
+  /** 17.9.3 按条图片识别开关：缺省（undefined）由后端按开处理。 */
+  imageRecognitionEnabled?: boolean
   /** 20.5：带图时走 multipart/form-data，字段名与 JSON 收法一致。 */
   images?: File[]
 }
@@ -81,6 +83,9 @@ function memoCreateJsonBody(input: MemoCreateInput): Record<string, unknown> {
   if (input.validFrom !== undefined) body.validFrom = input.validFrom
   if (input.validUntil !== undefined) body.validUntil = input.validUntil
   if (input.kind !== undefined) body.kind = input.kind
+  if (input.imageRecognitionEnabled !== undefined) {
+    body.imageRecognitionEnabled = input.imageRecognitionEnabled
+  }
   return body
 }
 
@@ -92,6 +97,9 @@ function memoCreateForm(input: MemoCreateInput, images: File[]): FormData {
   if (input.validUntil) form.set('validUntil', input.validUntil)
   if (input.occurredAt) form.set('occurredAt', input.occurredAt)
   if (input.kind) form.set('kind', input.kind)
+  if (input.imageRecognitionEnabled !== undefined) {
+    form.set('imageRecognitionEnabled', String(input.imageRecognitionEnabled))
+  }
   images.forEach((file) => form.append('images', file))
   return form
 }
@@ -122,17 +130,23 @@ export async function updateMemo(id: string, input: {
   kind?: string | null
   validFrom?: string | null
   validUntil?: string | null
+  /** 17.9.3 按条识别开关：undefined 表示这次修改不动开关。 */
+  imageRecognitionEnabled?: boolean
 }): Promise<Memo> {
+  const body: Record<string, unknown> = {
+    version: input.version,
+    content: input.content,
+    occurredAt: input.occurredAt ?? null,
+    kind: input.kind ?? null,
+    validFrom: input.validFrom ?? null,
+    validUntil: input.validUntil ?? null,
+  }
+  if (input.imageRecognitionEnabled !== undefined) {
+    body.imageRecognitionEnabled = input.imageRecognitionEnabled
+  }
   return request(memoSchema, `${API_PREFIX}/${id}`, {
     method: 'PUT',
-    body: JSON.stringify({
-      version: input.version,
-      content: input.content,
-      occurredAt: input.occurredAt ?? null,
-      kind: input.kind ?? null,
-      validFrom: input.validFrom ?? null,
-      validUntil: input.validUntil ?? null,
-    }),
+    body: JSON.stringify(body),
   })
 }
 
@@ -191,10 +205,36 @@ export async function ignoreMemoSuggestion(id: string, type: MemoSuggestionType)
   return request(memoSchema, `${API_PREFIX}/${id}/suggestions/${type}/ignore`, { method: 'POST' })
 }
 
+/** 17.9.3 改一张图片的识别文字：返回更新后的备忘（整条会重新向量化，不动 version）。 */
+export async function updateMemoImageText(
+  id: string,
+  imageId: string,
+  text: string,
+): Promise<Memo> {
+  return request(memoSchema, `${API_PREFIX}/${id}/images/${imageId}/text`, {
+    method: 'PUT',
+    body: JSON.stringify({ text }),
+  })
+}
+
+/** 17.9.3 重试失败/卡住的图片识别：202 + 更新后的备忘；没有可重试的图片也幂等返回。 */
+export async function retryMemoImageRecognition(id: string): Promise<Memo> {
+  return request(memoSchema, `${API_PREFIX}/${id}/image-text/retry`, { method: 'POST' })
+}
+
 /** 20.5 图片读取走原始字节，不能经统一 JSON request；返回浏览器可直接使用的 URL。 */
 export function memoImageUrl(id: string, imageId: string): string {
   const base = import.meta.env.VITE_API_BASE_URL ?? ''
   return `${base}/api/v1${API_PREFIX}/${id}/images/${imageId}`
+}
+
+/**
+ * FR-N6 引用缩略图 URL：最小权限接口只认「属于这条备忘、行还在、文件可读」的图片，
+ * 已删除的图片返回 404，不泄露内容。M7 引用卡可直接用它显示缩略图。
+ */
+export function memoImageThumbnailUrl(id: string, imageId: string): string {
+  const base = import.meta.env.VITE_API_BASE_URL ?? ''
+  return `${base}/api/v1${API_PREFIX}/${id}/images/${imageId}/thumbnail`
 }
 
 export async function fetchFacts(id: string, asOfValid?: string): Promise<MemoFact[]> {

@@ -16,11 +16,13 @@ import {
   useInvalidateMemo,
   useMemoDetail,
   useMemos,
+  useRetryMemoImageRecognition,
   useRetryMemoIngest,
   useSetMemoValidity,
   useSupersedeMemo,
   useUnsupersedeMemo,
   useUpdateMemo,
+  useUpdateMemoImageText,
 } from '@/features/memo/hooks'
 
 const messageMocks = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }))
@@ -44,6 +46,8 @@ vi.mock('@/features/memo/hooks', () => ({
   useMemos: vi.fn(),
   useAdoptMemoSuggestion: vi.fn(),
   useIgnoreMemoSuggestion: vi.fn(),
+  useUpdateMemoImageText: vi.fn(),
+  useRetryMemoImageRecognition: vi.fn(),
 }))
 
 vi.mock('@/features/memo/image', () => ({
@@ -124,6 +128,8 @@ let supersedeMutate: ReturnType<typeof vi.fn>
 let unsupersedeMutate: ReturnType<typeof vi.fn>
 let appendMutate: ReturnType<typeof vi.fn>
 let deleteImageMutate: ReturnType<typeof vi.fn>
+let updateImageTextMutate: ReturnType<typeof vi.fn>
+let retryImageRecognitionMutate: ReturnType<typeof vi.fn>
 let retryMutate: ReturnType<typeof vi.fn>
 let deleteMutate: ReturnType<typeof vi.fn>
 let adoptSuggestionMutate: ReturnType<typeof vi.fn>
@@ -139,6 +145,8 @@ beforeEach(() => {
   unsupersedeMutate = vi.fn()
   appendMutate = vi.fn()
   deleteImageMutate = vi.fn()
+  updateImageTextMutate = vi.fn()
+  retryImageRecognitionMutate = vi.fn()
   retryMutate = vi.fn()
   deleteMutate = vi.fn()
   adoptSuggestionMutate = vi.fn()
@@ -155,6 +163,10 @@ beforeEach(() => {
   vi.mocked(useUnsupersedeMemo).mockReturnValue(mutation(unsupersedeMutate) as never)
   vi.mocked(useAppendMemoImages).mockReturnValue(mutation(appendMutate) as never)
   vi.mocked(useDeleteMemoImage).mockReturnValue(mutation(deleteImageMutate) as never)
+  vi.mocked(useUpdateMemoImageText).mockReturnValue(mutation(updateImageTextMutate) as never)
+  vi.mocked(useRetryMemoImageRecognition).mockReturnValue(
+    mutation(retryImageRecognitionMutate) as never,
+  )
   vi.mocked(useRetryMemoIngest).mockReturnValue(mutation(retryMutate) as never)
   vi.mocked(useDeleteMemo).mockReturnValue(mutation(deleteMutate) as never)
   vi.mocked(useAdoptMemoSuggestion).mockReturnValue(mutation(adoptSuggestionMutate) as never)
@@ -266,9 +278,52 @@ describe('MemoDetailPage 读取与展示', () => {
     expect(screen.getByText(t.imageBroken)).toBeInTheDocument()
   })
 
-  it('未识别图片显示未识别提示', () => {
+  it('识别中的图片显示识别中而不是未识别', () => {
+    renderDetail()
+    expect(screen.getByText(t.imageRecognizing)).toBeInTheDocument()
+    expect(screen.queryByText(t.imageUnrecognized)).not.toBeInTheDocument()
+  })
+
+  it('识别失败显示未识别提示与重试入口', () => {
+    vi.mocked(useMemoDetail).mockReturnValue({
+      data: { ...memo, images: [{ ...image, recState: 'FAILED', recError: '上游超时' }] },
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch,
+    } as never)
     renderDetail()
     expect(screen.getByText(t.imageUnrecognized)).toBeInTheDocument()
+    expect(screen.getByText('上游超时')).toBeInTheDocument()
+    expect(screen.getByTestId('memo-image-retry')).toBeInTheDocument()
+  })
+
+  it('识别的文字标 AI 与已修改，改文字调用新接口', async () => {
+    vi.mocked(useMemoDetail).mockReturnValue({
+      data: {
+        ...memo,
+        images: [{
+          ...image, recState: 'DONE', recText: '名片：李工', recEdited: true,
+        }],
+      },
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch,
+    } as never)
+    const user = userEvent.setup()
+    renderDetail()
+    expect(screen.getByText(`${t.aiText}：名片：李工`)).toBeInTheDocument()
+    expect(screen.getByText(t.imageEdited)).toBeInTheDocument()
+    await user.click(screen.getByTestId(`memo-image-edit-text-${IMAGE_ID}`))
+    fireEvent.change(screen.getByTestId(`memo-image-text-input-${IMAGE_ID}`), {
+      target: { value: '名片：王工' },
+    })
+    await user.click(screen.getByTestId(`memo-image-text-save-${IMAGE_ID}`))
+    expect(updateImageTextMutate).toHaveBeenCalledWith(
+      { id: MEMO_ID, imageId: IMAGE_ID, text: '名片：王工' },
+      expect.anything(),
+    )
   })
 
   it('被取代时给出去向链接和撤销入口', () => {

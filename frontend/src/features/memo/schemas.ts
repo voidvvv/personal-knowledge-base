@@ -1,7 +1,10 @@
 import { z } from 'zod'
 import { pageSchema } from '@/shared/api/schemas'
 
-/** 20.5 备忘对象里的 images 数组项（rec_error 不出接口，识别留给里程碑六）。 */
+/**
+ * 20.5 / 17.9 备忘对象里的 images 数组项：识别状态、AI 文字、是否改过、失败原因。
+ * recState 取值 PENDING（待识别）/PROCESSING（识别中）/DONE/FAILED/DISABLED。
+ */
 export const memoImageSchema = z.object({
   imageId: z.uuid(),
   seq: z.number().int(),
@@ -10,6 +13,8 @@ export const memoImageSchema = z.object({
   recState: z.string(),
   recText: z.string().nullable(),
   recEdited: z.boolean(),
+  /** 里程碑六：失败原因，界面提示用；旧夹具缺字段按空处理。 */
+  recError: z.string().nullable().optional(),
 })
 
 export type MemoImage = z.infer<typeof memoImageSchema>
@@ -57,6 +62,10 @@ export const memoSchema = z.object({
   suggestions: z.array(memoSuggestionSchema).optional().default([]),
   /** V18/20.5：列表、详情、保存与修改的响应都带；旧接口夹具缺失时按空数组处理。 */
   images: z.array(memoImageSchema).optional(),
+  /** 17.9.3 按条识别开关；旧夹具缺失时按默认开处理。 */
+  imageRecognitionEnabled: z.boolean().optional(),
+  /** 17.9.3 备忘一级识别状态：NONE/DISABLED/PENDING/DONE/FAILED。 */
+  imageRecognitionStatus: z.string().optional(),
 })
 
 export type Memo = z.infer<typeof memoSchema>
