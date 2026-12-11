@@ -7,6 +7,7 @@ import com.zhaokx.personalkb.common.api.FieldError;
 import com.zhaokx.personalkb.common.api.PageResponse;
 import com.zhaokx.personalkb.common.web.RequestIdFilter;
 import com.zhaokx.personalkb.document.domain.DocumentStatus;
+import com.zhaokx.personalkb.memo.application.MemoImageService;
 import com.zhaokx.personalkb.memo.application.MemoQueryService;
 import com.zhaokx.personalkb.memo.application.MemoService;
 import com.zhaokx.personalkb.memo.domain.MemoKind;
@@ -16,11 +17,13 @@ import com.zhaokx.personalkb.memo.domain.MemoTimeParser;
 import com.zhaokx.personalkb.memo.domain.MemoView;
 import com.zhaokx.personalkb.memo.domain.MemoValidity;
 import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -31,12 +34,13 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
- * 17.4 备忘端点（本批九个）。控制器只做三件事：校验参数、调应用服务、转换响应（12.1）。
+ * 17.4 备忘端点。控制器只做三件事：校验参数、调应用服务、转换响应（12.1）。
  * 时间的入参按 17.3 解析（MemoTimeParser）；这组接口落在默认限流桶（17.4 通用约定）。
+ * 保存与修改同时收 JSON 与 multipart/form-data（20.5；docs/06 第 5 节"现有调用方兼容"），
+ * 两种收法走同一份校验、同一个响应（公共逻辑在 MemoService 与 MemoResponseAssembler）。
  */
 @RestController
 @RequestMapping("/api/v1/memos")
@@ -49,24 +53,45 @@ public class MemoController {
 
     private final MemoService memoService;
     private final MemoQueryService queryService;
-    private final JsonMapper jsonMapper;
+    private final MemoResponseAssembler responseAssembler;
 
-    public MemoController(MemoService memoService, MemoQueryService queryService, JsonMapper jsonMapper) {
+    public MemoController(MemoService memoService, MemoQueryService queryService,
+            MemoResponseAssembler responseAssembler) {
         this.memoService = memoService;
         this.queryService = queryService;
-        this.jsonMapper = jsonMapper;
+        this.responseAssembler = responseAssembler;
     }
 
-    /** 17.4.1 保存：成功返回 201 和备忘对象，此时 processingStatus 为 PENDING、version 为 0。 */
+    /** 17.4.1 保存（JSON 收法，现有调用方兼容）：成功返回 201，processingStatus 为 PENDING。 */
     @PostMapping
-    public ResponseEntity<ApiResponse<MemoResponse>> create(
+    public ResponseEntity<ApiResponse<MemoResponse>> createJson(
             @RequestBody MemoCreateRequest body, HttpServletRequest request) {
         MemoView view = memoService.create(body.content(), body.categoryId(),
                 parseKind(body.kind()),
                 parseValidFrom(body.validFrom()), parseValidUntil(body.validUntil()),
-                parseOccurredAt(body.occurredAt()));
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.ok(toResponse(view), requestId(request)));
+                parseOccurredAt(body.occurredAt()), List.of());
+        return created(view, request);
+    }
+
+    /**
+     * 20.5 保存（multipart/form-data 收法）：17.4.1 的入参字段原样作为表单字段，
+     * 图片为可重复的文件部件 images（可不带）；正文和图片至少有一样，
+     * 只有图片没有文字时正文存空串、标题存"图片备忘"。
+     */
+    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ApiResponse<MemoResponse>> createForm(
+            @RequestParam(required = false) String content,
+            @RequestParam(required = false) UUID categoryId,
+            @RequestParam(required = false) String validFrom,
+            @RequestParam(required = false) String validUntil,
+            @RequestParam(required = false) String occurredAt,
+            @RequestParam(required = false) String kind,
+            @RequestParam(name = "images", required = false) List<MultipartFile> images,
+            HttpServletRequest request) {
+        MemoView view = memoService.create(content, categoryId, parseKind(kind),
+                parseValidFrom(validFrom), parseValidUntil(validUntil), parseOccurredAt(occurredAt),
+                toNewImages(images));
+        return created(view, request);
     }
 
     /** 17.4.1 列表：分页、keyword、validity、processingStatus、pendingSuggestion、sort。 */
@@ -88,10 +113,7 @@ public class MemoController {
                 parseEnum(processingStatus, DocumentStatus.class, "processingStatus"),
                 Boolean.TRUE.equals(pendingSuggestion));
         PageResponse<MemoView> data = queryService.list(query, memoSort, page, limit);
-        Instant now = Instant.now();
-        List<MemoResponse> responses = data.items().stream()
-                .map(item -> toResponse(item, now))
-                .toList();
+        List<MemoResponse> responses = responseAssembler.toListResponses(data.items());
         return ApiResponse.ok(new PageResponse<>(responses, data.total(), data.page(), data.limit()),
                 requestId(request));
     }
@@ -99,17 +121,32 @@ public class MemoController {
     /** 17.4.1 详情：编号不存在或不是备忘时 404。 */
     @GetMapping("/{id}")
     public ApiResponse<MemoResponse> get(@PathVariable UUID id, HttpServletRequest request) {
-        return ApiResponse.ok(toResponse(queryService.detail(id)), requestId(request));
+        return ApiResponse.ok(responseAssembler.toResponse(queryService.detail(id)), requestId(request));
     }
 
-    /** 17.4.1 修改：全量替换，带版本号，409 MEMO_VERSION_CONFLICT。 */
+    /** 17.4.1 修改（JSON 收法，现有调用方兼容）：全量替换，带版本号，409 MEMO_VERSION_CONFLICT。 */
     @PutMapping("/{id}")
-    public ApiResponse<MemoResponse> update(@PathVariable UUID id,
+    public ApiResponse<MemoResponse> updateJson(@PathVariable UUID id,
             @RequestBody MemoUpdateRequest body, HttpServletRequest request) {
-        MemoView view = memoService.update(id, body.version(), body.content(),
-                parseKind(body.kind()), parseValidFrom(body.validFrom()), parseValidUntil(body.validUntil()),
-                parseOccurredAt(body.occurredAt()));
-        return ApiResponse.ok(toResponse(view), requestId(request));
+        return ApiResponse.ok(updateInternal(id, body.version(), body.content(), body.kind(),
+                body.validFrom(), body.validUntil(), body.occurredAt()), requestId(request));
+    }
+
+    /**
+     * 20.5 修改（multipart/form-data 收法）：字段同 JSON，不带图片；
+     * 图片的增减走独立的两个图片接口，图片的增删不核对也不递增版本号。
+     */
+    @PutMapping(value = "/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ApiResponse<MemoResponse> updateForm(@PathVariable UUID id,
+            @RequestParam Integer version,
+            @RequestParam(required = false) String content,
+            @RequestParam(required = false) String kind,
+            @RequestParam(required = false) String validFrom,
+            @RequestParam(required = false) String validUntil,
+            @RequestParam(required = false) String occurredAt,
+            HttpServletRequest request) {
+        return ApiResponse.ok(updateInternal(id, version, content, kind, validFrom, validUntil, occurredAt),
+                requestId(request));
     }
 
     @DeleteMapping("/{id}")
@@ -124,47 +161,58 @@ public class MemoController {
             @RequestBody MemoValidityRequest body, HttpServletRequest request) {
         MemoView view = memoService.updateValidity(id,
                 parseValidFrom(body.validFrom()), parseValidUntil(body.validUntil()));
-        return ApiResponse.ok(toResponse(view), requestId(request));
+        return ApiResponse.ok(responseAssembler.toResponse(view), requestId(request));
     }
 
     /** 17.4.2 标失效：有效期至取服务器的现在；生效时间晚于现在时一并清空。 */
     @PostMapping("/{id}/invalidate")
     public ApiResponse<MemoResponse> invalidate(@PathVariable UUID id, HttpServletRequest request) {
-        return ApiResponse.ok(toResponse(memoService.invalidate(id)), requestId(request));
+        return ApiResponse.ok(responseAssembler.toResponse(memoService.invalidate(id)), requestId(request));
     }
 
     /** 17.4.2 取代：{id} 是被取代的旧备忘，四步核对按顺序做，409 MEMO_SUPERSEDE_CONFLICT。 */
     @PutMapping("/{id}/supersede")
     public ApiResponse<MemoResponse> supersede(@PathVariable UUID id,
             @RequestBody MemoSupersedeRequest body, HttpServletRequest request) {
-        return ApiResponse.ok(toResponse(memoService.supersede(id, body.byMemoId())), requestId(request));
+        return ApiResponse.ok(responseAssembler.toResponse(memoService.supersede(id, body.byMemoId())),
+                requestId(request));
     }
 
     /** 17.4.2 撤销取代：两列一起清掉；没有取代关系时照样返回 200。 */
     @DeleteMapping("/{id}/supersede")
     public ApiResponse<MemoResponse> unsupersede(@PathVariable UUID id, HttpServletRequest request) {
-        return ApiResponse.ok(toResponse(memoService.unsupersede(id)), requestId(request));
+        return ApiResponse.ok(responseAssembler.toResponse(memoService.unsupersede(id)), requestId(request));
     }
 
-    /** 17.4 备忘对象装配：suggestions 用 JsonMapper 解析 jsonb 文本；validity 现算。 */
-    private MemoResponse toResponse(MemoView view) {
-        return toResponse(view, Instant.now());
+    // ---------- 公共 ----------
+
+    private ResponseEntity<ApiResponse<MemoResponse>> created(MemoView view, HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.ok(responseAssembler.toResponse(view), requestId(request)));
     }
 
-    private MemoResponse toResponse(MemoView view, Instant now) {
-        return MemoResponse.from(view, now, parseSuggestions(view.organizeSuggestions()));
+    /** 修改的公共逻辑：JSON 与表单两种收法走同一份校验（MemoService）与同一个响应。 */
+    private MemoResponse updateInternal(UUID id, Integer version, String content, String kind,
+            String validFrom, String validUntil, String occurredAt) {
+        MemoView view = memoService.update(id, version, content, parseKind(kind),
+                parseValidFrom(validFrom), parseValidUntil(validUntil), parseOccurredAt(occurredAt));
+        return responseAssembler.toResponse(view);
     }
 
-    private JsonNode parseSuggestions(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return jsonMapper.nullNode();
+    /** 20.5：multipart 的 images 部件 → 字节；部件读取失败按请求格式错误（400）返回。 */
+    private static List<MemoImageService.NewMemoImage> toNewImages(List<MultipartFile> images) {
+        if (images == null || images.isEmpty()) {
+            return List.of();
         }
-        try {
-            return jsonMapper.readTree(raw);
-        } catch (RuntimeException ex) {
-            // organize_suggestions 按约定是 jsonb 数组；损坏时按空数组返回，不让详情打不开
-            return jsonMapper.readTree("[]");
-        }
+        return images.stream()
+                .map(file -> {
+                    try {
+                        return new MemoImageService.NewMemoImage(file.getBytes());
+                    } catch (IOException ex) {
+                        throw new ApiException(ErrorCode.BAD_REQUEST, "图片文件读取失败，请重试");
+                    }
+                })
+                .toList();
     }
 
     private static String contentPattern(String keyword) {

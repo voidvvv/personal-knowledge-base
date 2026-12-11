@@ -40,24 +40,31 @@ public class MemoService {
     private final DocumentRepository documentRepository;
     private final MemoContentValidator contentValidator;
     private final IngestionWorker worker;
+    private final MemoImageService memoImageService;
 
     public MemoService(MemoRepository memoRepository, DocumentRepository documentRepository,
-            MemoProperties memoProperties, IngestionWorker worker) {
+            MemoProperties memoProperties, IngestionWorker worker, MemoImageService memoImageService) {
         this.memoRepository = memoRepository;
         this.documentRepository = documentRepository;
         this.contentValidator = new MemoContentValidator(memoProperties);
         this.worker = worker;
+        this.memoImageService = memoImageService;
     }
 
     /**
-     * 17.4.1 保存：一个事务里先写文档行（来源 MEMO，状态待处理）再写备忘行；
+     * 17.4.1 / 20.5 保存：一个事务里先写文档行（来源 MEMO，状态待处理）再写备忘行；
+     * 带图时在同一个事务里校验并落盘图片（appendImages 的校验、空间检查与写行）。
+     * 只有图片没有文字时正文存空串、标题存"图片备忘"（17.2.2）。
      * 返回的备忘对象在事务内装配——入队发生在提交以后，事务内读到的必然是待处理
-     * （2026-12-10 评审批次：消灭「提交后事务外二次查询时异步入库已置为处理中」的竞态窗口）。不带知识库时进预置的"备忘"知识库，预置库不在且建不回来时 404。
+     * （2026-12-10 评审批次：消灭「提交后事务外二次查询时异步入库已置为处理中」的竞态窗口）。
+     * 不带知识库时进预置的"备忘"知识库，预置库不在且建不回来时 404。
+     * JSON 收法不带图片（images 为空表），正文照旧必填——同一份校验（20.5 兼容约束）。
      */
     @Transactional
     public MemoView create(String rawContent, UUID categoryIdParam, MemoKind kind,
-            Instant validFrom, Instant validUntil, Instant occurredAt) {
-        String content = contentValidator.requireValidContent(rawContent);
+            Instant validFrom, Instant validUntil, Instant occurredAt,
+            List<MemoImageService.NewMemoImage> images) {
+        String content = contentValidator.requireValidContent(rawContent, !images.isEmpty());
         UUID requestedCategoryId = categoryIdParam == null
                 ? JdbcClientMemoRepository.PRESET_MEMO_CATEGORY_ID : categoryIdParam;
         memoRepository.lockScope(requestedCategoryId);
@@ -69,6 +76,9 @@ public class MemoService {
                 0, 0, null, null, 0, 0, null, null, null));
         memoRepository.insert(new Memo(id, content, validFrom, validUntil, occurredAt, null, null, kind,
                 MemoOrganizeStatus.NONE, "[]", null, true, null, null));
+        if (!images.isEmpty()) {
+            memoImageService.appendImages(id, images);
+        }
         enqueueAfterCommit(id);
         return requireMemoView(id);
     }
@@ -77,6 +87,9 @@ public class MemoService {
      * 17.5.2 修改（docs/05 §2.3）：一个事务里做四件事——条件更新文档行（版本号不符时 409）、
      * 把修改前的原文写成修订快照、删掉全部旧切片、写入新正文；提交以后交给后台入库。
      * 全量替换正文，旧切片继续服务到新内容发布。
+     * 17.4.1 修改的 content 一栏是「规则同保存」：正文为空时，这条备忘已有图片就照常保存
+     * （正文存空串、标题存"图片备忘"），没有图片仍拒绝（content 字段本身仍要求携带，
+     * 只允许它是空的；JSON 与表单两种收法同一份校验）。
      */
     @Transactional
     public MemoView update(UUID id, Integer expectedVersion, String rawContent, MemoKind kind,
@@ -85,9 +98,9 @@ public class MemoService {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "请求参数不合法",
                     List.of(new com.zhaokx.personalkb.common.api.FieldError("version", "修改必须带版本号")));
         }
-        String content = contentValidator.requireValidContent(rawContent);
-        MemoContentValidator.requireValidFromBeforeValidUntil(validFrom, validUntil);
         MemoView current = requireMemoView(id);
+        String content = contentValidator.requireValidContent(rawContent, memoImageService.hasImages(id));
+        MemoContentValidator.requireValidFromBeforeValidUntil(validFrom, validUntil);
         memoRepository.lockScope(current.categoryId());
         requireMemoView(id);
         boolean updated = memoRepository.updateDocumentRowForMemoEdit(id, MemoTitle.of(content), expectedVersion);
@@ -105,6 +118,9 @@ public class MemoService {
     public void delete(UUID id) {
         MemoView memo = requireMemoView(id);
         memoRepository.lockScope(memo.categoryId());
+        // 20.5：在删除的同一个事务里先查出全部图片的存储键，提交以后按键尽力删除文件
+        //（删除事务本身的逻辑——清引用快照、物理删除——不改，只挂这一个清理动作）
+        memoImageService.collectKeysAndDeleteFilesAfterCommit(id);
         if (!memoRepository.deleteMemoDocument(id)) {
             throw new ApiException(ErrorCode.NOT_FOUND, "备忘不存在");
         }

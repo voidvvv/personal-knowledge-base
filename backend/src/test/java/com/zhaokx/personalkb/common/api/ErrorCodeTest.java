@@ -35,6 +35,9 @@ class ErrorCodeTest {
         m.put("MEMO_CURRENT_VALUE_MISSING", 404);
         m.put("FILE_TOO_LARGE", 413);
         m.put("UNSUPPORTED_FILE_TYPE", 415);
+        m.put("STORAGE_FULL", 507);
+        // STORAGE_ERROR 兼任备忘图片同步落盘失败的响应码（20.5），以 HTTP 500 同步返回
+        m.put("STORAGE_ERROR", 500);
         m.put("WEB_URL_INVALID", 422);
         m.put("WEB_URL_BLOCKED", 422);
         m.put("WEB_CONTENT_TYPE_UNSUPPORTED", 422);
@@ -50,7 +53,6 @@ class ErrorCodeTest {
         m.put("EMBEDDING_CONTENT_FILTERED", 0);
         m.put("EMBEDDING_INPUT_TOO_LONG", 0);
         m.put("EMBEDDING_FAILED", 0);
-        m.put("STORAGE_ERROR", 0);
         m.put("RATE_LIMITED", 429);
         m.put("WEB_FETCH_FAILED", 502);
         m.put("WEB_REDIRECT_TOO_MANY", 502);

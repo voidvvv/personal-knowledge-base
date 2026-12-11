@@ -27,12 +27,21 @@ public class LocalFileStorage implements FileStorage {
     @Override
     public long store(String key, byte[] content) {
         Path target = resolve(key);
+        Path temp = null;
         try {
-            Path temp = Files.createTempFile(baseDir, "upload-", ".tmp");
+            temp = Files.createTempFile(baseDir, "upload-", ".tmp");
             Files.write(temp, content);
             Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             return content.length;
         } catch (IOException ex) {
+            // 20.5：落盘失败时删掉写了一半的文件（临时文件即半截文件）
+            if (temp != null) {
+                try {
+                    Files.deleteIfExists(temp);
+                } catch (IOException cleanupFailure) {
+                    ex.addSuppressed(cleanupFailure);
+                }
+            }
             throw new StorageException("文件写入失败: " + key, ex);
         }
     }

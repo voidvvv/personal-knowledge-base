@@ -1,5 +1,6 @@
 package com.zhaokx.personalkb.document.infrastructure;
 
+import com.zhaokx.personalkb.document.domain.CategoryDocumentKey;
 import com.zhaokx.personalkb.document.domain.Document;
 import com.zhaokx.personalkb.document.domain.DocumentQuery;
 import com.zhaokx.personalkb.document.domain.DocumentRepository;
@@ -270,27 +271,18 @@ public class JdbcDocumentRepository implements DocumentRepository {
     }
 
     @Override
-    public List<String> prepareCategoryDeletion(UUID categoryId) {
+    public List<CategoryDocumentKey> findCategoryDocumentKeys(UUID categoryId) {
         // Same document-ID ordering as citation writers. Lock documents before
         // the category cascade, so a final ingestion transaction can finish first.
-        List<CategoryDocument> documents = jdbcClient.sql("""
+        List<CategoryDocumentKey> documents = jdbcClient.sql("""
                 SELECT id, source_type, storage_key FROM kb_document
                 WHERE category_id = :categoryId ORDER BY id FOR UPDATE
                 """)
                 .param("categoryId", categoryId)
-                .query((rs, rowNum) -> new CategoryDocument(rs.getObject("id", UUID.class),
+                .query((rs, rowNum) -> new CategoryDocumentKey(rs.getObject("id", UUID.class),
                         SourceType.valueOf(rs.getString("source_type")), rs.getString("storage_key")))
                 .list();
-        for (CategoryDocument document : documents) {
-            if (document.sourceType() == SourceType.MEMO) {
-                deleteMemoDocument(document.id());
-            }
-        }
-        return documents.stream().map(CategoryDocument::storageKey)
-                .filter(java.util.Objects::nonNull).toList();
-    }
-
-    private record CategoryDocument(UUID id, SourceType sourceType, String storageKey) {
+        return List.copyOf(documents);
     }
 
     @Override
