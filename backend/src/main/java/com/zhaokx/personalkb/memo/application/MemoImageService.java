@@ -136,8 +136,8 @@ public class MemoImageService {
             log.info("备忘 {} 的图片 {} 已不可读，缩略图按不存在返回", memoId, imageId);
             throw new ApiException(ErrorCode.NOT_FOUND, "图片不存在");
         }
-        byte[] thumbnail = shrink(content);
-        return new ReadImage(image.mimeType(), thumbnail);
+        ShrinkResult thumbnail = shrink(content, image.mimeType());
+        return new ReadImage(thumbnail.mimeType(), thumbnail.content());
     }
 
     // ---------- 写侧 ----------
@@ -331,19 +331,23 @@ public class MemoImageService {
         }
     }
 
-    /** 只缩小不放大；解码失败（如 WebP）原样返回，让前端仍能显示原图。 */
-    static byte[] shrink(byte[] content) {
+    /**
+     * 只缩小不放大；解码失败（如 WebP）或无需缩小时原样返回并保留原 Content-Type；
+     * 真正缩小时统一输出 JPEG，Content-Type 必须跟着改成 image/jpeg，
+     * 否则 nosniff 下浏览器会把 JPEG 字节当 PNG 拒绝显示。
+     */
+    static ShrinkResult shrink(byte[] content, String mimeType) {
         if (content == null || content.length == 0) {
-            return content;
+            return new ShrinkResult(content, mimeType);
         }
         try {
             BufferedImage source = ImageIO.read(new ByteArrayInputStream(content));
             if (source == null) {
-                return content;
+                return new ShrinkResult(content, mimeType);
             }
             int longest = Math.max(source.getWidth(), source.getHeight());
             if (longest <= THUMBNAIL_MAX_EDGE) {
-                return content;
+                return new ShrinkResult(content, mimeType);
             }
             double scale = (double) THUMBNAIL_MAX_EDGE / longest;
             int width = Math.max(1, (int) Math.round(source.getWidth() * scale));
@@ -359,11 +363,15 @@ public class MemoImageService {
             }
             ByteArrayOutputStream output = new ByteArrayOutputStream();
             ImageIO.write(target, "jpg", output);
-            return output.toByteArray();
+            return new ShrinkResult(output.toByteArray(), "image/jpeg");
         } catch (IOException | RuntimeException ex) {
             log.debug("缩略图生成失败，按原图返回: {}", ex.getMessage());
-            return content;
+            return new ShrinkResult(content, mimeType);
         }
+    }
+
+    /** 缩略图字节与对应的 Content-Type（原样返回时沿用入库类型）。 */
+    record ShrinkResult(byte[] content, String mimeType) {
     }
 
     /** 追加图片的入参：控制器从 multipart 部件转换（字节在边界读出）。 */

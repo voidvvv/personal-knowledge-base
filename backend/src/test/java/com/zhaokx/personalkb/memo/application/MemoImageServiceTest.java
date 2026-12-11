@@ -126,13 +126,16 @@ class MemoImageServiceTest {
         BufferedImage large = new BufferedImage(1000, 500, BufferedImage.TYPE_INT_RGB);
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         ImageIO.write(large, "png", output);
-        byte[] shrunk = MemoImageService.shrink(output.toByteArray());
-        BufferedImage decoded = ImageIO.read(new ByteArrayInputStream(shrunk));
+        var shrunk = MemoImageService.shrink(output.toByteArray(), "image/png");
+        assertThat(shrunk.mimeType()).isEqualTo("image/jpeg");
+        BufferedImage decoded = ImageIO.read(new ByteArrayInputStream(shrunk.content()));
         assertThat(Math.max(decoded.getWidth(), decoded.getHeight()))
                 .isLessThanOrEqualTo(MemoImageService.THUMBNAIL_MAX_EDGE);
 
         byte[] notAnImage = new byte[] {1, 2, 3};
-        assertThat(MemoImageService.shrink(notAnImage)).isSameAs(notAnImage);
+        var unchanged = MemoImageService.shrink(notAnImage, "image/png");
+        assertThat(unchanged.content()).isSameAs(notAnImage);
+        assertThat(unchanged.mimeType()).isEqualTo("image/png");
     }
 
     @Test
