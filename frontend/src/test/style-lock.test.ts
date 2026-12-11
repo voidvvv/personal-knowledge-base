@@ -23,6 +23,14 @@ describe('评审修改批次 CSS 结构锁（global.css）', () => {
     { why: '裁决 2 工作区分组标签', snippet: '.kb-side-nav-label' },
     { why: '裁决 2 侧栏版本脚注', snippet: '.kb-side-foot' },
     { why: 'N1 最近上传行内边距对齐效果图', snippet: 'padding: 12px 20px' },
+    // 里程碑七（FR-N8 / 02·19.6）：手机对话页的固定输入、安全区、visualViewport 键盘偏移与底部面板。
+    { why: 'M7 窄屏对话布局', snippet: '.kb-chat-layout-narrow' },
+    { why: 'M7 底部输入条 fixed 贴底', snippet: '.kb-chat-input-zone-mobile' },
+    { why: 'M7 固定输入条 position:fixed', snippet: 'position: fixed' },
+    { why: 'M7 底部横条安全区', snippet: 'env(safe-area-inset-bottom' },
+    { why: 'M7 visualViewport 键盘偏移', snippet: 'var(--kb-keyboard-inset' },
+    { why: 'M7 底部选库面板', snippet: '.kb-chat-category-drawer' },
+    { why: 'M7 窄屏消息气泡宽度', snippet: 'max-width: min(640px, 84vw)' },
   ]
 
   it('keepsReviewBatchCssRules', () => {

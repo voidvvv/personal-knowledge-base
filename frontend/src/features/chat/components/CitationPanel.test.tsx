@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useLocation } from 'react-router'
 import { renderWithProviders } from '@/test/utils'
 import { CitationPanel } from './CitationPanel'
+
+/** 路由探针：MemoryRouter 下断言 navigate 的落点（FR-N8 备忘/文档两条跳转）。 */
+function LocationProbe() {
+  const location = useLocation()
+  return <div data-testid="location-probe">{`${location.pathname}${location.search}`}</div>
+}
 
 /** 引用折叠区：文档名+预览渲染；点击"查看切片"跳转文档页深链接（FR-E4 P1）。 */
 describe('CitationPanel', () => {
@@ -186,5 +193,88 @@ describe('CitationPanel 来源类型与时间（17.6.6）', () => {
     renderWithProviders(<CitationPanel citations={[{ ...memoCitation, facts: [factInData] }]} />)
     expect(screen.queryByText(/联系人李工/)).toBeNull()
     expect(screen.queryByText(/李工/)).toBeNull()
+  })
+})
+
+/**
+ * FR-N8（里程碑七）：引用里的备忘可点进 /memos/:id；文档引用仍走 /documents 切片深链接；
+ * 已删除来源只给快照提示、不给跳转（备忘/文档各有措辞）；facts 仍不渲染（裁决八）。
+ */
+describe('CitationPanel 备忘跳详情与已删引用（FR-N8）', () => {
+  const base = {
+    rank: 1,
+    chunkId: '3f2504e0-4f89-11d3-9a0c-0305e82c3301',
+    documentId: '3f2504e0-4f89-11d3-9a0c-0305e82c3302',
+    documentTitle: '联系人备忘',
+    categoryName: null as string | null,
+    chunkIndex: 0,
+    content: '联系人李工，电话 138xxxx',
+    similarity: 0.9,
+  }
+  const memoCitation = {
+    ...base,
+    sourceType: 'MEMO' as const,
+    recordedAt: '2026-11-20T06:30:00Z',
+  }
+  const docCitation = {
+    ...base,
+    documentTitle: '团队手册',
+    sourceType: 'UPLOAD' as const,
+    recordedAt: '2026-11-20T06:30:00Z',
+  }
+
+  it('memoCitation_link_opensMemoDetailRoute', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<><CitationPanel citations={[memoCitation]} /><LocationProbe /></>)
+    expect(screen.getByTestId('citation-memo-link')).toHaveTextContent('查看备忘')
+    await user.click(screen.getByTestId('citation-memo-link'))
+    expect(screen.getByTestId('location-probe').textContent).toBe(`/memos/${base.documentId}`)
+  })
+
+  it('documentCitation_link_keepsDocumentDeepLink', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<><CitationPanel citations={[docCitation]} /><LocationProbe /></>)
+    expect(screen.getByTestId('citation-doc-link')).toHaveTextContent('查看切片')
+    await user.click(screen.getByTestId('citation-doc-link'))
+    expect(screen.getByTestId('location-probe').textContent).toBe(
+      `/documents?documentId=${base.documentId}&chunkId=${base.chunkId}`,
+    )
+  })
+
+  it('deletedMemo_showsMemoWording_withoutAnyJump', () => {
+    renderWithProviders(<CitationPanel citations={[{ ...memoCitation, documentExists: false }]} />)
+    expect(screen.getByTestId('citation-deleted-hint').textContent).toContain('引用的备忘已被删除')
+    expect(screen.queryByTestId('citation-memo-link')).toBeNull()
+    expect(screen.queryByTestId('citation-doc-link')).toBeNull()
+    // 类型/时间徽标仍保留（FR-N6 不因删除丢失）。
+    expect(screen.getByTestId('citation-type-memo')).toBeTruthy()
+    expect(screen.getByTestId('citation-time').textContent).toContain('记于')
+  })
+
+  it('deletedDocument_keepsDocumentWording', () => {
+    renderWithProviders(<CitationPanel citations={[{ ...docCitation, documentExists: false }]} />)
+    expect(screen.getByTestId('citation-deleted-hint').textContent).toContain('引用的文档已被删除')
+    expect(screen.queryByTestId('citation-doc-link')).toBeNull()
+  })
+
+  it('memoCitationWithFacts_stillNoFactBlock_butMemoLinkPresent', () => {
+    const fact = {
+      factId: '3f2504e0-4f89-11d3-9a0c-0305e82c3303',
+      subjectKey: '供应商甲',
+      attributeKey: '联系人',
+      valueType: 'TEXT',
+      valueText: '李工',
+      validFrom: '2026-12-01T00:00:00Z',
+      validUntil: null as string | null,
+      recordedAt: '2026-12-10T02:00:00Z',
+      sourceRevision: 1,
+      evidenceStart: 0,
+      evidenceEnd: 12,
+      evidenceText: '联系人李工，电话 138xxxx',
+    }
+    renderWithProviders(<CitationPanel citations={[{ ...memoCitation, facts: [fact] }]} />)
+    expect(screen.queryByTestId('citation-fact')).toBeNull()
+    expect(screen.queryByText(/原文依据/)).toBeNull()
+    expect(screen.getByTestId('citation-memo-link')).toHaveTextContent('查看备忘')
   })
 })
