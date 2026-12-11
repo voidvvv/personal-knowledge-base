@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { createDbClient, type DbClient } from '../../src/db';
 import { listKnowledgeBases, matchCategories, searchChunksInCategories } from '../../src/retrieval';
+import { memoStatusOf } from '../../src/mcp-server';
 import { assertLocalhostGuard, assertSafeAdminDatabase, createFixtureDatabase, dropFixtureDatabase, expandToVectorLiteral, fixtureDbUrl, loadFixture, testDbUrl } from './fixture-db';
 
 const fixture = loadFixture();
@@ -249,6 +250,32 @@ describe('16.9 检索一致性契约（TS 侧直连本地夹具库）', () => {
       memos: sum.memos + item.memoCount,
     }), { documents: 0, memos: 0 });
     expect(totals).toEqual({ documents: 6, memos: 13 });
+  });
+
+  it('M5 针对用例：s17/s19 日期型 asOf 不误标过期、未被当时未生效的取代标掉（快照不变）', async () => {
+    const s17 = fixture.scenarios.find((scenario) => scenario.id === 's17');
+    expect(s17).toBeDefined();
+    const s17Params = scenarioSearchParams(s17!);
+    const s17Chunks = await searchChunksInCategories(client, s17Params);
+    const m10 = s17Chunks.find((chunk) => chunk.documentId === '44444444-4444-4444-8444-444444444410');
+    expect(m10).toBeDefined();
+    // M10 的 validUntil 是 15 日 23:59:59（北京）；日期型 asOf 的终止型比较用 asOfDayStart，
+    // 所以返回的这条仍是有效，不能按 asOf（当天 23:59:59）标 EXPIRED。
+    expect(memoStatusOf(m10!, s17Params.asOf, s17Params.asOfDayStart)).toBe('VALID');
+
+    const s19 = fixture.scenarios.find((scenario) => scenario.id === 's19');
+    expect(s19).toBeDefined();
+    const s19Params = scenarioSearchParams(s19!);
+    const s19Chunks = await searchChunksInCategories(client, s19Params);
+    const m11 = s19Chunks.find((chunk) => chunk.documentId === '44444444-4444-4444-8444-444444444411');
+    expect(m11).toBeDefined();
+    // M11 的取代发生在 15 日 12:00（北京），晚于日期型 asOfDayStart（15 日 00:00），
+    // 查询当下还没被取代；同一条在取代生效之后看才是 SUPERSEDED。
+    expect(memoStatusOf(m11!, s19Params.asOf, s19Params.asOfDayStart)).toBe('VALID');
+    const beforeSupersede = new Date('2026-12-15T03:59:59Z');
+    expect(memoStatusOf(m11!, beforeSupersede, beforeSupersede)).toBe('VALID');
+    const afterSupersede = new Date('2026-12-15T04:00:01Z');
+    expect(memoStatusOf(m11!, afterSupersede, afterSupersede)).toBe('SUPERSEDED');
   });
 });
 

@@ -122,6 +122,7 @@ function chunkRow(sourceType: 'MEMO' | 'UPLOAD', content?: string,
     memo_occurred_at: null,
     memo_updated_at: memo ? new Date('2026-12-02T00:00:00Z') : null,
     memo_superseded_by: null,
+    memo_superseded_at: null,
     memo_image_count: 0,
     has_documents: !memo,
     ...extra,
@@ -228,6 +229,14 @@ describe('备忘元数据（125 采用切片级 + 整条元数据）', () => {
     const superseded = chunkRow('MEMO', '旧联系人', {
       document_id: supersededId,
       memo_superseded_by: successorId,
+      memo_superseded_at: new Date('2026-11-01T00:00:00Z'),
+      memo_image_count: 0,
+    });
+    const futureSupersededId = '10000000-0000-4000-8000-000000000106';
+    const futureSuperseded = chunkRow('MEMO', '取代发生在查询之后', {
+      document_id: futureSupersededId,
+      memo_superseded_by: successorId,
+      memo_superseded_at: new Date('2026-12-11T00:00:00Z'),
       memo_image_count: 0,
     });
     const expiredId = '10000000-0000-4000-8000-000000000105';
@@ -239,7 +248,7 @@ describe('备忘元数据（125 采用切片级 + 整条元数据）', () => {
     const documentChunk = chunkRow('UPLOAD', '普通文档片段', {
       document_id: documentId,
     });
-    db.chunkRows = [active, superseded, expired, documentChunk];
+    db.chunkRows = [active, superseded, futureSuperseded, expired, documentChunk];
     const payload = await searchInCategories(contextWith(db), {
       question: '联系人是谁',
       knowledgeBaseIds: [DOC_KB, MEMO_KB],
@@ -265,6 +274,10 @@ describe('备忘元数据（125 采用切片级 + 整条元数据）', () => {
     const supersededChunk = payload.chunks.find((chunk) => chunk.documentId === supersededId);
     expect(supersededChunk?.status).toBe('SUPERSEDED');
     expect(supersededChunk?.supersededBy).toBe(successorId);
+    const futureChunk = payload.chunks.find((chunk) => chunk.documentId === futureSupersededId);
+    // 取代生效时点在 asOfDayStart 之后：查询时仍未取代，不能标 SUPERSEDED。
+    expect(futureChunk?.status).toBe('VALID');
+    expect(futureChunk?.supersededBy).toBe(successorId);
     const expiredChunk = payload.chunks.find((chunk) => chunk.documentId === expiredId);
     expect(expiredChunk).toMatchObject({ status: 'EXPIRED', imageCount: 1 });
 
@@ -284,14 +297,15 @@ describe('备忘元数据（125 采用切片级 + 整条元数据）', () => {
     expect(searchedCategoryIds(autoDb)).toEqual([DOC_KB, MEMO_KB]);
     expect(auto.includedMemos).toBe(true);
 
-    // asOf=2020-01-01（北京时间）：valid_until=2021 应 VALID、valid_from=2021 应 NOT_STARTED。
-    // 若状态混用墙钟（2026），两条会分别变成 EXPIRED / VALID，本测试会失败。
+    // asOf=2020-01-01（北京时间）：index 0 的 valid_until 是当天 23:59:59（北京），
+    // 按 asOfDayStart 仍是当天有效，不能误标 EXPIRED；index 1 的 valid_from=2021 应 NOT_STARTED。
+    // 若状态混用墙钟（2026）或用 asOf 而非 asOfDayStart 判终止型，会分别变成 EXPIRED/VALID。
     const db = new FakeDb();
     for (let index = 0; index < 60; index++) {
       db.chunkRows.push(chunkRow('MEMO', '固定 asOf 备忘 ' + index, {
         document_id: '10000000-0000-4000-8000-' + String(index).padStart(12, '0'),
-        memo_valid_until: index % 2 === 0 ? new Date('2021-01-01T00:00:00Z') : null,
-        memo_valid_from: index % 2 === 1 ? new Date('2021-01-01T00:00:00Z') : null,
+        memo_valid_until: index === 0 ? new Date('2020-01-01T15:59:59Z') : null,
+        memo_valid_from: index === 1 ? new Date('2021-01-01T00:00:00Z') : null,
         memo_image_count: index,
       }));
     }
@@ -304,7 +318,9 @@ describe('备忘元数据（125 采用切片级 + 整条元数据）', () => {
     });
     expect(payload.chunks).toHaveLength(50);
     expect(db.chunkCalls().at(-1)!.values[2]).toBe(50);
-    expect(payload.chunks[0]).toMatchObject({ status: 'VALID', imageCount: 0 });
+    expect(payload.chunks[0]).toMatchObject({
+      status: 'VALID', imageCount: 0, validUntil: '2020-01-01T15:59:59.000Z',
+    });
     expect(payload.chunks[1]).toMatchObject({ status: 'NOT_STARTED', imageCount: 1 });
   });
 });

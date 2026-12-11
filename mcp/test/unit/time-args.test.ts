@@ -152,4 +152,92 @@ describe('时间写法校验（18.3/D52：带时刻没有时区要拒绝）', ()
     expect(parseTimeParam('2026-12-31', 'from', 'recordedFrom')?.toISOString())
       .toBe('2026-12-30T16:00:00.000Z');
   });
+
+  it('严格拒绝斜杠、空格、宿主 Date.parse 宽松写法、无效日和 24:00/60 秒', () => {
+    for (const raw of [
+      '2026/12/31', '12/31/2026', 'December 31, 2026',
+      '2026-12-31 23:59:59Z', '2026-12-31T23:59:59 GMT+0800',
+      '2026-02-30', '2026-04-31', '2026-13-01',
+      '2026-12-31T24:00:00Z', '2026-12-31T23:59:60Z', '2026-12-31T23:59:59+08',
+    ]) {
+      expect(() => parseTimeParam(raw, 'point', 'asOf'), raw).toThrow(/asOf/);
+    }
+    expect(() => parseTimeParam('2026/12/31', 'from', 'recordedFrom')).toThrow(/不合法/);
+    expect(() => parseTimeParam('2026-02-30', 'from', 'recordedFrom')).toThrow(/不合法/);
+  });
+
+  it('显式偏移：±HH:mm 与 ±HHmm 按原值换算，毫秒截断保留三位', () => {
+    expect(parseTimeParam('2026-12-31T23:59:59+0800', 'point', 'asOf')?.toISOString())
+      .toBe('2026-12-31T15:59:59.000Z');
+    expect(parseTimeParam('2026-12-31T23:59:59.123456789Z', 'point', 'asOf')?.toISOString())
+      .toBe('2026-12-31T23:59:59.123Z');
+    expect(parseTimeParam('2026-12-31T23:59:59z', 'point', 'asOf')?.toISOString())
+      .toBe('2026-12-31T23:59:59.000Z');
+  });
+});
+
+describe('自然日边界（与 Java LocalDate.atStartOfDay 一致）', () => {
+  it('Australia/Sydney 两个 DST 日：日界按切换后的 offset，而不是固定当天 offset', () => {
+    // 2026-04-05 秋季回拨：00:00 仍是 +11，次日 00:00 已是 +10（这天 25 小时）。
+    expect(parseTimeParam('2026-04-05', 'from', 'recordedFrom', 'Australia/Sydney')?.toISOString())
+      .toBe('2026-04-04T13:00:00.000Z');
+    expect(parseTimeParam('2026-04-05', 'until', 'recordedUntil', 'Australia/Sydney')?.toISOString())
+      .toBe('2026-04-05T14:00:00.000Z');
+    // 2026-10-04 春季前拨：00:00 仍是 +10，次日 00:00 已是 +11（这天 23 小时）。
+    expect(parseTimeParam('2026-10-04', 'from', 'recordedFrom', 'Australia/Sydney')?.toISOString())
+      .toBe('2026-10-03T14:00:00.000Z');
+    expect(parseTimeParam('2026-10-04', 'until', 'recordedUntil', 'Australia/Sydney')?.toISOString())
+      .toBe('2026-10-04T13:00:00.000Z');
+    expect(parseTimeParam('2026-10-04', 'point', 'asOf', 'Australia/Sydney')?.toISOString())
+      .toBe('2026-10-04T12:59:59.000Z');
+  });
+
+  it('30 分钟偏移（Asia/Kolkata）：日界落在整点前半小时', () => {
+    expect(parseTimeParam('2026-12-10', 'from', 'recordedFrom', 'Asia/Kolkata')?.toISOString())
+      .toBe('2026-12-09T18:30:00.000Z');
+    expect(parseTimeParam('2026-12-10', 'until', 'recordedUntil', 'Asia/Kolkata')?.toISOString())
+      .toBe('2026-12-10T18:30:00.000Z');
+  });
+
+  it('跨午夜跳变（America/Santiago 2026-09-06）：00:00 不存在时落到 01:00', () => {
+    expect(parseTimeParam('2026-09-06', 'from', 'recordedFrom', 'America/Santiago')?.toISOString())
+      .toBe('2026-09-06T04:00:00.000Z');
+    expect(parseTimeParam('2026-09-06', 'until', 'recordedUntil', 'America/Santiago')?.toISOString())
+      .toBe('2026-09-07T03:00:00.000Z');
+    expect(parseTimeParam('2026-09-06', 'point', 'asOf', 'America/Santiago')?.toISOString())
+      .toBe('2026-09-07T02:59:59.000Z');
+  });
+
+  it('跨午夜跳变（America/Santiago 2026-04-05，独立审查给的 Java 对照日）', () => {
+    expect(parseTimeParam('2026-04-05', 'from', 'recordedFrom', 'America/Santiago')?.toISOString())
+      .toBe('2026-04-05T04:00:00.000Z');
+  });
+
+  it('30 分钟 DST（Australia/Lord_Howe）：两个切换日的日界各带 30 分钟偏移', () => {
+    expect(parseTimeParam('2026-04-05', 'from', 'recordedFrom', 'Australia/Lord_Howe')?.toISOString())
+      .toBe('2026-04-04T13:00:00.000Z');
+    expect(parseTimeParam('2026-04-05', 'until', 'recordedUntil', 'Australia/Lord_Howe')?.toISOString())
+      .toBe('2026-04-05T13:30:00.000Z');
+    expect(parseTimeParam('2026-10-04', 'from', 'recordedFrom', 'Australia/Lord_Howe')?.toISOString())
+      .toBe('2026-10-03T13:30:00.000Z');
+    expect(parseTimeParam('2026-10-04', 'until', 'recordedUntil', 'Australia/Lord_Howe')?.toISOString())
+      .toBe('2026-10-04T13:00:00.000Z');
+  });
+
+  it('45 分钟偏移的 DST（Pacific/Chatham 2026-09-27）', () => {
+    expect(parseTimeParam('2026-09-27', 'from', 'recordedFrom', 'Pacific/Chatham')?.toISOString())
+      .toBe('2026-09-26T11:15:00.000Z');
+    expect(parseTimeParam('2026-09-27', 'until', 'recordedUntil', 'Pacific/Chatham')?.toISOString())
+      .toBe('2026-09-27T10:15:00.000Z');
+  });
+
+  it('跨午夜跳变（America/Havana 2026-03-08）与 resolveTime 的 asOf/asOfDayStart 分轴', () => {
+    expect(parseTimeParam('2026-03-08', 'from', 'recordedFrom', 'America/Havana')?.toISOString())
+      .toBe('2026-03-08T05:00:00.000Z');
+    expect(parseTimeParam('2026-03-08', 'until', 'recordedUntil', 'America/Havana')?.toISOString())
+      .toBe('2026-03-09T04:00:00.000Z');
+    const time = resolveTime({ asOf: '2026-10-04' }, { timeZone: 'Australia/Sydney' });
+    expect(time.asOfDayStart.toISOString()).toBe('2026-10-03T14:00:00.000Z');
+    expect(time.asOf.toISOString()).toBe('2026-10-04T12:59:59.000Z');
+  });
 });

@@ -28,6 +28,8 @@ export interface RetrievedChunk {
   memoUpdatedAt: string | null;
   /** 被哪条备忘取代；值为后继备忘的文档编号（即 memoId），未取代为空。 */
   memoSupersededBy: string | null;
+  /** 取代生效时间（kb_memo.superseded_at）；状态按它与查询时间轴比较。 */
+  memoSupersededAt: string | null;
   /** 这条备忘的图片张数（FR-O2）；非备忘为 0。 */
   memoImageCount: number;
   /** 查询级标志：选中的知识库里有没有文档（决定备忘配额是否生效）。 */
@@ -95,6 +97,7 @@ WITH nearest AS MATERIALIZED (
                 THEN d.published_memo_occurred_at ELSE m.occurred_at END AS memo_occurred_at,
            m.updated_at AS memo_updated_at,
            m.superseded_by AS memo_superseded_by,
+           m.superseded_at AS memo_superseded_at,
            (SELECT COUNT(*) FROM kb_memo_image i WHERE i.document_id = d.id) AS memo_image_count,
            1 - (k.embedding <=> CAST($1 AS vector)) AS similarity
     FROM kb_chunk k
@@ -183,7 +186,7 @@ kept AS MATERIALIZED (
 SELECT kept.id, kept.document_id, kept.category_id, kept.heading_path, kept.content,
        kept.document_title, kept.category_name, kept.source_type, kept.recorded_at, kept.similarity,
        kept.document_version, kept.memo_valid_from, kept.memo_valid_until, kept.memo_occurred_at,
-       kept.memo_updated_at, kept.memo_superseded_by, kept.memo_image_count,
+       kept.memo_updated_at, kept.memo_superseded_by, kept.memo_superseded_at, kept.memo_image_count,
        (SELECT has_documents FROM scope) AS has_documents
 FROM kept
 ORDER BY similarity DESC, recorded_at DESC, id ASC`;
@@ -317,6 +320,7 @@ interface ChunkRow {
   memo_occurred_at: Date | null;
   memo_updated_at: Date | null;
   memo_superseded_by: string | null;
+  memo_superseded_at: Date | null;
   memo_image_count: string | number;
   has_documents: boolean;
 }
@@ -339,6 +343,7 @@ function mapChunkRow(row: ChunkRow): RetrievedChunk {
     occurredAt: row.memo_occurred_at === null ? null : new Date(row.memo_occurred_at).toISOString(),
     memoUpdatedAt: row.memo_updated_at === null ? null : new Date(row.memo_updated_at).toISOString(),
     memoSupersededBy: row.memo_superseded_by === null ? null : String(row.memo_superseded_by),
+    memoSupersededAt: row.memo_superseded_at === null ? null : new Date(row.memo_superseded_at).toISOString(),
     memoImageCount: Number(row.memo_image_count ?? 0),
     hasDocuments: Boolean(row.has_documents),
     facts: [],

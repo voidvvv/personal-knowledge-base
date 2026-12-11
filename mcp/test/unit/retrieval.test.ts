@@ -45,6 +45,7 @@ function chunk(rank: number, content: string, similarity: number): import('../..
     occurredAt: null,
     memoUpdatedAt: null,
     memoSupersededBy: null,
+    memoSupersededAt: null,
     memoImageCount: 0,
     hasDocuments: false,
     facts: [],

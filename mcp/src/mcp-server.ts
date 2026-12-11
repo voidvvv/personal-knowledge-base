@@ -141,27 +141,30 @@ function memoMaxOrNull(configured: number): number | null {
   return configured > 0 ? configured : null;
 }
 
-/** 17.3 顺序：已被取代 → 已过期 → 未生效 → 有效。判断基准用本次请求的 asOf，
- * 不另取墙钟；固定 asOf 的调用可复验（主应用 MemoValidity.compute 同口径）。 */
+/** 17.3 顺序：已被取代 → 已过期 → 未生效 → 有效。判断基准与检索同一条时间轴：
+ * 起算型（validFrom）用 asOf；终止型（validUntil、supersededAt）用 asOfDayStart。
+ * 取代生效时点在 asOfDayStart 之后不标 SUPERSEDED，日期型的当天有效备忘不误标 EXPIRED。
+ * 不另取墙钟，固定 asOf/asOfDayStart 的调用可复验。 */
 export function memoStatusOf(
-  chunk: Pick<RetrievedChunk, 'memoSupersededBy' | 'memoValidFrom' | 'memoValidUntil'>,
+  chunk: Pick<RetrievedChunk, 'memoSupersededBy' | 'memoSupersededAt' | 'memoValidFrom' | 'memoValidUntil'>,
   asOf: Date,
+  asOfDayStart: Date,
 ): MemoStatus {
-  if (chunk.memoSupersededBy !== null) {
+  if (chunk.memoSupersededBy !== null && chunk.memoSupersededAt !== null
+    && Date.parse(chunk.memoSupersededAt) <= asOfDayStart.getTime()) {
     return 'SUPERSEDED';
   }
-  const asOfMs = asOf.getTime();
-  if (chunk.memoValidUntil !== null && Date.parse(chunk.memoValidUntil) <= asOfMs) {
+  if (chunk.memoValidUntil !== null && Date.parse(chunk.memoValidUntil) <= asOfDayStart.getTime()) {
     return 'EXPIRED';
   }
-  if (chunk.memoValidFrom !== null && Date.parse(chunk.memoValidFrom) > asOfMs) {
+  if (chunk.memoValidFrom !== null && Date.parse(chunk.memoValidFrom) > asOf.getTime()) {
     return 'NOT_STARTED';
   }
   return 'VALID';
 }
 
 /** 工具出参：普通文档保持原切片形状；MEMO 切片补整条备忘元数据（125 推荐方案）。 */
-function toToolChunks(chunks: readonly RetrievedChunk[], asOf: Date): ToolChunk[] {
+function toToolChunks(chunks: readonly RetrievedChunk[], asOf: Date, asOfDayStart: Date): ToolChunk[] {
   return chunks.map((chunk) => {
     const base: ToolChunk = {
       rank: chunk.rank,
@@ -185,7 +188,7 @@ function toToolChunks(chunks: readonly RetrievedChunk[], asOf: Date): ToolChunk[
       updatedAt: chunk.memoUpdatedAt,
       validFrom: chunk.memoValidFrom,
       validUntil: chunk.memoValidUntil,
-      status: memoStatusOf(chunk, asOf),
+      status: memoStatusOf(chunk, asOf, asOfDayStart),
       supersededBy: chunk.memoSupersededBy,
       imageCount: chunk.memoImageCount,
     };
@@ -193,32 +196,65 @@ function toToolChunks(chunks: readonly RetrievedChunk[], asOf: Date): ToolChunk[
 }
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+// 严格 ISO 时刻：必须带 T、秒和明确的 Z 或 ±HH:mm/±HHmm 偏移；不接受空格、斜杠、无区时刻。
+const INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?([zZ]|([+-])(\d{2}):?(\d{2}))$/;
 const HAS_TIME_PART = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/;
 const HAS_ZONE_SUFFIX = /(?:[zZ]|[+-]\d{2}:?\d{2})$/;
 
-/** 把某时区的墙上时间换算成 UTC 时刻（不引入时区库；IANA 时区由运行时 Intl 负责）。 */
-function timeZoneOffsetMs(instant: Date, timeZone: string): number {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    hour12: false,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  }).formatToParts(instant);
-  const valueOf = (type: string): number => Number(parts.find((part) => part.type === type)?.value);
-  const hour = valueOf('hour') === 24 ? 0 : valueOf('hour');
-  const asUtc = Date.UTC(valueOf('year'), valueOf('month') - 1, valueOf('day'), hour, valueOf('minute'), valueOf('second'));
-  return asUtc - Math.floor(instant.getTime() / 1000) * 1000;
+const localDateFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function localDateFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = localDateFormatters.get(timeZone);
+  if (formatter === undefined) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      calendar: 'gregory',
+      numberingSystem: 'latn',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    localDateFormatters.set(timeZone, formatter);
+  }
+  return formatter;
 }
 
-function zonedWallTimeToUtc(
-  year: number, month: number, day: number, hour: number, minute: number, second: number, timeZone: string,
-): Date {
-  const wallAsUtc = Date.UTC(year, month - 1, day, hour, minute, second);
-  return new Date(wallAsUtc - timeZoneOffsetMs(new Date(wallAsUtc), timeZone));
+/** 某个 UTC 时刻在该时区的自然日（YYYY-MM-DD）。 */
+function localDateKey(instantMs: number, timeZone: string): string {
+  const parts = localDateFormatter(timeZone).formatToParts(new Date(instantMs));
+  const valueOf = (type: string): string => parts.find((part) => part.type === type)?.value ?? '';
+  return `${valueOf('year').padStart(4, '0')}-${valueOf('month')}-${valueOf('day')}`;
+}
+
+/**
+ * 与 Java LocalDate.atStartOfDay(zone) 对齐：返回该时区里目标自然日的第一个有效时刻。
+ * 不用“当天固定 offset”回推（夏令时切换日会差一小时）：以 UTC 为轴二分查找
+ * 第一个本地日期不早于目标日的时刻；DST 午夜跳变/缺失的 00:00 自然落到切换后的
+ * 第一个有效时刻（例如 Australia/Sydney 与 America/Santiago 的代表日）。
+ */
+function firstInstantOfLocalDate(year: number, month: number, day: number, timeZone: string): Date {
+  const target = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  // IANA 实际偏移在 -12 到 +14 之间；±30 小时足以让区间两端分别落在目标日前后。
+  const utcMidnight = Date.UTC(year, month - 1, day);
+  let low = utcMidnight - 30 * 3600 * 1000;
+  let high = utcMidnight + 30 * 3600 * 1000;
+  if (!(localDateKey(low, timeZone) < target) || !(localDateKey(high, timeZone) >= target)) {
+    throw new RangeError(`无法在时区 ${timeZone} 定位自然日 ${target}`);
+  }
+  while (high - low > 1) {
+    const mid = Math.floor((low + high) / 2);
+    if (localDateKey(mid, timeZone) >= target) {
+      high = mid;
+    } else {
+      low = mid;
+    }
+  }
+  return new Date(high);
+}
+
+function nextCalendarDate(year: number, month: number, day: number): [number, number, number] {
+  const next = new Date(Date.UTC(year, month - 1, day + 1));
+  return [next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate()];
 }
 
 function isValidCalendarDate(year: number, month: number, day: number): boolean {
@@ -230,7 +266,8 @@ function isValidCalendarDate(year: number, month: number, day: number): boolean 
 }
 
 function invalidTime(name: string, raw: string): ToolError {
-  return new ToolError('INVALID_PARAMS', `时间参数 ${name} 不合法：${raw}`);
+  return new ToolError('INVALID_PARAMS',
+    `时间参数 ${name} 不合法：${raw}。只接受 YYYY-MM-DD 或带 Z/±HH:mm 偏移的 ISO 时刻`);
 }
 
 function missingTimeZone(name: string, raw: string): ToolError {
@@ -239,10 +276,52 @@ function missingTimeZone(name: string, raw: string): ToolError {
     + '请写成带 Z 或 ±HH:mm 的 ISO 时刻，或只写 YYYY-MM-DD（按 MCP_MEMO_TIMEZONE 换算）');
 }
 
+/** 严格解析带时区的 ISO 时刻；不使用宿主 Date.parse 的宽松回退。 */
+function parseInstant(raw: string, name: string): Date {
+  const match = INSTANT.exec(raw);
+  if (match === null) {
+    if (HAS_TIME_PART.test(raw) && !HAS_ZONE_SUFFIX.test(raw)) {
+      throw missingTimeZone(name, raw);
+    }
+    throw invalidTime(name, raw);
+  }
+  const [, yearText, monthText, dayText, hourText, minuteText, secondText,
+    fractionText, zone, sign, offsetHourText, offsetMinuteText] = match;
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const hour = Number(hourText);
+  const minute = Number(minuteText);
+  const second = Number(secondText);
+  if (!isValidCalendarDate(year, month, day)
+    || hour > 23 || minute > 59 || second > 59) {
+    throw invalidTime(name, raw);
+  }
+  const millisecond = fractionText === undefined
+    ? 0
+    : Number((fractionText + '000').slice(0, 3));
+  let utcMs = Date.UTC(year, month - 1, day, hour, minute, second, millisecond);
+  if (zone !== 'Z' && zone !== 'z') {
+    const offsetHour = Number(offsetHourText);
+    const offsetMinute = Number(offsetMinuteText);
+    if (offsetHour > 23 || offsetMinute > 59) {
+      throw invalidTime(name, raw);
+    }
+    const offsetMs = (offsetHour * 60 + offsetMinute) * 60_000;
+    utcMs -= (sign === '+' ? 1 : -1) * offsetMs;
+  }
+  const result = new Date(utcMs);
+  if (Number.isNaN(result.getTime())) {
+    throw invalidTime(name, raw);
+  }
+  return result;
+}
+
 /**
  * 18.3/D52 时间参数解析：YYYY-MM-DD 按 MCP_MEMO_TIMEZONE 换算（作起点取当天 00:00、
- * 作终点取次日 00:00、作时间点取当天 23:59:59）；带时区的时刻按原值；带时刻无时区拒绝并
- * 指明参数名。raw 为空按“未传”处理（返回 null）。
+ * 作终点取次日 00:00、作时间点取当天 23:59:59，自然日边界与 Java LocalDate.atStartOfDay
+ * 一致）；带明确 Z/偏移的 ISO 时刻按原值；带时刻无时区、斜杠写法、无效日期和任何
+ * 宿主 Date.parse 才能接受的写法都拒绝，并指明参数名。raw 为空按“未传”处理（返回 null）。
  */
 export function parseTimeParam(raw: string | undefined, role: 'point' | 'from' | 'until',
     name: string, timeZone: string = DEFAULT_MEMO_TIMEZONE): Date | null {
@@ -254,8 +333,9 @@ export function parseTimeParam(raw: string | undefined, role: 'point' | 'from' |
     if (!isValidCalendarDate(year, month, day)) {
       throw invalidTime(name, raw);
     }
-    const dayStart = zonedWallTimeToUtc(year, month, day, 0, 0, 0, timeZone);
-    const nextDayStart = zonedWallTimeToUtc(year, month, day + 1, 0, 0, 0, timeZone);
+    const dayStart = firstInstantOfLocalDate(year, month, day, timeZone);
+    const [nextYear, nextMonth, nextDay] = nextCalendarDate(year, month, day);
+    const nextDayStart = firstInstantOfLocalDate(nextYear, nextMonth, nextDay, timeZone);
     if (role === 'until') {
       return nextDayStart;
     }
@@ -264,15 +344,7 @@ export function parseTimeParam(raw: string | undefined, role: 'point' | 'from' |
     }
     return dayStart;
   }
-  // D52 第三条：带时刻没有时区的写法有歧义，不让系统猜（如 2026-12-31T23:59:59）。
-  if (HAS_TIME_PART.test(raw) && !HAS_ZONE_SUFFIX.test(raw)) {
-    throw missingTimeZone(name, raw);
-  }
-  const parsed = Date.parse(raw);
-  if (Number.isNaN(parsed)) {
-    throw invalidTime(name, raw);
-  }
-  return new Date(parsed);
+  return parseInstant(raw, name);
 }
 
 const TIME_ARG_KEYS = [
@@ -461,7 +533,7 @@ export async function searchAutoMatch(context: ToolRequestContext, args: SearchA
     occurredUntil: time.occurredRangeUntil,
     historyMode: time.historyMode,
   });
-  return { matchedKnowledgeBases: matched, chunks: toToolChunks(chunks, time.asOf), message: null, ...response };
+  return { matchedKnowledgeBases: matched, chunks: toToolChunks(chunks, time.asOf, time.asOfDayStart), message: null, ...response };
 }
 
 export async function searchInCategories(context: ToolRequestContext, args: SearchInArgs): Promise<SearchPayload> {
@@ -501,7 +573,7 @@ export async function searchInCategories(context: ToolRequestContext, args: Sear
     historyMode: time.historyMode,
   });
   return {
-    chunks: toToolChunks(chunks, time.asOf),
+    chunks: toToolChunks(chunks, time.asOf, time.asOfDayStart),
     message: null,
     serverNow: now.toISOString(),
     serverTimezone: SERVER_TIMEZONE,
