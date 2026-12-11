@@ -202,6 +202,8 @@ powershell -ExecutionPolicy Bypass -File scripts\dev-db.ps1 up
 powershell -ExecutionPolicy Bypass -File scripts\dev-db.ps1 down
 ```
 
+这个容器一律经 dev-db 脚本启停（上面的 `sh scripts/dev-db.sh up|down` 或 `dev-db.ps1`），不要直接用 `docker compose` 起——绕过脚本时全新环境的初始化卷是空的，vector 扩展不会被建出来。
+
 起不来（比如 Exited 127）先看挂载：`docker inspect kb-dev-v2` 的 Mounts 里应该是两个具名卷（kb-dev-v2-pgdata 数据、kb-dev-v2-init 初始化脚本），不应该有指向某个工作树的路径；**不要自己删卷**（kb-dev-v2-pgdata 里是本地测试库的全部数据），拿不准就停下来问项目经理。
 
 ### v2 开发/测试各一条命令

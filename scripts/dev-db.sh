@@ -39,9 +39,9 @@ wait_healthy() {
 }
 
 # 确保初始化卷 kb-dev-v2-init 里有当前仓库的初始化脚本：
-#   卷不存在则创建（已存在时是幂等 no-op）；再用同一个镜像的一次性容器
-#   （--pull never 不拉镜像，--rm 用完即删）把工作树的 INIT_SQL 经 stdin 送进容器，
-#   在容器里比对校验和，与卷内 /vol/01-init.sql 一致就不拷，不一样或没有才拷。
+#   卷不存在则创建（已存在时是幂等 no-op）；先用一次性容器比对（卷挂只读 :ro，
+#   sha256 与 PowerShell 版统一），一致就到此为止；不一致或缺失才用第二个一次性
+#   容器（可写挂载）把工作树的 INIT_SQL 经 stdin 写进卷。
 ensure_init_volume() {
   docker volume create "$INIT_VOLUME" >/dev/null
   if [ $? -ne 0 ]; then
@@ -56,13 +56,26 @@ ensure_init_volume() {
   # 多行字符串里的 \r 会让容器内的 dash 解析失败；单行字符串不受影响。
   # entrypoint 写裸名 sh（不带前导 /）：Git Bash 的 MSYS 路径转换会把 "/bin/sh"
   # 当成宿主机路径改写成 Git 安装目录，导致一次性容器起不来；裸名不受转换影响。
+  cmp_out=$(docker run --rm -i --pull never \
+    -v "$INIT_VOLUME:/vol:ro" \
+    --entrypoint sh "$IMAGE" -c 'cat > /tmp/incoming.sql; a=$(sha256sum < /tmp/incoming.sql | cut -d" " -f1); if [ -f /vol/01-init.sql ]; then b=$(sha256sum < /vol/01-init.sql | cut -d" " -f1); else b=""; fi; if [ "$a" = "$b" ] && [ -n "$b" ]; then echo same; else echo diff; fi' < "$INIT_SQL")
+  if [ $? -ne 0 ]; then
+    echo "比对初始化卷内容失败，docker 报错见上。" >&2
+    exit 1
+  fi
+  if [ "$cmp_out" = "same" ]; then
+    echo "same"
+    return 0
+  fi
+  # 拷贝容器：只有比对不一致或卷内没有脚本时才走到这里；可写挂载，字节级写入。
   docker run --rm -i --pull never \
     -v "$INIT_VOLUME:/vol" \
-    --entrypoint sh "$IMAGE" -c 'cat > /tmp/incoming.sql; a=$(md5sum < /tmp/incoming.sql | cut -d" " -f1); if [ -f /vol/01-init.sql ]; then b=$(md5sum < /vol/01-init.sql | cut -d" " -f1); else b=""; fi; if [ "$a" = "$b" ] && [ -n "$b" ]; then echo same; else cp /tmp/incoming.sql /vol/01-init.sql && echo copied; fi' < "$INIT_SQL"
+    --entrypoint sh "$IMAGE" -c 'cat > /vol/01-init.sql' < "$INIT_SQL"
   if [ $? -ne 0 ]; then
     echo "把初始化脚本写进卷 $INIT_VOLUME 失败，docker 报错见上。" >&2
     exit 1
   fi
+  echo "copied"
 }
 
 if [ "${1:-}" = "down" ]; then

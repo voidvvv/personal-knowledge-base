@@ -5,6 +5,8 @@
 # 初始化脚本不挂工作树里的文件：挂在 Docker 管理的具名卷 kb-dev-v2-init 上，
 # 由 scripts/dev-db.sh 在启动前保证卷里是当前仓库的 deploy/init/dev-v2-init.sql——
 # 容器的启动不依赖任何一个工作树的路径。
+# 本容器一律经 dev-db 脚本启停（sh scripts/dev-db.sh up|down 或 scripts/dev-db.ps1）：
+# 不要绕过脚本直接 docker compose 起——全新环境下初始化卷是空的，vector 扩展不会被建出来。
 # 启动：sh scripts/dev-db.sh up    卸载：sh scripts/dev-db.sh down（删容器+卷+网络）。
 name: kb-dev-v2
 

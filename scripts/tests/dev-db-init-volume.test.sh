@@ -55,6 +55,15 @@ grep -Eq -- '--rm' "$DEV_DB_SH" \
   || fail "dev-db.sh 的一次性容器必须带 --rm（用完即删）"
 ok "dev-db.sh 一次性容器带 --pull never（不拉镜像）与 --rm（用完即删）"
 
+# 比对用 sha256（与 PowerShell 版统一），卷挂只读（只有拷贝容器才可写）
+grep -q 'sha256sum' "$DEV_DB_SH" || fail "dev-db.sh 比对必须用 sha256sum（与 PowerShell 版统一）"
+if grep -q 'md5sum' "$DEV_DB_SH"; then
+  fail "dev-db.sh 里仍有 md5sum（应已统一为 sha256）"
+fi
+grep -q ':/vol:ro' "$DEV_DB_SH" \
+  || fail "比对容器必须把卷挂成只读（/vol:ro），可写挂载只属于拷贝容器"
+ok "dev-db.sh 比对用 sha256sum（与 ps1 统一），比对容器挂只读卷（:ro）"
+
 # —— 3) down：compose down -v 之后必须显式删初始化卷 ——
 # compose v5 的 down -v 按「卷是否由 Compose 创建（项目标签）」过滤卷：kb-dev-v2-init
 # 由脚本 docker volume create 预建、不带项目标签，down -v 会跳过它；不显式删，
