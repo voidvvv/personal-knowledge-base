@@ -69,6 +69,21 @@ class MemoResponseAssemblerTest {
     }
 
     @Test
+    void targetPreviewTruncatesAtThirtyCharsForLongMemoContent() {
+        // 与集成用例同一条 32 字正文：期望值用测试自己的 substring，不调用产品 previewOf。
+        String content = "供应商 A 的联系人换成李工了，月底前给答复 #generate";
+        assertThat(content.length()).isGreaterThan(30);
+        when(organizeRepository.findContents(Set.of(TARGET_ID))).thenReturn(Map.of(TARGET_ID, content));
+        MemoResponse response = assembler.toResponse(view("""
+                [{"type":"supersede","state":"PENDING","targetMemoId":"%s","reason":"同一个人"}]
+                """.formatted(TARGET_ID)));
+
+        String preview = response.suggestions().get(0).path("targetPreview").asString();
+        assertThat(preview).isEqualTo(content.substring(0, 30));
+        assertThat(preview.length()).isEqualTo(30);
+    }
+
+    @Test
     void deletedTargetPreviewIsEmpty() {
         when(organizeRepository.findContents(Set.of(TARGET_ID))).thenReturn(Map.of());
         MemoResponse response = assembler.toResponse(view("""

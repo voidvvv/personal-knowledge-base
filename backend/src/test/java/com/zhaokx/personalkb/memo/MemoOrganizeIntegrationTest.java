@@ -93,7 +93,12 @@ class MemoOrganizeIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void generatesSuggestionsAfterReady() throws Exception {
-        SuggestionPair pair = createAllThreePair("供应商 A 的联系人换成李工了，月底前给答复 #generate");
+        // 产品契约：取代目标预览只取目标正文前 30 字；输入刻意超过 30 字。
+        // 期望值用测试自己的 substring 独立算出，不复用产品的 previewOf/TARGET_PREVIEW_CHARS。
+        String content = "供应商 A 的联系人换成李工了，月底前给答复 #generate";
+        int expectedPreviewChars = 30;
+        assertThat(content.length()).isGreaterThan(expectedPreviewChars);
+        SuggestionPair pair = createAllThreePair(content);
         // 候选只带同库当前有效备忘，排除自己；请求里没有别的候选
         assertThat(pair.prompt()).contains("<candidate id=\"" + pair.target() + "\"");
         assertThat(pair.prompt()).doesNotContain("<candidate id=\"" + pair.source() + "\"");
@@ -104,8 +109,9 @@ class MemoOrganizeIntegrationTest extends AbstractIntegrationTest {
         assertThat(suggestions.get(1).path("type").asString()).isEqualTo("validity");
         assertThat(suggestions.get(1).path("evidence").asString()).isEqualTo("月底前给答复");
         assertThat(suggestions.get(2).path("type").asString()).isEqualTo("supersede");
-        assertThat(suggestions.get(2).path("targetPreview").asString())
-                .isEqualTo("供应商 A 的联系人换成李工了，月底前给答复 #generate");
+        String preview = suggestions.get(2).path("targetPreview").asString();
+        assertThat(preview).isEqualTo(content.substring(0, expectedPreviewChars));
+        assertThat(preview.length()).isEqualTo(expectedPreviewChars);
         assertThat(suggestions.get(2).path("state").asString()).isEqualTo("PENDING");
 
         // 列表「待整理」记号来自建议数组的 state=PENDING
