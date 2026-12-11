@@ -40,17 +40,25 @@ export interface KnowledgeBaseSummary {
   id: string;
   name: string;
   description: string | null;
+  /** FR-O4：只数来源类型不是 MEMO 的文档行。 */
   documentCount: number;
+  /** FR-O4：来源类型是 MEMO 的行数，与主应用 17.10 的口径一致。 */
+  memoCount: number;
 }
 
 /** 16.9 候选放大：min(RAG_CANDIDATE_LIMIT × 库数, 50)。 */
 export const CANDIDATE_CAP = 50;
 
-export function candidateLimitFor(categoryCount: number, configuredLimit: number): number {
+/**
+ * 16.9 候选放大。docs/06 §2.9：带时间查一次最多 50 条，候选也要同步放大，
+ * 否则 limit=50 时内层只取 configuredLimit × 库数（默认 10）个候选，凑不满 50 条。
+ * topK 省略（0）时保持原公式，旧调用不变。
+ */
+export function candidateLimitFor(categoryCount: number, configuredLimit: number, topK = 0): number {
   if (categoryCount < 1) {
     throw new ToolError('INVALID_PARAMS', '知识库数量至少为 1');
   }
-  return Math.min(configuredLimit * categoryCount, CANDIDATE_CAP);
+  return Math.min(Math.max(configuredLimit * categoryCount, topK), CANDIDATE_CAP);
 }
 
 const SIMILARITY_DECIMALS = 6;
@@ -186,7 +194,10 @@ ORDER BY similarity DESC, id ASC`;
 
 const LIST_SQL = `
 SELECT c.id, c.name, c.description,
-       (SELECT COUNT(*) FROM kb_document d WHERE d.category_id = c.id) AS document_count
+       (SELECT COUNT(*) FROM kb_document d WHERE d.category_id = c.id
+            AND d.source_type <> 'MEMO') AS document_count,
+       (SELECT COUNT(*) FROM kb_document d WHERE d.category_id = c.id
+            AND d.source_type = 'MEMO') AS memo_count
 FROM kb_category c
 ORDER BY c.created_at ASC, c.id ASC`;
 
@@ -408,6 +419,7 @@ export async function listKnowledgeBases(client: DbClient): Promise<KnowledgeBas
       name: String(row.name),
       description: row.description === null ? null : String(row.description),
       documentCount: Number(row.document_count),
+      memoCount: Number(row.memo_count),
     }));
   } catch {
     throw new ToolError('SQL_FAILED', SQL_FAILED_MESSAGE);
@@ -419,6 +431,7 @@ interface ListRow {
   name: string;
   description: string | null;
   document_count: string;
+  memo_count: string;
 }
 
 /** 存在性校验（16.4 工具二）：一次 SQL 查出存在的 id，差集即不存在的清单。 */

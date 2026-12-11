@@ -3,8 +3,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { createDbClient, type DbClient } from '../../src/db';
-import { matchCategories, searchChunksInCategories } from '../../src/retrieval';
-import { assertLocalhostGuard, createFixtureDatabase, dropFixtureDatabase, expandToVectorLiteral, fixtureDbUrl, loadFixture, testDbUrl } from './fixture-db';
+import { listKnowledgeBases, matchCategories, searchChunksInCategories } from '../../src/retrieval';
+import { assertLocalhostGuard, assertSafeAdminDatabase, createFixtureDatabase, dropFixtureDatabase, expandToVectorLiteral, fixtureDbUrl, loadFixture, testDbUrl } from './fixture-db';
 
 const fixture = loadFixture();
 const questionsById = new Map(fixture.questions.map((q) => [q.id, q]));
@@ -168,9 +168,14 @@ function toSnapshotRow(chunk: import('../../src/retrieval').RetrievedChunk): Sna
 }
 
 describe('16.9 检索一致性契约（TS 侧直连本地夹具库）', () => {
-  it('setup 护栏：连接串 host 必须是本机', () => {
+  it('setup 护栏：连接串 host 必须是本机，管理库必须是本地 postgres', () => {
     expect(() => assertLocalhostGuard('postgres://kb_dev:pw@10.1.2.3:5433/db')).toThrow(/本机/);
     expect(() => assertLocalhostGuard(testDbUrl())).not.toThrow();
+    expect(() => assertSafeAdminDatabase('postgres://kb_dev:pw@localhost:5433/knowledge_base_dev'))
+      .toThrow(/知识库应用库/);
+    expect(() => assertSafeAdminDatabase('postgres://kb_dev:pw@localhost:5433/some_app_db'))
+      .toThrow(/postgres/);
+    expect(() => assertSafeAdminDatabase(testDbUrl())).not.toThrow();
   });
 
   it('原有 6 个场景的检索结果逐条不变（16.9 快照回归，17.6.7）', async () => {
@@ -227,6 +232,23 @@ describe('16.9 检索一致性契约（TS 侧直连本地夹具库）', () => {
       });
       expect(matched.map((m) => m.name)).toEqual(item.expectKbNames);
     }
+  });
+
+  it('列出知识库：documentCount 不含备忘，memoCount 单独给（FR-O4 / 18.8 第 12 题）', async () => {
+    const summaries = await listKnowledgeBases(client);
+    const byName = new Map(summaries.map((summary) => [summary.name, summary]));
+    // 夹具（17.6.7）：Java并发 2 文档；数据库 2 文档；生活 2 文档 + M7 一条备忘；
+    // 备忘库 0 文档 + 12 条备忘（M7 在生活库里，跟着那个库走）。
+    expect(byName.get('契约夹具-Java并发')).toMatchObject({ documentCount: 2, memoCount: 0 });
+    expect(byName.get('契约夹具-数据库')).toMatchObject({ documentCount: 2, memoCount: 0 });
+    expect(byName.get('契约夹具-生活')).toMatchObject({ documentCount: 2, memoCount: 1 });
+    expect(byName.get('契约夹具-备忘')).toMatchObject({ documentCount: 0, memoCount: 12 });
+    // 总数口径：6 篇文档 + 13 条备忘，文档数不再被备忘淹没。
+    const totals = summaries.reduce((sum, item) => ({
+      documents: sum.documents + item.documentCount,
+      memos: sum.memos + item.memoCount,
+    }), { documents: 0, memos: 0 });
+    expect(totals).toEqual({ documents: 6, memos: 13 });
   });
 });
 
