@@ -8,6 +8,7 @@ export const MESSAGES = {
   layout: {
     toggleSidebar: '折叠侧边栏',
     openNavigation: '打开导航',
+    navigation: '导航',
     workspaceLabel: '工作区',
     sideFootNote: '本地运行',
   },

@@ -953,3 +953,26 @@ button.kb-quick-card {
   white-space: nowrap;
   border: 0;
 }
+
+/* ============ F4（19.7 第 6 条）：窄屏外壳的可点目标补足 44×44 ============ */
+/* 抽屉菜单项：antd 默认行高 40px 不达标；只挂 .kb-nav-drawer 作用域，桌面侧边栏不动。
+   行内盒用 flex 撑满行高，文字保持菜单原有垂直居中。 */
+.kb-nav-drawer .kb-side-nav.ant-menu:not(.ant-menu-horizontal) .ant-menu-item {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+/* 紧凑主题切换选项：分段控件默认选项高 28px 不达标；只挂 .kb-topbar-narrow 作用域。
+   选项与内层标签同时最小 44，radio 输入是透明覆盖层本就撑满选项。 */
+.kb-topbar-narrow .kb-theme-switch .ant-segmented-item {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.kb-topbar-narrow .kb-theme-switch .ant-segmented-item-label {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}

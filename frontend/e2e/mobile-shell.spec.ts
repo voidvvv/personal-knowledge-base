@@ -73,6 +73,24 @@ test.describe('窄屏外壳（D73/FR-K14）', () => {
     expect(narrowHeight).toBe(desktopHeight)
   })
 
+  /** 跨断点实时切换（评审 F1）：宽→窄→宽两个方向形态都要对（真实浏览器真实缩放）。 */
+  test('跨断点实时切换：宽→窄→宽两个方向形态都对', async ({ page }) => {
+    // 桌面形态起家（1280×800）：固定侧边栏 + 折叠按钮。
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('/')
+    await expect(page.getByRole('button', { name: '折叠侧边栏' })).toBeVisible()
+    await expect(page.locator('aside.ant-layout-sider')).toHaveCount(1)
+    // 宽→窄：实时切到窄屏形态——汉堡在、固定侧边栏离场（F1 修复方向：变窄切窄屏）。
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(page.getByRole('button', { name: '打开导航' })).toBeVisible({ timeout: 15000 })
+    await expect(page.locator('aside.ant-layout-sider')).toHaveCount(0)
+    // 窄→宽：实时回桌面形态——折叠按钮与侧边栏回来，汉堡离场。
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await expect(page.getByRole('button', { name: '折叠侧边栏' })).toBeVisible({ timeout: 15000 })
+    await expect(page.getByRole('button', { name: '打开导航' })).toHaveCount(0)
+    await expect(page.locator('aside.ant-layout-sider')).toHaveCount(1)
+  })
+
   /** 320px（FR-K14 的下限探底）：顶栏不换行不横向滚动，标题单行省略，抽屉六项可用。 */
   test.describe('320 视口', () => {
     test.use({ viewport: { width: 320, height: 640 } })

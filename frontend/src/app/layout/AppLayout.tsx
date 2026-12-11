@@ -6,7 +6,7 @@ import { MESSAGES } from '@/i18n/zh-CN'
 import { useUiStore } from '@/stores/uiStore'
 import { ThemeSwitch } from './ThemeSwitch'
 import { SidebarContent } from './SidebarContent'
-import { resolvePageTitle } from './nav'
+import { NAV_ITEMS, resolvePageTitle } from './nav'
 import { useNarrowScreen } from './useNarrowScreen'
 
 const { Header, Sider, Content } = Layout
@@ -26,6 +26,10 @@ export function AppLayout() {
   const { pathname } = useLocation()
   const isNarrow = useNarrowScreen()
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
+
+  /** 当前页对应的导航 key（推导逻辑照改造前 AppLayout 一字不改；选中高亮 F2）。 */
+  const selectedKey = NAV_ITEMS.find((item) => item.key !== '/' && pathname.startsWith(item.key))
+    ?.key ?? '/'
 
   /** 导航项被点：窄屏先收抽屉再切页面（19.4），桌面直接切。 */
   const handleNavSelect = (key: string): void => {
@@ -62,8 +66,9 @@ export function AppLayout() {
           open={isDrawerOpen}
           onClose={() => setIsDrawerOpen(false)}
           styles={{ body: { padding: 0 } }}
+          aria-label={MESSAGES.layout.navigation}
         >
-          <SidebarContent collapsed={false} onSelect={handleNavSelect} />
+          <SidebarContent collapsed={false} onSelect={handleNavSelect} selectedKey={selectedKey} />
         </Drawer>
       </Layout>
     )
@@ -77,7 +82,7 @@ export function AppLayout() {
         collapsed={isCollapsed}
         style={{ background: 'var(--kb-color-sidebar)' }}
       >
-        <SidebarContent collapsed={isCollapsed} onSelect={handleNavSelect} />
+        <SidebarContent collapsed={isCollapsed} onSelect={handleNavSelect} selectedKey={selectedKey} />
       </Sider>
       <Layout>
         <Header className="kb-topbar">

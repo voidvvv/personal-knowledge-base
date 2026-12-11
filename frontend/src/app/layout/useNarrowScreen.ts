@@ -15,7 +15,7 @@ export function useNarrowScreen(): boolean {
   useEffect(() => {
     const mediaQueryList = window.matchMedia(SHELL_NARROW_MEDIA_QUERY)
     const handleNarrowChange = (event: MediaQueryListEvent): void => {
-      setIsNarrow(!event.matches)
+      setIsNarrow(event.matches)
     }
     mediaQueryList.addEventListener('change', handleNarrowChange)
     return () => {

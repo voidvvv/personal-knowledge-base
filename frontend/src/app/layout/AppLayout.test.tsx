@@ -109,10 +109,16 @@ describe('AppLayout 窄屏（D73/19.4）', () => {
     window.matchMedia = stub as unknown as typeof window.matchMedia
   }
 
-  /** 可派发 change 事件的桩：记录监听器，供「跨断点实时切换形态」用例触发。 */
+  /** 可派发 change 事件的桩：同一查询返回同一对象（组件初始化与 effect 注册共享监听器），
+   * 监听器记录在案供「跨断点实时切换形态」用例触发。 */
   function stubSwitchableMedia(): MediaQueryList[] {
     const lists: MediaQueryList[] = []
+    const byQuery = new Map<string, MediaQueryList>()
     const stub = (query: string): MediaQueryList => {
+      const cached = byQuery.get(query)
+      if (cached !== undefined) {
+        return cached
+      }
       const matches = query === SHELL_NARROW_MEDIA_QUERY
       const listeners: Array<(event: { matches: boolean }) => void> = []
       const list = {
@@ -133,6 +139,7 @@ describe('AppLayout 窄屏（D73/19.4）', () => {
         }
       }
       lists.push(list as unknown as MediaQueryList)
+      byQuery.set(query, list as unknown as MediaQueryList)
       return list as unknown as MediaQueryList
     }
     window.matchMedia = stub as unknown as typeof window.matchMedia
@@ -159,6 +166,8 @@ describe('AppLayout 窄屏（D73/19.4）', () => {
     for (const label of ['总览', '知识库', '文档管理', '备忘', '知识库测试', 'MCP 管理']) {
       expect(screen.getByRole('menuitem', { name: label })).toBeInTheDocument()
     }
+    // 抽屉有读屏名（评审 F3）：role=dialog、名「导航」。
+    expect(screen.getByRole('dialog', { name: '导航' })).toBeInTheDocument()
   })
 
   /** 点一项以后抽屉收起、页面切过去：本测试无 Routes，用顶栏页名（resolvePageTitle）断言切换。 */
@@ -184,19 +193,43 @@ describe('AppLayout 窄屏（D73/19.4）', () => {
     expect(document.querySelector('aside.ant-layout-sider')).not.toBeNull()
   })
 
-  /** 跨过断点实时切换形态、不刷新（19.4）：窄屏起家 → 窗口变宽 → 回到桌面形态。 */
-  it('crossingBreakpoint_switchesFormLive', async () => {
+  /** 选中高亮（评审 F2）：当前页对应菜单项带 ant-menu-item-selected（桌面侧边栏与抽屉同一逻辑）。 */
+  it('menuHighlightsCurrentPage', () => {
+    renderLayout('/memos')
+    expect(screen.getByRole('menuitem', { name: '备忘' })).toHaveClass('ant-menu-item-selected')
+    expect(screen.getByRole('menuitem', { name: '总览' })).not.toHaveClass('ant-menu-item-selected')
+  })
+
+  /**
+   * 跨断点实时切换形态、不刷新（19.4；评审 F1 修正后的语义）：
+   * 窄屏起家（窄屏查询 matches=true）→ 窗口变宽（matches 翻 false）→ 桌面形态；
+   * 再变窄（matches 翻 true）→ 回窄屏形态。两个方向各断言一次。
+   * 语义对齐真实 matchMedia：matches 指「窄屏查询当前是否命中」，不再取反。
+   */
+  it('crossingBreakpoint_switchesFormBothWays', async () => {
     const lists = stubSwitchableMedia()
     renderLayout()
     expect(screen.getByLabelText('打开导航')).toBeInTheDocument()
-    // 窗口变宽（桌面查询 matches 翻 true）：外壳实时回桌面形态，出现折叠按钮与固定侧边栏。
-    for (const list of lists) {
-      ;(list as unknown as { __fire: (matches: boolean) => void }).__fire(true)
+    const narrowList = lists.find((list) => list.media === SHELL_NARROW_MEDIA_QUERY)
+    if (narrowList === undefined) {
+      throw new Error('桩未登记外壳窄屏查询')
     }
+    const fireNarrow = (matches: boolean): void => {
+      ;(narrowList as unknown as { __fire: (matches: boolean) => void }).__fire(matches)
+    }
+    // 窄→宽：matches 翻 false → 桌面形态（折叠按钮 + 固定侧边栏，汉堡离场）。
+    fireNarrow(false)
     await waitFor(() => {
       expect(screen.getByLabelText('折叠侧边栏')).toBeInTheDocument()
     })
     expect(screen.queryByLabelText('打开导航')).toBeNull()
     expect(document.querySelector('aside.ant-layout-sider')).not.toBeNull()
+    // 宽→窄：matches 翻 true → 回窄屏形态（汉堡回来，固定侧边栏离场）。
+    fireNarrow(true)
+    await waitFor(() => {
+      expect(screen.getByLabelText('打开导航')).toBeInTheDocument()
+    })
+    expect(screen.queryByLabelText('折叠侧边栏')).toBeNull()
+    expect(document.querySelector('aside.ant-layout-sider')).toBeNull()
   })
 })
