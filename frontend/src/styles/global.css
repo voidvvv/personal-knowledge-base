@@ -1176,3 +1176,192 @@ button.kb-quick-card {
   justify-content: center;
   margin-top: 16px;
 }
+
+/* ============ 里程碑七：手机对话页（FR-N8 / 02·19.6 / D75） ============ */
+/*
+ * 窄屏形态由组件按 shell.ts 的唯一断点切换（.kb-chat-layout-narrow 类），样式侧不新增媒体查询。
+ * 桌面形态（.kb-chat-layout / .kb-chat-side / 卡片内 .kb-chat-input-zone）的规则一字不改。
+ */
+
+/* 内容区高度：100dvh 减顶栏 56 与外壳窄屏 padding 16×2；min-height:0 让消息区真正内部滚动。 */
+.kb-chat-layout-narrow {
+  height: calc(100vh - 56px - 32px);
+  height: calc(100dvh - 56px - 32px);
+  min-height: 0;
+}
+
+.kb-chat-layout-narrow .kb-chat-main {
+  min-height: 0;
+}
+
+/* 顶栏式选库触发条：整条一行，按钮本身 44×44 起，文字过长省略不撑宽。 */
+.kb-chat-narrow-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--kb-color-border);
+  flex-shrink: 0;
+}
+
+.kb-chat-narrow-trigger {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  min-height: 44px;
+  padding-left: 10px;
+}
+
+.kb-chat-narrow-trigger-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 消息区给固定输入条留位置：实测高度 + 底部间隙，再加键盘占位（visualViewport 口径）。 */
+.kb-chat-scroll-narrow {
+  padding: 12px 14px;
+  padding-bottom: calc(var(--kb-chat-input-reserve, 108px) + var(--kb-keyboard-inset, 0px));
+}
+
+/*
+ * 窄屏底部输入条：position:fixed 贴底；env(safe-area-inset-bottom) 避开 iPhone 底部横条；
+ * --kb-keyboard-inset 由 visualViewport.resize 更新，把输入条抬到键盘上沿（02·19.6 不用 window.resize）。
+ * 左右用 max(16px, env(safe-area-inset-left/right))，横屏刘海也不贴边。
+ */
+.kb-chat-input-zone-mobile {
+  position: fixed;
+  left: max(16px, env(safe-area-inset-left, 0px));
+  right: max(16px, env(safe-area-inset-right, 0px));
+  bottom: calc(var(--kb-keyboard-inset, 0px) + 8px);
+  z-index: 20;
+  background: var(--kb-color-surface);
+  border: 1px solid var(--kb-color-border);
+  border-radius: var(--kb-radius-card);
+  box-shadow: var(--kb-shadow-pop);
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+}
+
+.kb-chat-input-zone-mobile .kb-chat-input-box {
+  min-height: 44px;
+}
+
+.kb-chat-input-zone-mobile .ant-btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.kb-chat-input-zone-mobile .kb-chat-input-hint {
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+/* 消息流窄屏适配：用户气泡最宽 84vw、字号 15；助手正文允许长词换行，避免横向滚动。 */
+.kb-chat-layout-narrow .kb-msg-user-bubble {
+  max-width: min(640px, 84vw);
+  font-size: 15px;
+}
+
+.kb-chat-layout-narrow .kb-msg-assistant-body {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+/* 引用卡窄屏：操作按钮换到下一行，标题/徽标长词可断，卡片自身不横向撑开。 */
+.kb-chat-layout-narrow .kb-cite-item {
+  flex-wrap: wrap;
+}
+
+.kb-chat-layout-narrow .kb-cite-doc-title,
+.kb-chat-layout-narrow .kb-cite-type,
+.kb-chat-layout-narrow .kb-cite-kb {
+  overflow-wrap: anywhere;
+}
+
+.kb-chat-layout-narrow .kb-cite-actions {
+  flex-basis: 100%;
+  padding-left: 30px;
+}
+
+/* 底部选库面板（Drawer）：关闭按钮与每个选项 ≥44×44；面板 footer 让出底部安全区。 */
+.kb-chat-category-drawer .ant-drawer-close {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.kb-chat-category-drawer .ant-drawer-footer {
+  padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px));
+}
+
+.kb-chat-panel-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--kb-color-border);
+}
+
+.kb-chat-panel-toolbar .kb-chat-side-stats {
+  border-top: none;
+  padding-top: 0;
+}
+
+.kb-chat-category-list {
+  max-height: min(48vh, 420px);
+  overflow-y: auto;
+  padding-top: 4px;
+}
+
+.kb-chat-category-row.ant-checkbox-wrapper {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 2px;
+  gap: 8px;
+}
+
+.kb-chat-category-row .ant-checkbox + span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.kb-chat-category-name {
+  font-size: 14px;
+  color: var(--kb-color-heading);
+  overflow-wrap: anywhere;
+}
+
+.kb-chat-category-meta {
+  font-size: 12px;
+  color: var(--kb-color-text-faint);
+}
+
+.kb-chat-category-empty {
+  padding: 24px 0;
+  text-align: center;
+  color: var(--kb-color-text-secondary);
+}
+
+.kb-chat-panel-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kb-chat-panel-footer .ant-btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.kb-chat-panel-done {
+  min-width: 96px;
+}

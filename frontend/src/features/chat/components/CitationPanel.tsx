@@ -61,7 +61,9 @@ function citationTimeText(citation: ChatCitation): string {
     : MESSAGES.chat.citeDocTime.replace('{date}', date)
 }
 
-/** 17.6.6 引用来源卡片 + FR-N6 类型/时间标注。缩略图与点进备忘详情属里程碑四，本批不做。 */
+/** 17.6.6 引用来源卡片 + FR-N6 类型/时间标注 + FR-N8 备忘可点进详情。
+ * 备忘引用跳 /memos/:id（M4 详情路由），文档引用仍跳 /documents 切片深链接；
+ * 已删除来源（documentExists=false）只显示快照提示、不给跳转；缩略图依赖 M6 图片字段，留 M6。 */
 export function CitationPanel({ citations, timeFilter }: {
   citations: readonly ChatCitation[]
   timeFilter?: ChatTimeFilter | null
@@ -83,7 +85,8 @@ export function CitationPanel({ citations, timeFilter }: {
         <span>{MESSAGES.chat.citationsTitle.replace('{n}', String(citations.length))}</span>
       </div>
       {citations.map((citation) => {
-        const typeBadgeText = citation.sourceType === MEMO_SOURCE_TYPE
+        const isMemo = citation.sourceType === MEMO_SOURCE_TYPE
+        const typeBadgeText = isMemo
           ? MESSAGES.chat.citeBadgeMemo
           : MESSAGES.chat.citeBadgeDocument
         return (
@@ -94,7 +97,7 @@ export function CitationPanel({ citations, timeFilter }: {
               <span className="kb-cite-doc-title">{citation.documentTitle}</span>
               <span
                 className="kb-cite-type"
-                data-testid={citation.sourceType === MEMO_SOURCE_TYPE ? 'citation-type-memo' : 'citation-type-document'}
+                data-testid={isMemo ? 'citation-type-memo' : 'citation-type-document'}
               >
                 <span className="kb-cite-type-dot" aria-hidden="true" />
                 {typeBadgeText}
@@ -121,20 +124,26 @@ export function CitationPanel({ citations, timeFilter }: {
             {/* 裁决八（docs/06 §2.8）：对话的引用卡暂不放事实——接口字段（ChatCitation.facts）照旧带着，MCP 侧要用；等事实的界面定了再议。 */}
             {citation.documentExists === false && (
               <div className="kb-cite-deleted" data-testid="citation-deleted-hint">
-                {MESSAGES.chat.documentDeleted}
+                {isMemo ? MESSAGES.chat.memoDeleted : MESSAGES.chat.documentDeleted}
               </div>
             )}
           </div>
           {citation.documentExists !== false && (
             <div className="kb-cite-actions">
+              {/* FR-N8：引用里的备忘可点进详情（/memos/:id）；文档引用仍跳文档页的切片深链接。 */}
               <Button
                 type="link"
                 size="small"
                 onClick={() => {
-                  navigate(`/documents?documentId=${citation.documentId}&chunkId=${citation.chunkId}`)
+                  if (isMemo) {
+                    navigate(`/memos/${citation.documentId}`)
+                  } else {
+                    navigate(`/documents?documentId=${citation.documentId}&chunkId=${citation.chunkId}`)
+                  }
                 }}
+                data-testid={isMemo ? 'citation-memo-link' : 'citation-doc-link'}
               >
-                {MESSAGES.chat.jumpToChunk}
+                {isMemo ? MESSAGES.chat.jumpToMemo : MESSAGES.chat.jumpToChunk}
               </Button>
             </div>
           )}
