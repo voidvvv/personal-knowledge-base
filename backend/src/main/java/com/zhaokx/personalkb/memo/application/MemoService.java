@@ -10,6 +10,7 @@ import com.zhaokx.personalkb.document.domain.DocumentStatus;
 import com.zhaokx.personalkb.document.domain.SourceType;
 import com.zhaokx.personalkb.memo.domain.Memo;
 import com.zhaokx.personalkb.memo.domain.MemoKind;
+import com.zhaokx.personalkb.memo.domain.MemoOrganizeRepository;
 import com.zhaokx.personalkb.memo.domain.MemoOrganizeStatus;
 import com.zhaokx.personalkb.memo.domain.MemoRepository;
 import com.zhaokx.personalkb.memo.domain.MemoView;
@@ -41,14 +42,17 @@ public class MemoService {
     private final MemoContentValidator contentValidator;
     private final IngestionWorker worker;
     private final MemoImageService memoImageService;
+    private final MemoOrganizeRepository organizeRepository;
 
     public MemoService(MemoRepository memoRepository, DocumentRepository documentRepository,
-            MemoProperties memoProperties, IngestionWorker worker, MemoImageService memoImageService) {
+            MemoProperties memoProperties, IngestionWorker worker, MemoImageService memoImageService,
+            MemoOrganizeRepository organizeRepository) {
         this.memoRepository = memoRepository;
         this.documentRepository = documentRepository;
         this.contentValidator = new MemoContentValidator(memoProperties);
         this.worker = worker;
         this.memoImageService = memoImageService;
+        this.organizeRepository = organizeRepository;
     }
 
     /**
@@ -110,6 +114,9 @@ public class MemoService {
         // docs/05 §2.3 评审批次：不在这里删旧切片。旧切片属于最后已发布版本，继续服务到
         // 新切片在后台入库里原子切换（published_ingest_revision）；失败时旧版本仍可检索。
         memoRepository.updateBody(id, content, kind, validFrom, validUntil, occurredAt);
+        // 17.8.1：修改以后上一次的建议作废——清空建议、状态回 NONE；新的向量化 READY 后重新整理。
+        // 旧的在途整理结果由 version 守卫丢弃（结果落库要求 d.version 仍是触发时的版本）。
+        organizeRepository.clear(id);
         enqueueAfterCommit(id);
         return requireMemoView(id);
     }
@@ -132,6 +139,18 @@ public class MemoService {
         memoRepository.lockScope(current.categoryId());
         MemoContentValidator.requireValidFromBeforeValidUntil(validFrom, validUntil);
         memoRepository.updateValidity(id, validFrom, validUntil);
+        return requireMemoView(id);
+    }
+
+    /**
+     * 17.8.4 采纳类别：只写 kind，不递增版本、不重新向量化、不改检索、不写事实。
+     * 走专用更新而不是 update 全量替换，避免把正文/时间/发布边界一起动掉。
+     */
+    @Transactional
+    public MemoView updateKind(UUID id, MemoKind kind) {
+        MemoView current = requireMemoView(id);
+        memoRepository.lockScope(current.categoryId());
+        organizeRepository.updateKind(id, kind);
         return requireMemoView(id);
     }
 

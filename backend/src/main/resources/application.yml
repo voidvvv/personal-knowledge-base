@@ -94,6 +94,10 @@ app:
     image-max-bytes: ${MEMO_IMAGE_MAX_BYTES:10485760}
     max-images-per-memo: ${MEMO_MAX_IMAGES_PER_MEMO:9}
     image-min-free-bytes: ${MEMO_IMAGE_MIN_FREE_BYTES:1073741824}
+    # 17.8/17.11 写入时整理建议：生产默认打开；测试 profile 在 application-mock.yml 里单独关闭。
+    organize-enabled: ${MEMO_ORGANIZE_ENABLED:true}
+    organize-similar-count: ${MEMO_ORGANIZE_SIMILAR_COUNT:3}
+    organize-timeout-seconds: ${MEMO_ORGANIZE_TIMEOUT_SECONDS:30}
   ingest:
     max-file-size-mb: ${INGEST_MAX_FILE_SIZE_MB:20}
     max-files-per-request: ${INGEST_MAX_FILES_PER_REQUEST:5}

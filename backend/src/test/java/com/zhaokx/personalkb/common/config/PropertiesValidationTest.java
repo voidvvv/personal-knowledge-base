@@ -78,14 +78,27 @@ class PropertiesValidationTest {
 
     @Test
     void memoImageValues_mustBePositive() {
-        assertThatThrownBy(() -> new MemoProperties(4000, 0, 9, 1073741824L))
+        assertThatThrownBy(() -> new MemoProperties(4000, 0, 9, 1073741824L, true, 3, 30))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("MEMO_IMAGE_MAX_BYTES");
-        assertThatThrownBy(() -> new MemoProperties(4000, 10485760L, 0, 1073741824L))
+        assertThatThrownBy(() -> new MemoProperties(4000, 10485760L, 0, 1073741824L, true, 3, 30))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("MEMO_MAX_IMAGES_PER_MEMO");
-        assertThatThrownBy(() -> new MemoProperties(4000, 10485760L, 9, 0))
+        assertThatThrownBy(() -> new MemoProperties(4000, 10485760L, 9, 0, true, 3, 30))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("MEMO_IMAGE_MIN_FREE_BYTES");
+    }
+
+    @Test
+    void memoOrganizeValues_mustBeInRange() {
+        assertThatThrownBy(() -> new MemoProperties(4000, 10485760L, 9, 1073741824L, true, 0, 30))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("MEMO_ORGANIZE_SIMILAR_COUNT");
+        assertThatThrownBy(() -> new MemoProperties(4000, 10485760L, 9, 1073741824L, true, 11, 30))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("MEMO_ORGANIZE_SIMILAR_COUNT");
+        assertThatThrownBy(() -> new MemoProperties(4000, 10485760L, 9, 1073741824L, true, 3, 0))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("MEMO_ORGANIZE_TIMEOUT_SECONDS");
     }
 }

@@ -20,6 +20,7 @@ import {
   useCreateMemo, useDeleteMemo, useInfiniteMemos, useMemoDetail, useRetryMemoIngest,
 } from '@/features/memo/hooks'
 import type { Memo, MemoImage } from '@/features/memo/schemas'
+import { hasPendingSuggestion } from '@/features/memo/schemas'
 import { useDelayedDelete } from '@/features/memo/useDelayedDelete'
 
 const t = MESSAGES.memo
@@ -450,7 +451,8 @@ export default function MemosPage() {
                 text={t.detail.processing[processing as keyof typeof t.detail.processing] ?? processing}
               />
             )}
-            {memo.organizeStatus === 'PENDING' && <SoftBadge tone="neutral" text={list.suggestPending} />}
+            {/* 17.8.3：列表记号看建议数组里是否有 state=PENDING；organizeStatus=PENDING 是任务状态，不是「有建议」 */}
+            {hasPendingSuggestion(memo) && <SoftBadge tone="neutral" text={list.suggestPending} />}
           </div>
         </Link>
         <div

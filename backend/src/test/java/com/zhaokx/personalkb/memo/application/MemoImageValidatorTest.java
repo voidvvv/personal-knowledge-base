@@ -29,7 +29,7 @@ class MemoImageValidatorTest {
     };
 
     private final MemoImageValidator validator = new MemoImageValidator(
-            new MemoProperties(4000, 1000, 9, 1073741824));
+            new MemoProperties(4000, 1000, 9, 1073741824, true, 3, 30));
 
     @Test
     void whitelistTypes_detectedByMagic_pass() {

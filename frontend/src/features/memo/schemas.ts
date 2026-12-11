@@ -14,6 +14,24 @@ export const memoImageSchema = z.object({
 
 export type MemoImage = z.infer<typeof memoImageSchema>
 
+/** 17.8.3 一项整理建议：三类共用，未用到的字段为空；state 由采纳/忽略改写。 */
+export const memoSuggestionSchema = z.object({
+  type: z.enum(['kind', 'validity', 'supersede']),
+  state: z.enum(['PENDING', 'ADOPTED', 'IGNORED']),
+  value: z.string().nullable().optional(),
+  validFrom: z.string().nullable().optional(),
+  validUntil: z.string().nullable().optional(),
+  evidence: z.string().nullable().optional(),
+  targetMemoId: z.uuid().nullable().optional(),
+  /** 目标正文前 30 字；目标已删除时后端给空串。 */
+  targetPreview: z.string().nullable().optional(),
+  reason: z.string().nullable().optional(),
+})
+
+export type MemoSuggestion = z.infer<typeof memoSuggestionSchema>
+
+export type MemoSuggestionType = MemoSuggestion['type']
+
 export const memoSchema = z.object({
   id: z.uuid(),
   categoryId: z.uuid(),
@@ -35,12 +53,18 @@ export const memoSchema = z.object({
   errorMessage: z.string().nullable(),
   chunkCount: z.number(),
   organizeStatus: z.string(),
-  suggestions: z.unknown(),
+  /** 17.8.3：空/旧数据缺字段时按空数组处理，保持数组语义。 */
+  suggestions: z.array(memoSuggestionSchema).optional().default([]),
   /** V18/20.5：列表、详情、保存与修改的响应都带；旧接口夹具缺失时按空数组处理。 */
   images: z.array(memoImageSchema).optional(),
 })
 
 export type Memo = z.infer<typeof memoSchema>
+
+/** 列表「待整理」记号看建议项自己的 state，不看 organizeStatus（那是整理任务状态）。 */
+export function hasPendingSuggestion(memo: Pick<Memo, 'suggestions'>): boolean {
+  return (memo.suggestions ?? []).some((suggestion) => suggestion.state === 'PENDING')
+}
 
 export const memoPageSchema = pageSchema(memoSchema)
 

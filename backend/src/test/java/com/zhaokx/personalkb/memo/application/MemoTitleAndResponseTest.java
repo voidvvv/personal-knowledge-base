@@ -30,7 +30,7 @@ class MemoTitleAndResponseTest {
 
     @Test
     void contentValidator_blankAndOverlongRejected() {
-        MemoContentValidator validator = new MemoContentValidator(new MemoProperties(10, 10485760, 9, 1073741824));
+        MemoContentValidator validator = new MemoContentValidator(new MemoProperties(10, 10485760, 9, 1073741824, true, 3, 30));
         assertThatThrownBy(() -> validator.requireValidContent("   ", false))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("请求参数不合法");
@@ -42,7 +42,7 @@ class MemoTitleAndResponseTest {
     /** 17.4.1「规则同保存」：有图片时空正文合法（存空串），没有图片时空正文拒绝。 */
     @Test
     void contentValidator_blankAllowedOnlyWithImages() {
-        MemoContentValidator validator = new MemoContentValidator(new MemoProperties(10, 10485760, 9, 1073741824));
+        MemoContentValidator validator = new MemoContentValidator(new MemoProperties(10, 10485760, 9, 1073741824, true, 3, 30));
         assertThatThrownBy(() -> validator.requireValidContent("   ", false))
                 .isInstanceOf(ApiException.class);
         assertThat(validator.requireValidContent(null, true)).isEmpty();

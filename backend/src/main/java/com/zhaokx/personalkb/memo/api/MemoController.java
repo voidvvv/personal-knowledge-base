@@ -10,6 +10,7 @@ import com.zhaokx.personalkb.document.domain.DocumentStatus;
 import com.zhaokx.personalkb.memo.application.MemoImageService;
 import com.zhaokx.personalkb.memo.application.MemoQueryService;
 import com.zhaokx.personalkb.memo.application.MemoService;
+import com.zhaokx.personalkb.memo.application.MemoSuggestionService;
 import com.zhaokx.personalkb.memo.domain.MemoKind;
 import com.zhaokx.personalkb.memo.domain.MemoQuery;
 import com.zhaokx.personalkb.memo.domain.MemoSort;
@@ -54,12 +55,14 @@ public class MemoController {
     private final MemoService memoService;
     private final MemoQueryService queryService;
     private final MemoResponseAssembler responseAssembler;
+    private final MemoSuggestionService suggestionService;
 
     public MemoController(MemoService memoService, MemoQueryService queryService,
-            MemoResponseAssembler responseAssembler) {
+            MemoResponseAssembler responseAssembler, MemoSuggestionService suggestionService) {
         this.memoService = memoService;
         this.queryService = queryService;
         this.responseAssembler = responseAssembler;
+        this.suggestionService = suggestionService;
     }
 
     /** 17.4.1 保存（JSON 收法，现有调用方兼容）：成功返回 201，processingStatus 为 PENDING。 */
@@ -182,6 +185,26 @@ public class MemoController {
     @DeleteMapping("/{id}/supersede")
     public ApiResponse<MemoResponse> unsupersede(@PathVariable UUID id, HttpServletRequest request) {
         return ApiResponse.ok(responseAssembler.toResponse(memoService.unsupersede(id)), requestId(request));
+    }
+
+    /**
+     * 17.8.4 采纳一项整理建议：type 取 kind / validity / supersede，成功返回 200 和更新后的备忘对象。
+     * type 不存在或没有这一类建议 404；已采纳/忽略过 409 MEMO_SUGGESTION_CONFLICT；
+     * 采纳取代复核不过 409 MEMO_SUPERSEDE_CONFLICT。
+     */
+    @PostMapping("/{id}/suggestions/{type}/adopt")
+    public ApiResponse<MemoResponse> adoptSuggestion(@PathVariable UUID id, @PathVariable String type,
+            HttpServletRequest request) {
+        return ApiResponse.ok(responseAssembler.toResponse(suggestionService.adopt(id, type)),
+                requestId(request));
+    }
+
+    /** 17.8.4 忽略一项整理建议：只标该项已忽略，备忘本身不变。 */
+    @PostMapping("/{id}/suggestions/{type}/ignore")
+    public ApiResponse<MemoResponse> ignoreSuggestion(@PathVariable UUID id, @PathVariable String type,
+            HttpServletRequest request) {
+        return ApiResponse.ok(responseAssembler.toResponse(suggestionService.ignore(id, type)),
+                requestId(request));
     }
 
     // ---------- 公共 ----------

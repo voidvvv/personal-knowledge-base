@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  adoptMemoSuggestion,
   appendMemoImages,
   confirmFact,
   createFact,
@@ -11,6 +12,7 @@ import {
   fetchFacts,
   fetchMemo,
   fetchMemos,
+  ignoreMemoSuggestion,
   invalidateMemo,
   MEMO_SAVE_TIMEOUT_MS,
   memoImageUrl,
@@ -129,6 +131,13 @@ describe('memo api', () => {
     expect(url).not.toContain('keyword=')
   })
 
+  it('fetchMemos_sendsPendingSuggestionFilter', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse({ items: [], total: 0, page: 1, limit: 50 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await fetchMemos({ pendingSuggestion: true })
+    expect(String(fetchMock.mock.calls[0][0])).toContain('pendingSuggestion=true')
+  })
+
   it('fetchMemo_getsDetail', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(memoSample))
     vi.stubGlobal('fetch', fetchMock)
@@ -203,6 +212,19 @@ describe('memo api', () => {
     await unsupersedeMemo(MEMO_ID)
     expect((fetchMock.mock.calls[0][1] as RequestInit).method).toBe('DELETE')
     expect(String(fetchMock.mock.calls[0][0])).toContain(`/memos/${MEMO_ID}/supersede`)
+  })
+
+  it('adoptAndIgnoreSuggestion_postTypeScopedPaths', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(memoSample))
+      .mockResolvedValueOnce(jsonResponse(memoSample))
+    vi.stubGlobal('fetch', fetchMock)
+    await adoptMemoSuggestion(MEMO_ID, 'validity')
+    await ignoreMemoSuggestion(MEMO_ID, 'supersede')
+    expect((fetchMock.mock.calls[0][1] as RequestInit).method).toBe('POST')
+    expect(String(fetchMock.mock.calls[0][0])).toContain(`/memos/${MEMO_ID}/suggestions/validity/adopt`)
+    expect((fetchMock.mock.calls[1][1] as RequestInit).method).toBe('POST')
+    expect(String(fetchMock.mock.calls[1][0])).toContain(`/memos/${MEMO_ID}/suggestions/supersede/ignore`)
   })
 
   it('memoImageUrl_buildsRawByteUrl', () => {

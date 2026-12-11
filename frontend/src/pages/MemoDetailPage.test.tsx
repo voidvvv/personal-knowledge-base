@@ -8,9 +8,11 @@ import { formatBeijingDateTime } from '@/shared/format/time'
 import { renderWithProviders } from '@/test/utils'
 import MemoDetailPage from './MemoDetailPage'
 import {
+  useAdoptMemoSuggestion,
   useAppendMemoImages,
   useDeleteMemo,
   useDeleteMemoImage,
+  useIgnoreMemoSuggestion,
   useInvalidateMemo,
   useMemoDetail,
   useMemos,
@@ -40,6 +42,8 @@ vi.mock('@/features/memo/hooks', () => ({
   useRetryMemoIngest: vi.fn(),
   useDeleteMemo: vi.fn(),
   useMemos: vi.fn(),
+  useAdoptMemoSuggestion: vi.fn(),
+  useIgnoreMemoSuggestion: vi.fn(),
 }))
 
 vi.mock('@/features/memo/image', () => ({
@@ -122,6 +126,8 @@ let appendMutate: ReturnType<typeof vi.fn>
 let deleteImageMutate: ReturnType<typeof vi.fn>
 let retryMutate: ReturnType<typeof vi.fn>
 let deleteMutate: ReturnType<typeof vi.fn>
+let adoptSuggestionMutate: ReturnType<typeof vi.fn>
+let ignoreSuggestionMutate: ReturnType<typeof vi.fn>
 let refetch: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
@@ -135,6 +141,8 @@ beforeEach(() => {
   deleteImageMutate = vi.fn()
   retryMutate = vi.fn()
   deleteMutate = vi.fn()
+  adoptSuggestionMutate = vi.fn()
+  ignoreSuggestionMutate = vi.fn()
   refetch = vi.fn()
 
   vi.mocked(useMemoDetail).mockReturnValue({
@@ -149,6 +157,8 @@ beforeEach(() => {
   vi.mocked(useDeleteMemoImage).mockReturnValue(mutation(deleteImageMutate) as never)
   vi.mocked(useRetryMemoIngest).mockReturnValue(mutation(retryMutate) as never)
   vi.mocked(useDeleteMemo).mockReturnValue(mutation(deleteMutate) as never)
+  vi.mocked(useAdoptMemoSuggestion).mockReturnValue(mutation(adoptSuggestionMutate) as never)
+  vi.mocked(useIgnoreMemoSuggestion).mockReturnValue(mutation(ignoreSuggestionMutate) as never)
   vi.mocked(useMemos).mockReturnValue({
     data: { items: [candidate], total: 1, page: 1, limit: 100 },
     isLoading: false,
@@ -660,6 +670,147 @@ describe('MemoDetailPage 返回入口', () => {
     expect(wrapper).not.toBeNull()
     expect((wrapper as HTMLElement).style.maxWidth).toBe('720px')
     expect((wrapper as HTMLElement).style.width).toBe('100%')
+  })
+})
+
+describe('MemoDetailPage 整理建议', () => {
+  const suggestionItems = [
+    { type: 'kind', state: 'PENDING', value: 'FACT' },
+    {
+      type: 'validity',
+      state: 'PENDING',
+      validFrom: null,
+      validUntil: '2026-12-31T15:59:59Z',
+      evidence: '月底前给答复',
+    },
+    {
+      type: 'supersede',
+      state: 'PENDING',
+      targetMemoId: CANDIDATE_ID,
+      targetPreview: '候选备忘正文，用来展示取代目标',
+      reason: '写的是同一个人',
+    },
+  ]
+
+  function renderWithSuggestions(extra: Record<string, unknown> = {}) {
+    vi.mocked(useMemoDetail).mockReturnValue({
+      data: { ...memo, organizeStatus: 'SUCCEEDED', suggestions: suggestionItems, ...extra },
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch,
+    } as never)
+    return renderDetail()
+  }
+
+  it('展示类别、期限依据原文与取代目标正文', () => {
+    renderWithSuggestions()
+    expect(screen.getByText(t.suggestions.title)).toBeInTheDocument()
+    expect(screen.getByText(t.suggestions.kindValue.replace('{kind}', '事实'))).toBeInTheDocument()
+    expect(screen.getByText(`${t.suggestions.evidence}：月底前给答复`)).toBeInTheDocument()
+    expect(screen.getByText(`${t.suggestions.target}：候选备忘正文，用来展示取代目标`)).toBeInTheDocument()
+    expect(screen.getByText(`${t.suggestions.reason}：写的是同一个人`)).toBeInTheDocument()
+  })
+
+  it('采纳与忽略分别调用接口并提示成功', async () => {
+    const user = userEvent.setup()
+    adoptSuggestionMutate.mockImplementation((_args, options: MutationOptions) => options.onSuccess?.())
+    ignoreSuggestionMutate.mockImplementation((_args, options: MutationOptions) => options.onSuccess?.())
+    renderWithSuggestions()
+
+    await user.click(screen.getByTestId('memo-suggestion-adopt-kind'))
+    expect(adoptSuggestionMutate).toHaveBeenCalledWith(
+      { id: MEMO_ID, type: 'kind' }, expect.anything(),
+    )
+    expect(messageMocks.success).toHaveBeenCalledWith(t.suggestions.adoptSuccess)
+
+    await user.click(screen.getByTestId('memo-suggestion-ignore-validity'))
+    expect(ignoreSuggestionMutate).toHaveBeenCalledWith(
+      { id: MEMO_ID, type: 'validity' }, expect.anything(),
+    )
+    expect(messageMocks.success).toHaveBeenCalledWith(t.suggestions.ignoreSuccess)
+  })
+
+  it('采纳取代冲突显示目标被删除/取代的可读文案，建议保持待处理', async () => {
+    const user = userEvent.setup()
+    adoptSuggestionMutate.mockImplementation((_args, options: MutationOptions) => {
+      options.onError?.(new ApiError(409, 'MEMO_SUPERSEDE_CONFLICT', 'conflict', null, null))
+    })
+    renderWithSuggestions()
+    await user.click(screen.getByTestId('memo-suggestion-adopt-supersede'))
+    expect(screen.getByText(t.suggestions.supersedeConflict)).toBeInTheDocument()
+    expect(screen.getByTestId('memo-suggestion-supersede')).toBeInTheDocument()
+    expect(refetch).toHaveBeenCalled()
+  })
+
+  it('已处理过的建议冲突显示通用冲突文案', async () => {
+    const user = userEvent.setup()
+    adoptSuggestionMutate.mockImplementation((_args, options: MutationOptions) => {
+      options.onError?.(new ApiError(409, 'MEMO_SUGGESTION_CONFLICT', 'conflict', null, null))
+    })
+    renderWithSuggestions()
+    await user.click(screen.getByTestId('memo-suggestion-adopt-kind'))
+    expect(screen.getByText(t.suggestions.conflict)).toBeInTheDocument()
+  })
+
+  it('其他失败显示通用文案', async () => {
+    const user = userEvent.setup()
+    ignoreSuggestionMutate.mockImplementation((_args, options: MutationOptions) => {
+      options.onError?.(new Error('boom'))
+    })
+    renderWithSuggestions()
+    await user.click(screen.getByTestId('memo-suggestion-ignore-kind'))
+    expect(screen.getByText(t.suggestions.actionFailed)).toBeInTheDocument()
+  })
+
+  it('整理中、整理失败、无建议给轻提示，不弹错误框（FR-L4）', () => {
+    vi.mocked(useMemoDetail).mockReturnValue({
+      data: { ...memo, organizeStatus: 'PENDING', suggestions: [] },
+      isLoading: false, isError: false, error: null, refetch,
+    } as never)
+    const pendingView = renderDetail()
+    expect(screen.getByTestId('memo-suggestions-processing')).toHaveTextContent(t.suggestions.processing)
+    pendingView.unmount()
+
+    vi.mocked(useMemoDetail).mockReturnValue({
+      data: { ...memo, organizeStatus: 'FAILED', suggestions: [] },
+      isLoading: false, isError: false, error: null, refetch,
+    } as never)
+    const failedView = renderDetail()
+    expect(screen.getByTestId('memo-suggestions-failed')).toHaveTextContent(t.suggestions.failed)
+    expect(messageMocks.error).not.toHaveBeenCalled()
+    failedView.unmount()
+
+    vi.mocked(useMemoDetail).mockReturnValue({
+      data: { ...memo, organizeStatus: 'NO_SUGGESTION', suggestions: [] },
+      isLoading: false, isError: false, error: null, refetch,
+    } as never)
+    renderDetail()
+    expect(screen.getByTestId('memo-suggestions-none')).toHaveTextContent(t.suggestions.none)
+  })
+
+  it('建议已全部处理（ADOPTED/IGNORED）后不再显示建议区', () => {
+    vi.mocked(useMemoDetail).mockReturnValue({
+      data: {
+        ...memo,
+        organizeStatus: 'SUCCEEDED',
+        suggestions: [
+          { type: 'kind', state: 'ADOPTED', value: 'FACT' },
+          { type: 'validity', state: 'IGNORED', validUntil: '2026-12-31T15:59:59Z', evidence: '月底前给答复' },
+        ],
+      },
+      isLoading: false, isError: false, error: null, refetch,
+    } as never)
+    renderDetail()
+    expect(screen.queryByTestId('memo-suggestions')).toBeNull()
+  })
+
+  it('采纳中按钮禁用', () => {
+    adoptSuggestionMutate.mockImplementation(() => undefined)
+    vi.mocked(useAdoptMemoSuggestion).mockReturnValue({ mutate: adoptSuggestionMutate, isPending: true } as never)
+    renderWithSuggestions()
+    expect(screen.getByTestId('memo-suggestion-adopt-kind')).toBeDisabled()
+    expect(screen.getByTestId('memo-suggestion-ignore-kind')).toBeDisabled()
   })
 })
 

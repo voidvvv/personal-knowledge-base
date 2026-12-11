@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { retryDocument } from '@/features/document/api'
 import {
+  adoptMemoSuggestion,
   appendMemoImages,
   deleteMemo,
   deleteMemoImage,
@@ -12,6 +13,7 @@ import {
   fetchFacts,
   fetchMemo,
   fetchMemos,
+  ignoreMemoSuggestion,
   invalidateMemo,
   setMemoValidity,
   supersedeMemo,
@@ -20,6 +22,7 @@ import {
   type FactInput,
   type FactQuery,
   type MemoListParams,
+  type MemoSuggestionType,
   type MemoValidityInput,
 } from './api'
 
@@ -30,12 +33,19 @@ export function memoDetailQueryKey(id: string) {
   return [MEMOS_KEY, MEMO_DETAIL_KEY, id] as const
 }
 
-/** 详情轮询：入库中每 3 秒刷新一次，完成/失败后停止。 */
+/**
+ * 详情轮询：入库中每 3 秒刷新一次；入库完成以后整理建议还在跑（organizeStatus=PENDING）时
+ * 继续刷新，直到 SUCCEEDED/NO_SUGGESTION/FAILED，否则建议永远不出现。
+ */
 export function memoRefetchInterval(
-  query: { state: { data?: { processingStatus?: string | null } } },
+  query: { state: { data?: { processingStatus?: string | null; organizeStatus?: string | null } } },
 ): number | false {
-  const status = query.state.data?.processingStatus
-  return status === 'PENDING' || status === 'PROCESSING' ? 3000 : false
+  const data = query.state.data
+  if (data === undefined) {
+    return false
+  }
+  const ingesting = data.processingStatus === 'PENDING' || data.processingStatus === 'PROCESSING'
+  return ingesting || data.organizeStatus === 'PENDING' ? 3000 : false
 }
 
 export function useMemoDetail(id: string) {
@@ -153,6 +163,32 @@ export function useUnsupersedeMemo() {
   return useMutation({
     mutationFn: unsupersedeMemo,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [MEMOS_KEY] }),
+  })
+}
+
+/** 17.8.4 采纳建议：返回更新后的备忘，立即写回详情缓存并失效列表。 */
+export function useAdoptMemoSuggestion() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (args: { id: string; type: MemoSuggestionType }) =>
+      adoptMemoSuggestion(args.id, args.type),
+    onSuccess: (memo) => {
+      queryClient.setQueryData(memoDetailQueryKey(memo.id), memo)
+      void queryClient.invalidateQueries({ queryKey: [MEMOS_KEY] })
+    },
+  })
+}
+
+/** 17.8.4 忽略建议：返回更新后的备忘，立即写回详情缓存并失效列表。 */
+export function useIgnoreMemoSuggestion() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (args: { id: string; type: MemoSuggestionType }) =>
+      ignoreMemoSuggestion(args.id, args.type),
+    onSuccess: (memo) => {
+      queryClient.setQueryData(memoDetailQueryKey(memo.id), memo)
+      void queryClient.invalidateQueries({ queryKey: [MEMOS_KEY] })
+    },
   })
 }
 
