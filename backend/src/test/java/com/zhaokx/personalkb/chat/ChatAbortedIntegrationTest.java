@@ -29,9 +29,16 @@ class ChatAbortedIntegrationTest extends ChatIntegrationBase {
     private ChatOrchestrationService orchestration;
     @Autowired
     private ChatMessageQueryService messageQueryService;
+    @Autowired
+    private org.springframework.jdbc.core.simple.JdbcClient jdbc;
 
     @Test
     void clientDisconnect_stopsUpstream_savesAbortedWithin5s() throws Exception {
+        // docs/05 §3 起零命中不再调用生成模型；这条用例验的是「调用中用户断开」，先种一份能命中的资料
+        com.zhaokx.personalkb.chat.support.ChatTestFixtures.seedDocument(jdbc,
+                UUID.fromString(categoryId), "入职指南",
+                new String[][] {{com.zhaokx.personalkb.chat.support.ChatTestFixtures.KEYWORD_ONBOARDING,
+                    "入职当天先到人事部报到。"}});
         ScriptedChatGateway gateway = ChatTestFixturesConfig.CHAT_GATEWAY;
         gateway.slowModeLatch = new CountDownLatch(1);
         DisconnectingSink sink = new DisconnectingSink();
@@ -58,7 +65,7 @@ class ChatAbortedIntegrationTest extends ChatIntegrationBase {
         volatile Runnable abortAction;
 
         @Override
-        public void sendSources(List<RetrievedChunk> sources) {
+        public void sendSources(List<RetrievedChunk> sources, com.zhaokx.personalkb.chat.application.ChatSink.TimeFilter timeFilter) {
             sourcesSent.countDown();
         }
 

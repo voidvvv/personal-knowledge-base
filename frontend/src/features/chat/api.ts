@@ -1,6 +1,11 @@
 import { z } from 'zod'
 import { request } from '@/shared/api/client'
-import { chatSessionSchema, chatMessagePageSchema, chatMessageSchema } from './schemas'
+import {
+  chatSessionSchema,
+  chatMessagePageSchema,
+  chatMessageSchema,
+  memoImageSummarySchema,
+} from './schemas'
 
 /**
  * 7.7/16.11 会话 API：categoryIds 为 1-10 个知识库 id 的数组。
@@ -27,6 +32,11 @@ export async function sendMessageNonStream(sessionId: string, question: string) 
     method: 'POST',
     body: JSON.stringify({ question }),
   })
+}
+
+/** FR-N6：只对 citation 里现存 MEMO id 懒加载的最小图片发现；已删备忘后端 404。 */
+export async function fetchCitationImages(memoId: string) {
+  return request(z.array(memoImageSummarySchema), `/memos/${memoId}/images`)
 }
 
 export interface SessionMessages {

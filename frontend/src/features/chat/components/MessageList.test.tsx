@@ -29,6 +29,7 @@ describe('MessageList 渲染安全', () => {
           documentExists,
         },
       ],
+      timeFilter: null,
     },
   ]
 
@@ -60,13 +61,25 @@ describe('MessageList M5B 流萤结构（16.13.6）', () => {
     errorMessage: null,
     usage: null,
     citations: [],
+      timeFilter: null,
   }
+
+  it('markdownList_rendersListItemWithCitationMark', () => {
+    renderWithProviders(
+      <MessageList
+        messages={[{ ...baseMessage, content: '- 第一项[1]\n- 第二项' }]}
+        onRetry={() => {}}
+      />,
+    )
+    expect(screen.getByText('第一项')).toBeInTheDocument()
+    expect(screen.getByText('1')).toHaveClass('kb-cite-mark')
+  })
 
   it('userBubble_usesFireflyGradientBubble', () => {
     renderWithProviders(
       <MessageList
         messages={[
-          { id: 'u1', role: 'USER', content: '离线模式哪一周发布？', status: 'COMPLETE', errorMessage: null, usage: null, citations: [] },
+          { id: 'u1', role: 'USER', content: '离线模式哪一周发布？', status: 'COMPLETE', errorMessage: null, usage: null, citations: [], timeFilter: null },
           baseMessage,
         ]}
         onRetry={() => {}}
@@ -104,6 +117,7 @@ describe('MessageList 助手头像名称行（裁决 2）', () => {
     errorMessage: null,
     usage: null,
     citations: [],
+      timeFilter: null,
   }
 
   it('assistantHeadRow_brandAvatarAndNameScopeLine', () => {

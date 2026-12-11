@@ -44,6 +44,7 @@ export function CategoryTable(props: CategoryTableProps) {
       ),
     },
     { title: MESSAGES.kb.columns.documentCount, dataIndex: 'documentCount', width: 90, onCell: CELL_NUM },
+    { title: MESSAGES.kb.columns.memoCount, dataIndex: 'memoCount', width: 90, onCell: CELL_NUM },
     {
       title: MESSAGES.kb.columns.createdAt,
       dataIndex: 'createdAt',

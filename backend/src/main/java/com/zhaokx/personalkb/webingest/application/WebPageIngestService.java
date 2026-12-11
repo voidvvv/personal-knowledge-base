@@ -90,6 +90,10 @@ public class WebPageIngestService {
 
     private WebPageIngestResult storeOrUpdate(UUID categoryId, URI normalizedUrl, FetchedTarget target,
             String sha256, ExtractedWebPage extracted) {
+        documentRepository.lockCategory(categoryId);
+        if (!documentRepository.categoryExists(categoryId)) {
+            throw new ApiException(ErrorCode.NOT_FOUND, "知识库不存在");
+        }
         Optional<Document> existing = documentRepository.findWebByCategoryAndUrl(
                 categoryId, normalizedUrl.toASCIIString());
         if (existing.isPresent() && sha256.equals(existing.get().contentSha256())) {

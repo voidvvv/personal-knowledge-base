@@ -3,7 +3,7 @@ import { askAndWaitAnswer, cleanupByPrefix, cleanupCategory, createCategory, upl
 
 /**
  * 主题三态 e2e（16.13.9 步骤 3）：切换立即生效不刷新、记住选择、跟随系统实时跟随；
- * 切主题→测试页提问→切页→菜单 5 项齐全（MCP 管理页并入，交接提醒已由 M4 落地）。数据自建自清（前缀 E2E-THEME）。
+ * 切主题→测试页提问→切页→菜单六项齐全（MCP 管理页并入，交接提醒已由 M4 落地；备忘项随 v3 六项导航）。数据自建自清（前缀 E2E-THEME）。
  */
 const PREFIX = 'E2E-THEME'
 
@@ -77,7 +77,7 @@ test.describe('主题三态（M5A）', () => {
       ]) {
         await page.getByRole('menuitem', { name: nav.label, exact: true }).click()
         await expect(page.getByRole('heading', { name: nav.heading, exact: true })).toBeVisible({ timeout: 15000 })
-        for (const item of ['总览', '知识库', '文档管理', '知识库测试', 'MCP 管理']) {
+        for (const item of ['总览', '知识库', '文档管理', '备忘', '知识库测试', 'MCP 管理']) {
           await expect(page.getByRole('menuitem', { name: item, exact: true })).toBeVisible({ timeout: 15000 })
         }
       }

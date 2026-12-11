@@ -102,7 +102,7 @@ async function dispatchProtocol(request: Request, env: Parameters<typeof parseCo
     ctx: ExecutionContext, config: ReturnType<typeof parseConfig>, cors: Record<string, string>, tokenLabel: string): Promise<Response> {
   const connectionString = connectionStringOf(env);
   const client = createDbClient(connectionString);
-  const embed = createEmbedClient(env.ZAI_API_KEY);
+  const embed = createEmbedClient(env.ZAI_API_KEY, config.embeddingModel, config.embeddingDimensions);
   const handler = createMcpHandler(() => createKbMcpServer({
     client,
     clientEnd: () => client.end(),

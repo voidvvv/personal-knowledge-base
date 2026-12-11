@@ -1,6 +1,20 @@
 # mock profile：无需任何密钥，模型由 llm.mock 的两个确定性假实现提供（10.5）。
 # 本地启动：PowerShell 用 .\mvnw.cmd spring-boot:run '-Dspring-boot.run.profiles=mock'（PS 5.1 的 -D 参数必须加引号）；CMD 用 mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=mock
 # 部署脚本不允许激活这个 profile。
+#
+# 17.8 测试隔离：mock 假对话模型只回显输入，不能当整理建议用；这里默认关闭整理建议，
+# 避免既有集成测试/本地联调凭空产生模型调用。模块 L 的专用测试用
+# @SpringBootTest(properties = "app.memo.organize-enabled=true") 单独打开。
+app:
+  memo:
+    organize-enabled: false
+    # 里程碑六图片识别：mock 默认关闭，避免既有集成测试在保存/追加图片后
+    # 被后台识别线程改掉 rec_state 断言。模块 M 的专用测试用 properties 单独打开；
+    # mock profile 另配假的视觉模型（llm.mock.MockVisionGateway）。
+    vision:
+      enabled: false
+      orphan-cleanup-enabled: false
+
 logging:
   level:
     com.zhaokx.personalkb: INFO

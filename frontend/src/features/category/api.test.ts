@@ -10,6 +10,7 @@ const sample = {
   documentCount: 0,
   descriptionPresent: false,
   readyDocumentCount: 0,
+  memoCount: 0,
   chunkCount: 0,
   version: 0,
   createdAt: '2026-12-05T02:00:00Z',

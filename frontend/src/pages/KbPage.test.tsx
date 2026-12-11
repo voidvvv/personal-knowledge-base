@@ -22,6 +22,7 @@ const sample: Category = {
   documentCount: 3,
   descriptionPresent: true,
   readyDocumentCount: 2,
+  memoCount: 2,
   chunkCount: 100,
   version: 1,
   createdAt: '2026-12-05T02:00:00Z',
@@ -66,7 +67,7 @@ describe('KbPage', () => {
   it('deleteNonEmpty_secondConfirm_offersForceDelete', async () => {
     mockPage([sample])
     vi.mocked(deleteCategory).mockRejectedValueOnce(
-      new ApiError(409, 'CATEGORY_NOT_EMPTY', '该知识库包含 2 个文档、1 个会话，无法直接删除；确认后将连同这些内容一起删除', null, null),
+      new ApiError(409, 'CATEGORY_NOT_EMPTY', '该知识库包含 2 个文档、1 条备忘、1 个会话，无法直接删除；确认后将连同这些内容一起删除', null, null),
     )
     vi.mocked(deleteCategory).mockResolvedValueOnce(undefined)
     renderPage()
@@ -79,11 +80,27 @@ describe('KbPage', () => {
     })
   })
 
+  /** 17.10 第 9 行：强删确认文案如实显示后端给的文档数、备忘数、会话数。 */
+  it('forceDeleteConfirm_showsBackendCountsVerbatim', async () => {
+    mockPage([sample])
+    vi.mocked(deleteCategory).mockRejectedValueOnce(
+      new ApiError(409, 'CATEGORY_NOT_EMPTY', '该知识库包含 3 个文档、5 条备忘、1 个会话，无法直接删除；确认后将连同这些内容一起删除', null, null),
+    )
+    renderPage()
+    await screen.findByText('技术文档')
+    await userEvent.click(screen.getByRole('button', { name: /删\s*除/ }))
+    await userEvent.click(await screen.findByRole('button', { name: '确认删除' }))
+    const content = await screen.findByText((_, element) =>
+      element?.tagName === 'DIV' && element.className === 'ant-modal-confirm-content' &&
+      (element.textContent ?? '').includes('3 个文档、5 条备忘、1 个会话'))
+    expect(content).toBeInTheDocument()
+  })
+
   it('forceDelete_failure_showsErrorAndKeepsFlowOpen', async () => {
     mockPage([sample])
     // 第一次（非 force）触发 CATEGORY_NOT_EMPTY 进入强删确认；第二次（force）失败
     vi.mocked(deleteCategory).mockRejectedValueOnce(
-      new ApiError(409, 'CATEGORY_NOT_EMPTY', '该知识库包含 2 个文档、1 个会话，无法直接删除；确认后将连同这些内容一起删除', null, null),
+      new ApiError(409, 'CATEGORY_NOT_EMPTY', '该知识库包含 2 个文档、0 条备忘、1 个会话，无法直接删除；确认后将连同这些内容一起删除', null, null),
     )
     vi.mocked(deleteCategory).mockRejectedValueOnce(
       new ApiError(500, 'INTERNAL_ERROR', '服务器内部错误', null, null),

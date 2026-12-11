@@ -30,8 +30,16 @@ class ArchitectureTest {
                 .should().dependOnClassesThat(). resideInAnyPackage("..webingest..", "..chat..");
         rule.allowEmptyShould(true).check(CLASSES);
         ArchRule rule2 = noClasses().that().resideInAPackage("..document..")
-                .should().dependOnClassesThat(). resideInAnyPackage("..category..", "..webingest..", "..chat..");
+                .should().dependOnClassesThat(). resideInAnyPackage("..category..", "..webingest..", "..chat..", "..memo..");
         rule2.allowEmptyShould(true).check(CLASSES);
+    }
+
+    /** 20.2：memo 依赖 document（SPI 与用例接口），不依赖 category/webingest/chat；document 不依赖 memo。 */
+    @Test
+    void memo_dependsOnlyOnDocumentAndCommon() {
+        ArchRule rule = noClasses().that().resideInAPackage("..memo..")
+                .should().dependOnClassesThat(). resideInAnyPackage("..category..", "..webingest..", "..chat..");
+        rule.allowEmptyShould(true).check(CLASSES);
     }
 
     @Test
@@ -40,7 +48,7 @@ class ArchitectureTest {
                 .should().dependOnClassesThat(). resideInAnyPackage("..category..", "..chat..");
         rule.allowEmptyShould(true).check(CLASSES);
         ArchRule rule2 = noClasses().that().resideInAPackage("..chat..")
-                .should().dependOnClassesThat(). resideInAnyPackage("..category..", "..webingest..");
+                .should().dependOnClassesThat(). resideInAnyPackage("..category..", "..webingest..", "..memo..");
         rule2.allowEmptyShould(true).check(CLASSES);
     }
 

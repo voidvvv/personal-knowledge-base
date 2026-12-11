@@ -47,6 +47,7 @@ public class DocumentUploadService {
 
     @Transactional
     public List<UploadOutcome> upload(UUID categoryId, List<UploadFile> files) {
+        documentRepository.lockCategory(categoryId);
         requireCategory(categoryId);
         if (files.isEmpty()) {
             throw new ApiException(ErrorCode.BAD_REQUEST, "至少需要 1 个文件");

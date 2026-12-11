@@ -26,7 +26,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * 7.4 知识库类型业务逻辑。事务边界在 application 层（12.2）。
  * 16.10：描述必填（空白即校验失败，上限 200 不变）；创建/修改在事务提交后向量化描述
  * 并写入 kb_category_embedding（embed 失败：创建不回滚、修改删旧向量行，均记 warning）。
- * force 删除：级联删除由外键完成；原始文件在事务提交后经 document 模块的清理接口删除。
+ * force 删除：先清理备忘，再级联；原始文件在事务提交后经 document 模块的清理接口删除。
  */
 @Service
 public class CategoryService {
@@ -62,7 +62,7 @@ public class CategoryService {
             throw new ApiException(ErrorCode.CATEGORY_NAME_DUPLICATE, DUPLICATE_PREFIX + name + "”已存在");
         }
         var id = UUID.randomUUID();
-        repository.insert(new Category(id, name, description, 0, 0, 0, 0, null, null));
+        repository.insert(new Category(id, name, description, 0, 0, 0, 0, 0, null, null));
         embedAfterCommit(id, description, false);
         return repository.findById(id).orElseThrow(() -> new IllegalStateException("创建后读取知识库失败: " + id));
     }
@@ -110,10 +110,11 @@ public class CategoryService {
 
     @Transactional
     public void delete(UUID id, boolean force) {
+        documentCleanupPort.lockCategory(id);
         var category = get(id);
         List<String> storageKeys = List.of();
         if (force) {
-            storageKeys = documentCleanupPort.findStorageKeys(id);
+            storageKeys = documentCleanupPort.prepareCategoryDeletion(id);
         } else {
             var usage = repository.usageOf(id);
             if (usage.isNotEmpty()) {
@@ -141,7 +142,9 @@ public class CategoryService {
     }
 
     private static String notEmptyMessage(CategoryUsage usage) {
+        // 17.10 第 9 行：确认文案同时给出文档数与备忘数
         return "该知识库包含 " + usage.documentCount() + " 个文档、"
+                + usage.memoCount() + " 条备忘、"
                 + usage.sessionCount() + " 个会话，无法直接删除；确认后将连同这些内容一起删除";
     }
 

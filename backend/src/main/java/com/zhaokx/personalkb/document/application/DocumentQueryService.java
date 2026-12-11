@@ -86,11 +86,16 @@ public class DocumentQueryService {
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "切片向量不存在"));
     }
 
+    /**
+     * 17.10 第 2 行 相似切片：默认带有效性条件；includeInvalid=true 时无效备忘也返回
+     * 并带备忘状态信息。不套阈值、不做备忘限额、不做时间解析。
+     */
     @Transactional(readOnly = true)
-    public List<ChunkRepository.SimilarChunk> similarOf(UUID chunkId, int limit) {
+    public List<ChunkRepository.SimilarChunk> similarOf(UUID chunkId, int limit, boolean includeInvalid) {
         Chunk chunk = requireChunk(chunkId);
         return chunkRepository.searchSimilar(chunk.categoryId(), chunkRepository.loadVector(chunkId)
-                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "切片向量不存在")), chunkId, limit);
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "切片向量不存在")),
+                chunkId, limit, includeInvalid, java.time.Instant.now());
     }
 
     /** 原始文件字节（7.5 下载端点，排障与测试用）。 */

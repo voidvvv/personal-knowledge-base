@@ -45,14 +45,15 @@ public class ChunkController {
     public ApiResponse<List<SimilarChunkResponse>> similar(
             @PathVariable UUID id,
             @RequestParam(defaultValue = "5") int limit,
+            @RequestParam(defaultValue = "false") boolean includeInvalid,
             HttpServletRequest request) {
         if (limit < 1 || limit > MAX_SIMILAR_LIMIT) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, VALIDATION_MESSAGE,
                     List.of(new FieldError("limit", "limit 取值 1 到 " + MAX_SIMILAR_LIMIT)));
         }
-        List<ChunkRepository.SimilarChunk> similar = queryService.similarOf(id, limit);
+        List<ChunkRepository.SimilarChunk> similar = queryService.similarOf(id, limit, includeInvalid);
         List<SimilarChunkResponse> responses = similar.stream()
-                .map(item -> new SimilarChunkResponse(ChunkResponse.from(item.chunk()), item.similarity()))
+                .map(SimilarChunkResponse::from)
                 .toList();
         return ApiResponse.ok(responses, requestId(request));
     }

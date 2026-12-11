@@ -1,9 +1,11 @@
 package com.zhaokx.personalkb.document.infrastructure;
 
+import com.zhaokx.personalkb.document.domain.CategoryDocumentKey;
 import com.zhaokx.personalkb.document.domain.Document;
 import com.zhaokx.personalkb.document.domain.DocumentQuery;
 import com.zhaokx.personalkb.document.domain.DocumentRepository;
 import com.zhaokx.personalkb.document.domain.DocumentSort;
+import com.zhaokx.personalkb.document.domain.SourceType;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -107,27 +109,32 @@ public class JdbcDocumentRepository implements DocumentRepository {
     }
 
     @Override
-    public boolean claimPending(UUID id) {
-        int affected = jdbcClient.sql("""
+    public Optional<DocumentRepository.Claim> claimPending(UUID id) {
+        return jdbcClient.sql("""
                 UPDATE kb_document
                 SET status = 'PROCESSING', processing_attempts = processing_attempts + 1, updated_at = now()
                 WHERE id = :id AND status = 'PENDING'
+                RETURNING processing_attempts, ingest_revision
                 """)
                 .param("id", id)
-                .update();
-        return affected == 1;
+                .query((rs, rowNum) -> new DocumentRepository.Claim(id, rs.getInt("processing_attempts"),
+                        rs.getInt("ingest_revision")))
+                .optional();
     }
 
     @Override
-    public boolean markFailed(UUID id, int expectedAttempts, String errorCode, String errorMessage) {
+    public boolean markFailed(UUID id, int expectedAttempts, int expectedRevision, String errorCode,
+            String errorMessage) {
         int affected = jdbcClient.sql("""
                 UPDATE kb_document
                 SET status = 'FAILED', error_code = :errorCode, error_message = :errorMessage,
                     processed_at = now(), updated_at = now()
                 WHERE id = :id AND status = 'PROCESSING' AND processing_attempts = :expectedAttempts
+                  AND ingest_revision = :expectedRevision
                 """)
                 .param("id", id)
                 .param("expectedAttempts", expectedAttempts)
+                .param("expectedRevision", expectedRevision)
                 .param("errorCode", errorCode)
                 .param("errorMessage", errorMessage)
                 .update();
@@ -161,18 +168,41 @@ public class JdbcDocumentRepository implements DocumentRepository {
     }
 
     @Override
-    public boolean markReady(UUID id, int expectedAttempts, long charCount, long chunkCount,
+    public boolean isPendingWithRevisionNewerThan(UUID id, int comparedRevision) {
+        Boolean exists = jdbcClient.sql("""
+                SELECT EXISTS (
+                    SELECT 1 FROM kb_document
+                    WHERE id = :id AND status = 'PENDING' AND ingest_revision > :comparedRevision
+                )
+                """)
+                .param("id", id)
+                .param("comparedRevision", comparedRevision)
+                .query(Boolean.class)
+                .single();
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
+    public boolean markReady(UUID id, int expectedAttempts, int expectedRevision, long charCount, long chunkCount,
             String embeddingModel, int embeddingDimensions) {
         int affected = jdbcClient.sql("""
                 UPDATE kb_document
                 SET status = 'READY', error_code = NULL, error_message = NULL,
                     char_count = :charCount, chunk_count = :chunkCount,
                     embedding_model = :embeddingModel, embedding_dimensions = :embeddingDimensions,
+                    published_ingest_revision = :expectedRevision,
+                    published_title = title, published_version = version,
+                    published_memo_kind = (SELECT kind FROM kb_memo WHERE document_id = :id),
+                    published_memo_valid_from = (SELECT valid_from FROM kb_memo WHERE document_id = :id),
+                    published_memo_valid_until = (SELECT valid_until FROM kb_memo WHERE document_id = :id),
+                    published_memo_occurred_at = (SELECT occurred_at FROM kb_memo WHERE document_id = :id),
                     processed_at = now(), updated_at = now()
                 WHERE id = :id AND status = 'PROCESSING' AND processing_attempts = :expectedAttempts
+                  AND ingest_revision = :expectedRevision
                 """)
                 .param("id", id)
                 .param("expectedAttempts", expectedAttempts)
+                .param("expectedRevision", expectedRevision)
                 .param("charCount", charCount)
                 .param("chunkCount", chunkCount)
                 .param("embeddingModel", embeddingModel)
@@ -182,28 +212,42 @@ public class JdbcDocumentRepository implements DocumentRepository {
     }
 
     @Override
-    public boolean refreshProcessingHeartbeat(UUID id, int expectedAttempts) {
+    public boolean refreshProcessingHeartbeat(UUID id, int expectedAttempts, int expectedRevision) {
         int affected = jdbcClient.sql("""
                 UPDATE kb_document
                 SET updated_at = now()
                 WHERE id = :id AND status = 'PROCESSING' AND processing_attempts = :expectedAttempts
+                  AND ingest_revision = :expectedRevision
                 """)
                 .param("id", id)
                 .param("expectedAttempts", expectedAttempts)
+                .param("expectedRevision", expectedRevision)
                 .update();
         return affected == 1;
     }
 
     @Override
-    public void deleteById(UUID id) {
-        jdbcClient.sql("DELETE FROM kb_document WHERE id = :id")
+    public void lockCategory(UUID categoryId) {
+        jdbcClient.sql("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))")
+                .param("key", categoryId.toString())
+                .query((rs, rowNum) -> 1)
+                .single();
+    }
+
+    @Override
+    public boolean deleteMemoDocument(UUID id) {
+        return jdbcClient.sql("SELECT delete_memo_document(:id)")
                 .param("id", id)
-                .update();
+                .query(Boolean.class)
+                .single();
     }
 
     @Override
     public boolean deleteIfNotProcessing(UUID id) {
-        int affected = jdbcClient.sql("DELETE FROM kb_document WHERE id = :id AND status <> 'PROCESSING'")
+        int affected = jdbcClient.sql("""
+                DELETE FROM kb_document WHERE id = :id
+                  AND source_type <> 'MEMO' AND status <> 'PROCESSING'
+                """)
                 .param("id", id)
                 .update();
         return affected == 1;
@@ -217,6 +261,15 @@ public class JdbcDocumentRepository implements DocumentRepository {
                 WHERE status = 'PROCESSING' AND updated_at < now() - make_interval(mins => :staleMinutes)
                 """)
                 .param("staleMinutes", staleMinutes)
+                .update();
+    }
+
+    @Override
+    public int resetProcessingForRestart() {
+        return jdbcClient.sql("""
+                UPDATE kb_document SET status = 'PENDING', updated_at = now()
+                WHERE status = 'PROCESSING'
+                """)
                 .update();
     }
 
@@ -242,12 +295,18 @@ public class JdbcDocumentRepository implements DocumentRepository {
     }
 
     @Override
-    public List<String> findStorageKeysByCategory(UUID categoryId) {
-        return jdbcClient.sql(
-                "SELECT storage_key FROM kb_document WHERE category_id = :categoryId AND storage_key IS NOT NULL")
+    public List<CategoryDocumentKey> findCategoryDocumentKeys(UUID categoryId) {
+        // Same document-ID ordering as citation writers. Lock documents before
+        // the category cascade, so a final ingestion transaction can finish first.
+        List<CategoryDocumentKey> documents = jdbcClient.sql("""
+                SELECT id, source_type, storage_key FROM kb_document
+                WHERE category_id = :categoryId ORDER BY id FOR UPDATE
+                """)
                 .param("categoryId", categoryId)
-                .query(String.class)
+                .query((rs, rowNum) -> new CategoryDocumentKey(rs.getObject("id", UUID.class),
+                        SourceType.valueOf(rs.getString("source_type")), rs.getString("storage_key")))
                 .list();
+        return List.copyOf(documents);
     }
 
     @Override
@@ -283,7 +342,8 @@ public class JdbcDocumentRepository implements DocumentRepository {
                 SET title = :title, final_url = :finalUrl, file_size = :fileSize,
                     content_sha256 = :contentSha256, status = 'PENDING',
                     error_code = NULL, error_message = NULL,
-                    processing_attempts = 0, processed_at = NULL, updated_at = now()
+                    processing_attempts = 0, ingest_revision = ingest_revision + 1,
+                    processed_at = NULL, updated_at = now()
                 WHERE id = :id
                 """)
                 .param("id", id)
@@ -308,6 +368,27 @@ public class JdbcDocumentRepository implements DocumentRepository {
                 .update();
     }
 
+    @Override
+    public boolean prepareMemoReindex(UUID id) {
+        int affected = jdbcClient.sql("""
+                UPDATE kb_document
+                SET status = 'PENDING', error_code = NULL, error_message = NULL,
+                    processing_attempts = 0, ingest_revision = ingest_revision + 1,
+                    updated_at = now()
+                WHERE id = :id AND source_type = 'MEMO'
+                """)
+                .param("id", id)
+                .update();
+        return affected == 1;
+    }
+
+    @Override
+    public List<String> findAllStorageKeys() {
+        return jdbcClient.sql("SELECT storage_key FROM kb_document WHERE storage_key IS NOT NULL")
+                .query(String.class)
+                .list();
+    }
+
     /** 动态筛选条件的拼接（全部命名参数，值走 params）。 */
     private record FilterSql(String where, java.util.Map<String, Object> params) {
 
@@ -321,6 +402,9 @@ public class JdbcDocumentRepository implements DocumentRepository {
             if (query.sourceType() != null) {
                 conditions.add("source_type = :sourceType");
                 params.put("sourceType", query.sourceType().name());
+            } else {
+                // 17.10 第 6 行：文档列表不带来源类型时不含备忘（D33 统计口径）
+                conditions.add("source_type <> 'MEMO'");
             }
             if (query.status() != null) {
                 conditions.add(SUPPORTED_STATUS_COLUMN + " = :status");

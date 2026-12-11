@@ -673,6 +673,18 @@ body {
   flex: 1;
 }
 
+/* FR-N6：带图备忘引用的缩略图（由现存 MEMO id 懒加载；已删引用不请求、不渲染）。 */
+.kb-cite-thumb {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--kb-color-border);
+  background: var(--kb-color-fill);
+  display: block;
+  margin-bottom: 4px;
+}
+
 .kb-cite-doc {
   font-size: 13px;
   color: var(--kb-color-heading);
@@ -721,6 +733,45 @@ body {
 .kb-cite-actions {
   flex-shrink: 0;
   padding-top: 2px;
+}
+
+/* ============ 17.6.6/FR-N6 引用类型徽标、时间行与时间筛选横幅 ============ */
+.kb-cite-type {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--kb-color-link);
+  background: var(--kb-color-primary-soft);
+  border-radius: 999px;
+  padding: 0 7px;
+  height: 18px;
+  margin-left: 8px;
+  vertical-align: 1px;
+}
+
+.kb-cite-type-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.kb-cite-time {
+  font-size: 12px;
+  color: var(--kb-color-text-secondary);
+  margin-top: 2px;
+}
+
+.kb-cite-timefilter {
+  font-size: 12px;
+  color: var(--kb-color-link);
+  background: var(--kb-color-primary-soft);
+  border-radius: 6px;
+  padding: 4px 10px;
+  margin-bottom: 8px;
+  display: inline-block;
 }
 
 /* ============ 16.13.6 输入条：圆角 14 胶囊，聚焦主色描边 + 3px 主色浅底光环 ============ */
@@ -844,4 +895,485 @@ button.kb-quick-card {
   font-family: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+/* ============ 19.4 窄屏外壳：抽屉导航面板（断点唯一常量在 src/app/layout/shell.ts，样式侧无媒体查询） ============ */
+/* 窄屏抽屉面板底色跟侧边栏令牌，内部沿用桌面侧边栏的同一套类（kb-brand / kb-side-nav / kb-side-foot）。 */
+.kb-nav-drawer .ant-drawer-section {
+  background: var(--kb-color-sidebar);
+}
+
+.kb-nav-drawer .ant-drawer-body {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 抽屉里的菜单沿用桌面侧边栏规则：菜单占满剩余高度（Sider 内容列排布同款）。 */
+.kb-nav-drawer .kb-side-nav {
+  flex: 1;
+}
+
+/* ============ 19.7 第 6 条 触控尺寸公共约定（D72；备忘页面批次套用，本批先用在外壳汉堡按钮） ============ */
+/*
+ * 用法（19.7 第 6 条：点击目标 ≥44×44、按钮间隔 ≥8px；整行可点由页面把可点区域做成整行）：
+ * - 可点控件（按钮、入口行）：加 .kb-touch-target —— 最小 44×44 像素；
+ * - 并排按钮的容器：加 .kb-touch-row —— flex + 8px 间距（var(--kb-space)），满足按钮之间 ≥8px；
+ * - 列表项整行可点：行容器自身做成可点元素（宽度 100%）并套 .kb-touch-target；
+ *   不依赖触屏专属事件（长按、双指缩放都不用），鼠标同样可用（19.8）。
+ */
+.kb-touch-target {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.kb-touch-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--kb-space);
+}
+
+/* ============ 19.4 窄屏顶栏：单行不换行不撑高；主题切换紧凑形态（19.4「顶栏不动」只指桌面） ============ */
+/* 仅窄屏形态挂 .kb-topbar-narrow（组件按唯一断点常量切换），桌面顶栏的规则一个字不动。 */
+.kb-topbar-narrow.ant-layout-header {
+  padding: 0 12px;
+  gap: 8px;
+}
+
+/* 标题单行：放不下就省略号（min-width 0 让 flex 项可收缩，nowrap 禁折行）。 */
+.kb-topbar-narrow .kb-topbar-title {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 1;
+}
+
+/* 紧凑主题切换不被挤变形；标题让路。 */
+.kb-topbar-narrow .kb-theme-switch {
+  flex-shrink: 0;
+}
+
+/* 读屏可见、视觉隐藏的文字：紧凑形态下三态可访问名保持全名（明亮/黑暗/跟随系统）。 */
+.kb-theme-option-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ============ F4（19.7 第 6 条）：窄屏外壳的可点目标补足 44×44 ============ */
+/* 抽屉菜单项：antd 默认行高 40px 不达标；只挂 .kb-nav-drawer 作用域，桌面侧边栏不动。
+   行内盒用 flex 撑满行高，文字保持菜单原有垂直居中。 */
+.kb-nav-drawer .kb-side-nav.ant-menu:not(.ant-menu-horizontal) .ant-menu-item {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+/* 紧凑主题切换选项：分段控件默认选项高 28px 不达标；只挂 .kb-topbar-narrow 作用域。
+   选项与内层标签同时最小 44，radio 输入是透明覆盖层本就撑满选项。 */
+.kb-topbar-narrow .kb-theme-switch .ant-segmented-item {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.kb-topbar-narrow .kb-theme-switch .ant-segmented-item-label {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 抽屉关闭按钮：antd 默认 24×24 不达标；只挂 .kb-nav-drawer 作用域。 */
+.kb-nav-drawer .ant-drawer-close {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ============ 里程碑四第三批：备忘列表与新建区（P6 / 19.3.1 / 19.7 / 19.8） ============ */
+/* 手机优先、桌面限宽 720px 居中：同一个类在宽窄屏都成立，不写媒体查询（断点只由外壳的
+   shell.ts 定义一次）。列表项整行可点，行高与所有按钮至少 44×44。 */
+.kb-memo-page {
+  max-width: 720px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.kb-memo-card {
+  background: var(--kb-color-surface);
+  border: 1px solid var(--kb-color-border);
+  border-radius: var(--kb-radius-card);
+  box-shadow: var(--kb-shadow-card);
+  padding: 16px;
+}
+
+.kb-memo-create-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.kb-memo-create-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--kb-space);
+  margin-top: 8px;
+}
+
+.kb-memo-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.kb-memo-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 4px 8px;
+  border-radius: var(--kb-radius-pill);
+  background: var(--kb-color-primary-soft);
+  color: var(--kb-color-text);
+  font-size: 12px;
+}
+
+.kb-memo-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 180px;
+}
+
+.kb-memo-options {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.kb-memo-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.kb-memo-search {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.kb-memo-search.ant-input-affix-wrapper {
+  min-height: 44px;
+  align-items: center;
+}
+
+.kb-memo-search .ant-input {
+  min-height: 44px;
+}
+
+.kb-memo-filter .ant-radio-button-wrapper {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.kb-memo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.kb-memo-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 12px;
+  border: 1px solid var(--kb-color-border);
+  border-radius: var(--kb-radius-card);
+  background: var(--kb-color-surface);
+  color: var(--kb-color-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.kb-memo-item:hover {
+  background: var(--kb-color-hover-bg);
+}
+
+.kb-memo-item-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--kb-radius-small);
+}
+
+.kb-memo-item-main:focus-visible {
+  outline: 2px solid var(--kb-color-primary);
+  outline-offset: 2px;
+}
+
+.kb-memo-item-content {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.kb-memo-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.kb-memo-thumb {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border: 1px solid var(--kb-color-border);
+  border-radius: var(--kb-radius-small);
+}
+
+.kb-memo-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--kb-color-text-secondary);
+  font-size: 12px;
+}
+
+.kb-memo-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.kb-memo-item-actions .ant-btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.kb-memo-empty {
+  padding: 32px 16px;
+  text-align: center;
+  color: var(--kb-color-text-secondary);
+}
+
+.kb-memo-load-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+}
+
+/* ============ 里程碑七：手机对话页（FR-N8 / 02·19.6 / D75） ============ */
+/*
+ * 窄屏形态由组件按 shell.ts 的唯一断点切换（.kb-chat-layout-narrow 类），样式侧不新增媒体查询。
+ * 桌面形态（.kb-chat-layout / .kb-chat-side / 卡片内 .kb-chat-input-zone）的规则一字不改。
+ */
+
+/* 内容区高度：100dvh 减顶栏 56 与外壳窄屏 padding 16×2；min-height:0 让消息区真正内部滚动。 */
+.kb-chat-layout-narrow {
+  height: calc(100vh - 56px - 32px);
+  height: calc(100dvh - 56px - 32px);
+  min-height: 0;
+}
+
+.kb-chat-layout-narrow .kb-chat-main {
+  min-height: 0;
+}
+
+/* 顶栏式选库触发条：整条一行，按钮本身 44×44 起，文字过长省略不撑宽。 */
+.kb-chat-narrow-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--kb-color-border);
+  flex-shrink: 0;
+}
+
+.kb-chat-narrow-trigger {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  min-height: 44px;
+  padding-left: 10px;
+}
+
+.kb-chat-narrow-trigger-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 消息区给固定输入条留位置：实测高度 + 底部间隙，再加键盘占位（visualViewport 口径）。 */
+.kb-chat-scroll-narrow {
+  padding: 12px 14px;
+  padding-bottom: calc(var(--kb-chat-input-reserve, 108px) + var(--kb-keyboard-inset, 0px));
+}
+
+/*
+ * 窄屏底部输入条：position:fixed 贴底；env(safe-area-inset-bottom) 避开 iPhone 底部横条；
+ * --kb-keyboard-inset 由 visualViewport.resize 更新，把输入条抬到键盘上沿（02·19.6 不用 window.resize）。
+ * 左右用 max(16px, env(safe-area-inset-left/right))，横屏刘海也不贴边。
+ */
+.kb-chat-input-zone-mobile {
+  position: fixed;
+  left: max(16px, env(safe-area-inset-left, 0px));
+  right: max(16px, env(safe-area-inset-right, 0px));
+  bottom: calc(var(--kb-keyboard-inset, 0px) + 8px);
+  z-index: 20;
+  background: var(--kb-color-surface);
+  border: 1px solid var(--kb-color-border);
+  border-radius: var(--kb-radius-card);
+  box-shadow: var(--kb-shadow-pop);
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+}
+
+.kb-chat-input-zone-mobile .kb-chat-input-box {
+  min-height: 44px;
+}
+
+.kb-chat-input-zone-mobile .ant-btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.kb-chat-input-zone-mobile .kb-chat-input-hint {
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+/* 消息流窄屏适配：用户气泡最宽 84vw、字号 15；助手正文允许长词换行，避免横向滚动。 */
+.kb-chat-layout-narrow .kb-msg-user-bubble {
+  max-width: min(640px, 84vw);
+  font-size: 15px;
+}
+
+.kb-chat-layout-narrow .kb-msg-assistant-body {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+/* 引用卡窄屏：操作按钮换到下一行，标题/徽标长词可断，卡片自身不横向撑开。 */
+.kb-chat-layout-narrow .kb-cite-item {
+  flex-wrap: wrap;
+}
+
+.kb-chat-layout-narrow .kb-cite-doc-title,
+.kb-chat-layout-narrow .kb-cite-type,
+.kb-chat-layout-narrow .kb-cite-kb {
+  overflow-wrap: anywhere;
+}
+
+.kb-chat-layout-narrow .kb-cite-actions {
+  flex-basis: 100%;
+  padding-left: 30px;
+}
+
+/* 底部选库面板（Drawer）：关闭按钮与每个选项 ≥44×44；面板 footer 让出底部安全区。 */
+.kb-chat-category-drawer .ant-drawer-close {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.kb-chat-category-drawer .ant-drawer-footer {
+  padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px));
+}
+
+.kb-chat-panel-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--kb-color-border);
+}
+
+.kb-chat-panel-toolbar .kb-chat-side-stats {
+  border-top: none;
+  padding-top: 0;
+}
+
+.kb-chat-category-list {
+  max-height: min(48vh, 420px);
+  overflow-y: auto;
+  padding-top: 4px;
+}
+
+.kb-chat-category-row.ant-checkbox-wrapper {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 2px;
+  gap: 8px;
+}
+
+.kb-chat-category-row .ant-checkbox + span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.kb-chat-category-name {
+  font-size: 14px;
+  color: var(--kb-color-heading);
+  overflow-wrap: anywhere;
+}
+
+.kb-chat-category-meta {
+  font-size: 12px;
+  color: var(--kb-color-text-faint);
+}
+
+.kb-chat-category-empty {
+  padding: 24px 0;
+  text-align: center;
+  color: var(--kb-color-text-secondary);
+}
+
+.kb-chat-panel-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kb-chat-panel-footer .ant-btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.kb-chat-panel-done {
+  min-width: 96px;
 }

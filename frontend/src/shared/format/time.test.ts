@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import dayjs from 'dayjs'
-import { DISPLAY_TIME_FORMAT, formatDateTime, formatRelativeTime } from './time'
+import { DISPLAY_TIME_FORMAT, formatBeijingDate, formatBeijingDateTime, formatBeijingInput, formatDateTime, formatRelativeTime } from './time'
 
 describe('formatDateTime', () => {
   it('formatsIsoToLocalDateTimeWithoutSecondsOrTimezoneSuffix', () => {
@@ -45,5 +45,48 @@ describe('formatRelativeTime', () => {
   it('showsDashForEmptyAndInvalidInput', () => {
     expect(formatRelativeTime(null, NOW)).toBe('-')
     expect(formatRelativeTime('bad', NOW)).toBe('-')
+  })
+})
+
+/** FR-N6/17.6.6：引用时间按北京时间显示（不随机器时区变化），UTC 固定值断言北京时间读数。 */
+describe('北京时间格式化（FR-N6）', () => {
+  it('formatBeijingDateTime_convertsUtcToBeijingMinute', () => {
+    expect(formatBeijingDateTime('2026-11-20T06:30:00Z')).toBe('2026-11-20 14:30')
+  })
+
+  it('formatBeijingDate_convertsUtcToBeijingDate', () => {
+    expect(formatBeijingDate('2026-11-30T16:00:00Z')).toBe('2026-12-01')
+  })
+
+  it('formatBeijingDateTime_nullOrInvalid_returnsNull', () => {
+    expect(formatBeijingDateTime(null)).toBeNull()
+    expect(formatBeijingDateTime('not-a-date')).toBeNull()
+  })
+})
+
+/** 17.3：编辑态回填北京时间字面量，保存时按同一时刻读回，不发生时区移动。 */
+describe('编辑态北京时间回填（17.3）', () => {
+  it('formatBeijingInput_writesOffsetAndPreservesInstant', () => {
+    const iso = '2026-11-30T16:00:00Z'
+    const text = formatBeijingInput(iso)
+    expect(text).toBe('2026-12-01T00:00:00+08:00')
+    expect(new Date(text).toISOString()).toBe(new Date(iso).toISOString())
+  })
+
+  it('formatBeijingInput_keepsEndOfDayAndMilliseconds', () => {
+    const validUntil = formatBeijingInput('2026-12-31T15:59:59Z')
+    expect(validUntil).toBe('2026-12-31T23:59:59+08:00')
+    expect(new Date(validUntil).toISOString()).toBe('2026-12-31T15:59:59.000Z')
+
+    const withMillis = formatBeijingInput('2026-11-30T16:00:00.472Z')
+    expect(withMillis).toBe('2026-12-01T00:00:00.472+08:00')
+    expect(new Date(withMillis).toISOString()).toBe('2026-11-30T16:00:00.472Z')
+  })
+
+  it('formatBeijingInput_emptyOrInvalid_returnsEmptyOrOriginal', () => {
+    expect(formatBeijingInput(null)).toBe('')
+    expect(formatBeijingInput(undefined)).toBe('')
+    expect(formatBeijingInput('')).toBe('')
+    expect(formatBeijingInput('not-a-date')).toBe('not-a-date')
   })
 })

@@ -61,7 +61,7 @@ describe('chatStore', () => {
     s.beginAssistant('a-2')
     s.setSources([
       { rank: 1, chunkId: 'c-1', documentId: 'd-1', documentTitle: '入职指南', chunkIndex: 0, content: '内容', similarity: 0.9 },
-    ])
+    ], null)
     const state = useChatStore.getState()
     expect(state.messages[0]?.citations).toHaveLength(1)
     expect(state.messages[0]?.citations[0]?.documentTitle).toBe('入职指南')
@@ -86,4 +86,13 @@ describe('chatStore', () => {
     expect(state.messages).toHaveLength(0)
     expect(state.isStreaming).toBe(false)
   })
+})
+
+/** 17.6.6：setSources 同时保存 sources 事件的可选 timeFilter，随消息一起进视图层。 */
+it('setSources_storesTimeFilterAlongsideCitations', () => {
+  const s = useChatStore.getState()
+  s.beginAssistant('a-tf')
+  s.setSources([], { type: 'point', at: '2026-11-14T15:59:59Z', from: null, to: null })
+  const state = useChatStore.getState()
+  expect(state.messages[0]?.timeFilter).toEqual({ type: 'point', at: '2026-11-14T15:59:59Z', from: null, to: null })
 })

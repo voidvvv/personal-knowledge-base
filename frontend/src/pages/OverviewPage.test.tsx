@@ -33,6 +33,7 @@ const kb: Category = {
   documentCount: 5,
   descriptionPresent: true,
   readyDocumentCount: 4,
+  memoCount: 2,
   chunkCount: 42,
   version: 1,
   createdAt: '2026-12-01T00:00:00Z',
@@ -132,6 +133,9 @@ describe('OverviewPage', () => {
     expect(await screen.findByText('5')).toBeInTheDocument()
     expect(screen.getByText('42')).toBeInTheDocument()
     expect(screen.getByText(MESSAGES.overview.statsKbCount)).toBeInTheDocument()
+    // D33：备忘数与文档总数分开显示（文档数不含备忘，备忘数单列一张卡）
+    expect(screen.getByText(MESSAGES.overview.statsMemoCount)).toBeInTheDocument()
+    expect(screen.getByText('2')).toBeInTheDocument()
     expect(screen.getByText(MESSAGES.overview.statsActive)).toBeInTheDocument()
     expect(screen.getByText('入职指南')).toBeInTheDocument()
     expect(screen.getByText('刚刚')).toBeInTheDocument()
@@ -235,8 +239,8 @@ describe('OverviewPage M5B 流萤结构（16.13.6 总览页）', () => {
     await screen.findByText('5')
     const cards = document.querySelectorAll('.kb-stat-card')
     expect(cards.length).toBeGreaterThanOrEqual(4)
-    // 数值 28px/700 tabular-nums（16.13.3 字号阶）
-    expect(document.querySelectorAll('.kb-stat-value')).toHaveLength(4)
+    // 数值 28px/700 tabular-nums（16.13.3 字号阶）；备忘数卡加入后共 5 张
+    expect(document.querySelectorAll('.kb-stat-value')).toHaveLength(5)
     // 常用入口：三张 quick 卡片（图标块 + 标题 + 副文案）
     expect(document.querySelectorAll('.kb-quick-card')).toHaveLength(3)
     // 最近上传：列表行（标题 + 所属库 + 状态徽标 + 相对时间）

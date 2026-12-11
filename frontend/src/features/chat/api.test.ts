@@ -53,4 +53,11 @@ describe('chat api', () => {
     })
   })
 
+  it('fetchCitationImages_usesMinimalMemoImagesPath', async () => {
+    requestMock.mockResolvedValueOnce([])
+    const { fetchCitationImages } = await import('./api')
+    const result = await fetchCitationImages('memo-1')
+    expect(requestMock).toHaveBeenCalledWith(expect.anything(), '/memos/memo-1/images')
+    expect(result).toEqual([])
+  })
 })

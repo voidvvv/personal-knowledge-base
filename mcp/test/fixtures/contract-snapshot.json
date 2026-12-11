@@ -1,5 +1,5 @@
 {
-  "generator": "TS 侧产出（node scripts 或 vitest CONTRACT_SNAPSHOT_OUT 重生成）",
+  "generator": "TS 侧产出（vitest CONTRACT_SNAPSHOT_OUT 重生成）",
   "scenarios": [
     {
       "id": "s1",
@@ -113,6 +113,16 @@
           "documentTitle": "契约夹具文档B2-备份",
           "headingPath": "备份",
           "content": "契约夹具：库B第二文档的切片"
+        },
+        {
+          "rank": 5,
+          "similarity": 0.56921,
+          "knowledgeBaseId": "11111111-1111-4111-8111-111111111111",
+          "knowledgeBaseName": "契约夹具-Java并发",
+          "documentId": "11111111-1111-4111-8111-111111111121",
+          "documentTitle": "契约夹具文档A1-并发笔记",
+          "headingPath": "并发/阈值",
+          "content": "契约夹具：阈值上方的边缘切片"
         }
       ]
     },
@@ -222,6 +232,597 @@
         "33333333-3333-4333-8333-333333333333"
       ],
       "chunks": []
+    },
+    {
+      "id": "s7",
+      "categoryIds": [
+        "44444444-4444-4444-8444-444444444444"
+      ],
+      "chunks": [
+        {
+          "rank": 1,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444401",
+          "documentTitle": "契约夹具备忘M1",
+          "headingPath": "",
+          "content": "供应商 A 的联系人换成李工了，旧号码 13900001234 停用",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-12-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "s8",
+      "categoryIds": [
+        "44444444-4444-4444-8444-444444444444"
+      ],
+      "chunks": [
+        {
+          "rank": 1,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444404",
+          "documentTitle": "契约夹具备忘M4",
+          "headingPath": "",
+          "content": "供应商 A 的联系人：王总 13600001237",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-02-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "s9",
+      "categoryIds": [
+        "44444444-4444-4444-8444-444444444444"
+      ],
+      "chunks": [
+        {
+          "rank": 1,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444402",
+          "documentTitle": "契约夹具备忘M2",
+          "headingPath": "",
+          "content": "供应商 A 的联系人：张三 13800001235（旧说法）",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-03-01T00:00:00.000Z"
+        },
+        {
+          "rank": 2,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444404",
+          "documentTitle": "契约夹具备忘M4",
+          "headingPath": "",
+          "content": "供应商 A 的联系人：王总 13600001237",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-02-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "s10",
+      "categoryIds": [
+        "44444444-4444-4444-8444-444444444444"
+      ],
+      "chunks": [
+        {
+          "rank": 1,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444406",
+          "documentTitle": "契约夹具备忘M6",
+          "headingPath": "",
+          "content": "备忘夹具：并列对-M6（记录较晚）",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-10-01T00:00:00.000Z"
+        },
+        {
+          "rank": 2,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444405",
+          "documentTitle": "契约夹具备忘M5",
+          "headingPath": "",
+          "content": "备忘夹具：并列对-M5（记录较早）",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-09-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "s11",
+      "categoryIds": [
+        "44444444-4444-4444-8444-444444444444",
+        "11111111-1111-4111-8111-111111111111"
+      ],
+      "chunks": [
+        {
+          "rank": 1,
+          "similarity": 0.869909,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444409",
+          "documentTitle": "契约夹具备忘M9",
+          "headingPath": "",
+          "content": "供应商 A 的月度对账安排：每月 5 日对账，联系人分机 8001",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-01-10T00:00:00.000Z"
+        },
+        {
+          "rank": 2,
+          "similarity": 0.6,
+          "knowledgeBaseId": "11111111-1111-4111-8111-111111111111",
+          "knowledgeBaseName": "契约夹具-Java并发",
+          "documentId": "11111111-1111-4111-8111-111111111121",
+          "documentTitle": "契约夹具文档A1-并发笔记",
+          "headingPath": "并发/线程池",
+          "content": "契约夹具：线程池参数与生命周期",
+          "sourceType": "UPLOAD",
+          "recordedAt": "2026-06-15T00:00:00.000Z"
+        },
+        {
+          "rank": 3,
+          "similarity": 0.6,
+          "knowledgeBaseId": "11111111-1111-4111-8111-111111111111",
+          "knowledgeBaseName": "契约夹具-Java并发",
+          "documentId": "11111111-1111-4111-8111-111111111121",
+          "documentTitle": "契约夹具文档A1-并发笔记",
+          "headingPath": "并发/重复",
+          "content": "契约夹具：跨库重复切片（应去重）",
+          "sourceType": "UPLOAD",
+          "recordedAt": "2026-06-15T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "s12",
+      "categoryIds": [
+        "44444444-4444-4444-8444-444444444444"
+      ],
+      "chunks": [
+        {
+          "rank": 1,
+          "similarity": 0.869909,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444409",
+          "documentTitle": "契约夹具备忘M9",
+          "headingPath": "",
+          "content": "供应商 A 的月度对账安排：每月 5 日对账，联系人分机 8001",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-01-10T00:00:00.000Z"
+        },
+        {
+          "rank": 2,
+          "similarity": 0.8,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444401",
+          "documentTitle": "契约夹具备忘M1",
+          "headingPath": "",
+          "content": "供应商 A 的联系人换成李工了，旧号码 13900001234 停用",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-12-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "s13",
+      "categoryIds": [
+        "44444444-4444-4444-8444-444444444444",
+        "11111111-1111-4111-8111-111111111111"
+      ],
+      "chunks": [
+        {
+          "rank": 1,
+          "similarity": 0.894427,
+          "knowledgeBaseId": "11111111-1111-4111-8111-111111111111",
+          "knowledgeBaseName": "契约夹具-Java并发",
+          "documentId": "11111111-1111-4111-8111-111111111121",
+          "documentTitle": "契约夹具文档A1-并发笔记",
+          "headingPath": "并发/线程池",
+          "content": "契约夹具：线程池参数与生命周期",
+          "sourceType": "UPLOAD",
+          "recordedAt": "2026-06-15T00:00:00.000Z"
+        },
+        {
+          "rank": 2,
+          "similarity": 0.894427,
+          "knowledgeBaseId": "11111111-1111-4111-8111-111111111111",
+          "knowledgeBaseName": "契约夹具-Java并发",
+          "documentId": "11111111-1111-4111-8111-111111111121",
+          "documentTitle": "契约夹具文档A1-并发笔记",
+          "headingPath": "并发/重复",
+          "content": "契约夹具：跨库重复切片（应去重）",
+          "sourceType": "UPLOAD",
+          "recordedAt": "2026-06-15T00:00:00.000Z"
+        },
+        {
+          "rank": 3,
+          "similarity": 0.819756,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444409",
+          "documentTitle": "契约夹具备忘M9",
+          "headingPath": "",
+          "content": "供应商 A 的月度对账安排：每月 5 日对账，联系人分机 8001",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-01-10T00:00:00.000Z"
+        },
+        {
+          "rank": 4,
+          "similarity": 0.6,
+          "knowledgeBaseId": "11111111-1111-4111-8111-111111111111",
+          "knowledgeBaseName": "契约夹具-Java并发",
+          "documentId": "11111111-1111-4111-8111-111111111121",
+          "documentTitle": "契约夹具文档A1-并发笔记",
+          "headingPath": "并发/阈值",
+          "content": "契约夹具：阈值上方的边缘切片",
+          "sourceType": "UPLOAD",
+          "recordedAt": "2026-06-15T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "s14",
+      "categoryIds": [
+        "44444444-4444-4444-8444-444444444444",
+        "33333333-3333-4333-8333-333333333333"
+      ],
+      "chunks": [
+        {
+          "rank": 1,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444401",
+          "documentTitle": "契约夹具备忘M1",
+          "headingPath": "",
+          "content": "供应商 A 的联系人换成李工了，旧号码 13900001234 停用",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-12-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "s15",
+      "categoryIds": [
+        "44444444-4444-4444-8444-444444444444",
+        "11111111-1111-4111-8111-111111111111"
+      ],
+      "chunks": [
+        {
+          "rank": 1,
+          "similarity": 0.8,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444401",
+          "documentTitle": "契约夹具备忘M1",
+          "headingPath": "",
+          "content": "供应商 A 的联系人换成李工了，旧号码 13900001234 停用",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-12-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "s16",
+      "categoryIds": [
+        "11111111-1111-4111-8111-111111111111",
+        "44444444-4444-4444-8444-444444444444"
+      ],
+      "chunks": [
+        {
+          "rank": 1,
+          "similarity": 0.869909,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444409",
+          "documentTitle": "契约夹具备忘M9",
+          "headingPath": "",
+          "content": "供应商 A 的月度对账安排：每月 5 日对账，联系人分机 8001",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-01-10T00:00:00.000Z"
+        },
+        {
+          "rank": 2,
+          "similarity": 0.8,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444401",
+          "documentTitle": "契约夹具备忘M1",
+          "headingPath": "",
+          "content": "供应商 A 的联系人换成李工了，旧号码 13900001234 停用",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-12-01T00:00:00.000Z"
+        },
+        {
+          "rank": 3,
+          "similarity": 0.6,
+          "knowledgeBaseId": "11111111-1111-4111-8111-111111111111",
+          "knowledgeBaseName": "契约夹具-Java并发",
+          "documentId": "11111111-1111-4111-8111-111111111121",
+          "documentTitle": "契约夹具文档A1-并发笔记",
+          "headingPath": "并发/线程池",
+          "content": "契约夹具：线程池参数与生命周期",
+          "sourceType": "UPLOAD",
+          "recordedAt": "2026-06-15T00:00:00.000Z"
+        },
+        {
+          "rank": 4,
+          "similarity": 0.6,
+          "knowledgeBaseId": "11111111-1111-4111-8111-111111111111",
+          "knowledgeBaseName": "契约夹具-Java并发",
+          "documentId": "11111111-1111-4111-8111-111111111121",
+          "documentTitle": "契约夹具文档A1-并发笔记",
+          "headingPath": "并发/重复",
+          "content": "契约夹具：跨库重复切片（应去重）",
+          "sourceType": "UPLOAD",
+          "recordedAt": "2026-06-15T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "s17",
+      "categoryIds": [
+        "44444444-4444-4444-8444-444444444444"
+      ],
+      "chunks": [
+        {
+          "rank": 1,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444410",
+          "documentTitle": "契约夹具备忘M10",
+          "headingPath": "",
+          "content": "供应商 C 的健身卡有效期到 12 月 15 日，过期后要换新卡",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-12-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "s18",
+      "categoryIds": [
+        "44444444-4444-4444-8444-444444444444"
+      ],
+      "chunks": []
+    },
+    {
+      "id": "s19",
+      "categoryIds": [
+        "44444444-4444-4444-8444-444444444444"
+      ],
+      "chunks": [
+        {
+          "rank": 1,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444412",
+          "documentTitle": "契约夹具备忘M12",
+          "headingPath": "",
+          "content": "门店 B 的联系人换成孙八 13600001239",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-12-15T04:00:00.000Z"
+        },
+        {
+          "rank": 2,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444411",
+          "documentTitle": "契约夹具备忘M11",
+          "headingPath": "",
+          "content": "门店 B 的联系人：钱七 13500001238",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-12-10T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "s20",
+      "categoryIds": [
+        "44444444-4444-4444-8444-444444444444",
+        "11111111-1111-4111-8111-111111111111"
+      ],
+      "chunks": [
+        {
+          "rank": 1,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444406",
+          "documentTitle": "契约夹具备忘M6",
+          "headingPath": "",
+          "content": "备忘夹具：并列对-M6（记录较晚）",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-10-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "s21",
+      "categoryIds": [
+        "44444444-4444-4444-8444-444444444444"
+      ],
+      "chunks": [
+        {
+          "rank": 1,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444413",
+          "documentTitle": "契约夹具备忘M13",
+          "headingPath": "",
+          "content": "季节性停车证：2025-12-01 至 2026-02-01 有效，之后要重新申请",
+          "sourceType": "MEMO",
+          "recordedAt": "2025-11-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "s22",
+      "categoryIds": [
+        "44444444-4444-4444-8444-444444444444"
+      ],
+      "chunks": []
+    },
+    {
+      "id": "s23",
+      "categoryIds": [
+        "44444444-4444-4444-8444-444444444444"
+      ],
+      "chunks": [
+        {
+          "rank": 1,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444413",
+          "documentTitle": "契约夹具备忘M13",
+          "headingPath": "",
+          "content": "季节性停车证：2025-12-01 至 2026-02-01 有效，之后要重新申请",
+          "sourceType": "MEMO",
+          "recordedAt": "2025-11-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "s24",
+      "categoryIds": [
+        "44444444-4444-4444-8444-444444444444"
+      ],
+      "chunks": []
+    },
+    {
+      "id": "s25",
+      "categoryIds": [
+        "44444444-4444-4444-8444-444444444444"
+      ],
+      "chunks": [
+        {
+          "rank": 1,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444401",
+          "documentTitle": "契约夹具备忘M1",
+          "headingPath": "",
+          "content": "供应商 A 的联系人换成李工了，旧号码 13900001234 停用",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-12-01T00:00:00.000Z"
+        },
+        {
+          "rank": 2,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444402",
+          "documentTitle": "契约夹具备忘M2",
+          "headingPath": "",
+          "content": "供应商 A 的联系人：张三 13800001235（旧说法）",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-03-01T00:00:00.000Z"
+        },
+        {
+          "rank": 3,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444404",
+          "documentTitle": "契约夹具备忘M4",
+          "headingPath": "",
+          "content": "供应商 A 的联系人：王总 13600001237",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-02-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "s26",
+      "categoryIds": [
+        "44444444-4444-4444-8444-444444444444"
+      ],
+      "chunks": [
+        {
+          "rank": 1,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444401",
+          "documentTitle": "契约夹具备忘M1",
+          "headingPath": "",
+          "content": "供应商 A 的联系人换成李工了，旧号码 13900001234 停用",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-12-01T00:00:00.000Z"
+        },
+        {
+          "rank": 2,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444403",
+          "documentTitle": "契约夹具备忘M3",
+          "headingPath": "",
+          "content": "供应商 A 的联系人从 2026-12-20 起换成赵六 13700001236",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-11-15T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "s27",
+      "categoryIds": [
+        "44444444-4444-4444-8444-444444444444"
+      ],
+      "chunks": [
+        {
+          "rank": 1,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444401",
+          "documentTitle": "契约夹具备忘M1",
+          "headingPath": "",
+          "content": "供应商 A 的联系人换成李工了，旧号码 13900001234 停用",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-12-01T00:00:00.000Z"
+        },
+        {
+          "rank": 2,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444402",
+          "documentTitle": "契约夹具备忘M2",
+          "headingPath": "",
+          "content": "供应商 A 的联系人：张三 13800001235（旧说法）",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-03-01T00:00:00.000Z"
+        },
+        {
+          "rank": 3,
+          "similarity": 1,
+          "knowledgeBaseId": "44444444-4444-4444-8444-444444444444",
+          "knowledgeBaseName": "契约夹具-备忘",
+          "documentId": "44444444-4444-4444-8444-444444444404",
+          "documentTitle": "契约夹具备忘M4",
+          "headingPath": "",
+          "content": "供应商 A 的联系人：王总 13600001237",
+          "sourceType": "MEMO",
+          "recordedAt": "2026-02-01T00:00:00.000Z"
+        }
+      ]
     }
   ]
 }

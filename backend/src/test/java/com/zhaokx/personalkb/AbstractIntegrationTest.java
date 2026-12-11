@@ -15,6 +15,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @SpringBootTest(properties = {
         "app.ingest.inspection-interval-ms=3600000",
         "app.category.embedding-backfill-initial-delay-ms=3600000",
+        "app.memo.preset-category-initial-delay-ms=3600000",
         "app.storage.local-dir=target/test-uploads"
 })
 @AutoConfigureMockMvc

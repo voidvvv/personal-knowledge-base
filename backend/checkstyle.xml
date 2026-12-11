@@ -15,7 +15,10 @@
   <module name="FileLength">
     <property name="max" value="800"/>
   </module>
+  <!-- 允许在明确标注的地方抑制个别规则（宽 record / 表驱动测试），见下方 SuppressWarningsHolder。 -->
+  <module name="SuppressWarningsFilter"/>
   <module name="TreeWalker">
+    <module name="SuppressWarningsHolder"/>
     <!-- imports -->
     <module name="AvoidStarImport"/>
     <module name="UnusedImports"/>

@@ -4,6 +4,7 @@ import com.zhaokx.personalkb.common.api.ErrorCode;
 import com.zhaokx.personalkb.common.config.ChunkProperties;
 import com.zhaokx.personalkb.common.config.IngestProperties;
 import com.zhaokx.personalkb.common.config.ZhipuProperties;
+import com.zhaokx.personalkb.document.domain.BlockType;
 import com.zhaokx.personalkb.document.domain.ChunkDraft;
 import com.zhaokx.personalkb.document.domain.ChunkInsert;
 import com.zhaokx.personalkb.document.domain.ChunkRepository;
@@ -13,6 +14,8 @@ import com.zhaokx.personalkb.document.domain.DocumentParsingException;
 import com.zhaokx.personalkb.document.domain.DocumentParserRegistry;
 import com.zhaokx.personalkb.document.domain.DocumentRepository;
 import com.zhaokx.personalkb.document.domain.DocumentTextRepository;
+import com.zhaokx.personalkb.document.domain.MemoContentReader;
+import com.zhaokx.personalkb.document.domain.MemoReadyEvent;
 import com.zhaokx.personalkb.document.domain.ProcessingAbandonedException;
 import com.zhaokx.personalkb.document.domain.FileStorage;
 import com.zhaokx.personalkb.document.domain.ParsedBlock;
@@ -35,6 +38,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -59,6 +63,7 @@ public class DocumentProcessingService {
     private final DocumentTextRepository documentTextRepository;
     private final FileStorage fileStorage;
     private final WebPageContentStore webPageContentStore;
+    private final MemoContentReader memoContentReader;
     private final DocumentParserRegistry parserRegistry;
     private final EmbeddingGateway embeddingGateway;
     private final VectorBatchPlanner batchPlanner;
@@ -67,91 +72,178 @@ public class DocumentProcessingService {
     private final ExecutorService parseExecutor;
     private final int embeddingConcurrency;
     private final int embeddingDimensions;
+    private final ApplicationEventPublisher eventPublisher;
 
     public DocumentProcessingService(DocumentRepository documentRepository, ChunkRepository chunkRepository,
             DocumentTextRepository documentTextRepository, FileStorage fileStorage,
             DocumentParserRegistry parserRegistry, EmbeddingGateway embeddingGateway,
-            VectorBatchPlanner batchPlanner, TransactionTemplate transactionTemplate,
-            ProcessingSettings settings, WebPageContentStore webPageContentStore) {
+            VectorBatchPlanner batchPlanner, ProcessingEvents processingEvents,
+            ProcessingSettings settings, ContentStores contentStores) {
         this.documentRepository = documentRepository;
         this.chunkRepository = chunkRepository;
         this.documentTextRepository = documentTextRepository;
         this.fileStorage = fileStorage;
-        this.webPageContentStore = webPageContentStore;
+        this.webPageContentStore = contentStores.webPages();
+        this.memoContentReader = contentStores.memos();
         this.parserRegistry = parserRegistry;
         this.embeddingGateway = embeddingGateway;
         this.batchPlanner = batchPlanner;
-        this.transactionTemplate = transactionTemplate;
+        this.transactionTemplate = processingEvents.transactions();
         this.splitter = new TextSplitter(settings.chunk().targetChars(), settings.chunk().maxChars(),
                 settings.chunk().overlapChars());
         this.parseExecutor = Executors.newFixedThreadPool(settings.ingest().workerThreads(),
                 Thread.ofPlatform().name("ingest-parse-", 0).factory());
         this.embeddingConcurrency = settings.zhipu().concurrency();
         this.embeddingDimensions = settings.zhipu().embeddingDimensions();
+        this.eventPublisher = processingEvents.events();
+    }
+
+    /** 入库处理要用的“事务 + 领域事件”两个横切能力，打包成一个参数对象（控制构造参数个数）。 */
+    public record ProcessingEvents(TransactionTemplate transactions, ApplicationEventPublisher events) {
     }
 
     /** 入库处理所需的三个配置段（10.2），打包成一个参数对象。 */
     public record ProcessingSettings(ChunkProperties chunk, IngestProperties ingest, ZhipuProperties zhipu) {
     }
 
-    public void process(UUID documentId) {
-        if (!documentRepository.claimPending(documentId)) {
-            return;
+    /** 17.5.1 步骤 3 的正文读取来源（WEB 网页块、MEMO 备忘 SPI），打包成一个参数对象。 */
+    public record ContentStores(WebPageContentStore webPages, MemoContentReader memos) {
+    }
+
+    public ProcessingOutcome process(UUID documentId) {
+        DocumentRepository.Claim claim = documentRepository.claimPending(documentId).orElse(null);
+        if (claim == null) {
+            return ProcessingOutcome.notClaimed();
         }
         Document document = documentRepository.findById(documentId).orElseThrow();
-        int attempts = document.processingAttempts();
         try {
-            processClaimed(document, attempts);
+            processClaimed(document, claim);
+            return ProcessingOutcome.completed(claim);
         } catch (ProcessingAbandonedException ex) {
             log.info("文档 {} 处理中止: {}", documentId, ex.getMessage());
+            return ProcessingOutcome.abandoned(claim);
         } catch (DocumentParsingException ex) {
-            fail(documentId, attempts, ex.getErrorCode(), ex.getMessage());
+            fail(documentId, claim, ex.getErrorCode(), ex.getMessage());
+            return ProcessingOutcome.failed(claim);
         } catch (LlmException ex) {
             // B2（M2 评审）：保留适配器抛出的真实错误码与文案——重试耗尽由适配器报
             // EMBEDDING_FAILED（文案含"已自动重试 3 次"），未重试的上游错误保留
             // EMBEDDING_UPSTREAM_ERROR 等真实码，不再统一改写成"已自动重试 3 次"
-            fail(documentId, attempts, ex.getErrorCode(), ex.getMessage());
+            fail(documentId, claim, ex.getErrorCode(), ex.getMessage());
+            return ProcessingOutcome.failed(claim);
         } catch (StorageException ex) {
             log.warn("文档 {} 存储读取失败: {}", documentId, ex.getMessage());
-            fail(documentId, attempts, ErrorCode.STORAGE_ERROR, "文件存储读写失败，请检查存储目录");
+            fail(documentId, claim, ErrorCode.STORAGE_ERROR, "文件存储读写失败，请检查存储目录");
+            return ProcessingOutcome.failed(claim);
         } catch (RuntimeException ex) {
             log.error("文档 {} 处理出现未预期异常", documentId, ex);
-            fail(documentId, attempts, ErrorCode.INTERNAL_ERROR, "处理失败，请查看服务端日志");
+            fail(documentId, claim, ErrorCode.INTERNAL_ERROR, "处理失败，请查看服务端日志");
+            return ProcessingOutcome.failed(claim);
         }
     }
 
-    private void processClaimed(Document document, int attempts) {
+    /** 一次处理的结果：只有认领成功且结束/失败后才允许复核“更新的发布代”。 */
+    public record ProcessingOutcome(boolean claimed, int claimedRevision, Result result) {
+
+        public enum Result {
+            COMPLETED, ABANDONED, FAILED, NOT_CLAIMED
+        }
+
+        public static ProcessingOutcome completed(DocumentRepository.Claim claim) {
+            return new ProcessingOutcome(true, claim.ingestRevision(), Result.COMPLETED);
+        }
+
+        public static ProcessingOutcome abandoned(DocumentRepository.Claim claim) {
+            return new ProcessingOutcome(true, claim.ingestRevision(), Result.ABANDONED);
+        }
+
+        public static ProcessingOutcome failed(DocumentRepository.Claim claim) {
+            return new ProcessingOutcome(true, claim.ingestRevision(), Result.FAILED);
+        }
+
+        public static ProcessingOutcome notClaimed() {
+            return new ProcessingOutcome(false, -1, Result.NOT_CLAIMED);
+        }
+
+        /** 失去处理权的旧任务不得启动任意 PENDING（A1）；只允许正常结束/失败后复核更新代。 */
+        public boolean mayRecheckNewerRevision() {
+            return claimed && (result == Result.COMPLETED || result == Result.FAILED);
+        }
+    }
+
+    private void processClaimed(Document document, DocumentRepository.Claim claim) {
         ParsedDocument parsed = loadParsed(document);
-        heartbeat(document.id(), attempts);
+        heartbeat(document.id(), claim);
         String fullText = renderFullText(parsed);
         if (fullText.length() > PARSE_MAX_TOTAL_CHARS) {
             throw new DocumentParsingException(ErrorCode.PARSE_TOO_LARGE, TOO_LARGE_MESSAGE);
+        }
+        // 17.5.1 末尾的例外（备忘）：合成的文字为空时不报"没有提取到文本"，
+        // 不写切片、直接置为完成、切片数记 0（纯图片备忘，识别完成会重新向量化）。
+        if (document.sourceType() == SourceType.MEMO && parsed.blocks().isEmpty()) {
+            writeEmptyMemoAtomically(document, claim);
+            log.info("备忘 {} 合成文字为空，不写切片，直接置为完成（切片数 0）", document.id());
+            return;
         }
         List<ChunkDraft> drafts = splitter.split(parsed);
         if (drafts.isEmpty()) {
             throw new DocumentParsingException(ErrorCode.PARSE_NO_TEXT, NO_TEXT_MESSAGE);
         }
-        documentTextRepository.upsert(document.id(), fullText);
-        List<ChunkInsert> inserts = vectorize(document, drafts, attempts);
-        writeAtomically(document, attempts, fullText.length(), inserts);
+        // docs/05 §2.9 复审阻塞项 1：备忘解析文本不在向量化前写；它和切片/发布代号一起
+        // 放进最终认领事务，避免首次插入时 purge 看不到未提交行、旧任务在新发布后迟到。
+        // 非备忘来源保持既有行为（解析文本早写，供失败后排查）。
+        if (document.sourceType() != SourceType.MEMO) {
+            documentTextRepository.upsert(document.id(), fullText);
+        }
+        List<ChunkInsert> inserts = vectorize(document, drafts, claim);
+        writeAtomically(document, claim, fullText.length(), inserts, fullText);
         log.info("文档 {} 处理完成：{} 字符，{} 切片", document.id(), fullText.length(), inserts.size());
     }
 
-    /** A1 心跳：条件刷新 updated_at；返回 false 说明处理权已丢失（被巡检重置或他人认领），中止处理。 */
-    private void heartbeat(UUID documentId, int attempts) {
-        if (!documentRepository.refreshProcessingHeartbeat(documentId, attempts)) {
+    private void writeEmptyMemoAtomically(Document document, DocumentRepository.Claim claim) {
+        transactionTemplate.executeWithoutResult(status -> {
+            heartbeat(document.id(), claim);
+            if (!documentTextRepository.upsertForClaim(claim, "")) {
+                throw new ProcessingAbandonedException(document.id());
+            }
+            chunkRepository.deleteByDocument(document.id());
+            if (!documentRepository.markReady(document.id(), claim.attempts(), claim.ingestRevision(),
+                    0, 0, null, 0)) {
+                throw new ProcessingAbandonedException(document.id());
+            }
+            publishMemoReady(document, claim);
+        });
+    }
+
+    /** A1 + 17.5.3 心跳：条件刷新 updated_at；false = 处理权已丢失，中止处理。 */
+    private void heartbeat(UUID documentId, DocumentRepository.Claim claim) {
+        if (!documentRepository.refreshProcessingHeartbeat(documentId, claim.attempts(), claim.ingestRevision())) {
             throw new ProcessingAbandonedException(documentId);
         }
     }
 
-    /** M3：WEB 文档没有 storage_key，正文块从 kb_web_page_content 读回（M2 交接项的专门分支）。 */
+    /**
+     * 17.5.1 步骤 3：正文读取按来源分派——WEB 从网页正文块读回；备忘走 MemoContentReader
+     * （不读文件，也不读网页正文）；UPLOAD 读文件解析。
+     */
     private ParsedDocument loadParsed(Document document) {
-        if (document.sourceType() == SourceType.WEB) {
-            return webPageContentStore.find(document.id()).orElseThrow(
+        return switch (document.sourceType()) {
+            case WEB -> webPageContentStore.find(document.id()).orElseThrow(
                     () -> new DocumentParsingException(ErrorCode.INTERNAL_ERROR, "网页正文数据缺失，请重新采集"));
+            case MEMO -> loadMemoParsed(document);
+            case UPLOAD -> parseWithTimeout(document, fileStorage.read(document.storageKey()));
+        };
+    }
+
+    /** 备忘正文：SPI 读回合成文字；行缺失按失败处理（17.5.1 步骤 3）。 */
+    private ParsedDocument loadMemoParsed(Document document) {
+        String text = memoContentReader.contentFor(document.id()).orElseThrow(
+                () -> new DocumentParsingException(ErrorCode.INTERNAL_ERROR, "备忘数据缺失，请重新保存"));
+        if (text.isBlank()) {
+            return new ParsedDocument(document.title(), List.of());
         }
-        byte[] content = fileStorage.read(document.storageKey());
-        return parseWithTimeout(document, content);
+        return new ParsedDocument(document.title(),
+                List.of(new ParsedBlock(BlockType.PARAGRAPH, text, 0)));
     }
 
     private ParsedDocument parseWithTimeout(Document document, byte[] content) {
@@ -187,7 +279,7 @@ public class DocumentProcessingService {
     }
 
     /** 批次向量：同一文档最多 EMBEDDING_CONCURRENCY 个批次并发；返回与 drafts 等长的写入载荷。 */
-    private List<ChunkInsert> vectorize(Document document, List<ChunkDraft> drafts, int attempts) {
+    private List<ChunkInsert> vectorize(Document document, List<ChunkDraft> drafts, DocumentRepository.Claim claim) {
         List<String> texts = drafts.stream().map(ChunkDraft::vectorizeText).toList();
         List<List<String>> batches = batchPlanner.plan(texts);
         ExecutorService batchExecutor = Executors.newFixedThreadPool(
@@ -205,13 +297,13 @@ public class DocumentProcessingService {
             int draftIndex = 0;
             for (int b = 0; b < batches.size(); b++) {
                 BatchResult result = awaitBatch(b, futures.get(b));
-                heartbeat(document.id(), attempts);
+                heartbeat(document.id(), claim);
                 List<String> batch = batches.get(b);
                 for (int j = 0; j < batch.size(); j++) {
                     ChunkDraft draft = drafts.get(draftIndex);
                     inserts.add(new ChunkInsert(UUID.randomUUID(), document.id(), document.categoryId(),
                             draftIndex, draft.headingPath(), draft.content(), draft.content().length(),
-                            result.model(), result.vectors().get(j)));
+                            result.model(), claim.ingestRevision(), result.vectors().get(j)));
                     draftIndex++;
                 }
             }
@@ -269,24 +361,44 @@ public class DocumentProcessingService {
         }
     }
 
-    /** 8.1 第六步：一个事务内删旧切片、批量插入新切片、置 READY。 */
-    private void writeAtomically(Document document, int attempts, long charCount, List<ChunkInsert> inserts) {
+    /** 8.1 第六步：一个事务内写解析文本（备忘）、删旧切片、批量插入新切片、置 READY。 */
+    private void writeAtomically(Document document, DocumentRepository.Claim claim, long charCount,
+            List<ChunkInsert> inserts, String fullText) {
         transactionTemplate.executeWithoutResult(status -> {
-            // A1：写切片前条件检查（兼心跳），失去处理权即中止（事务回滚，不写切片）
-            heartbeat(document.id(), attempts);
-            chunkRepository.deleteByDocument(document.id());
-            chunkRepository.insertAll(inserts);
-            if (!documentRepository.markReady(document.id(), attempts, charCount, inserts.size(),
-                    inserts.getFirst().embeddingModel(), embeddingDimensions)) {
+            // A1 + 17.5.3：写切片前条件检查（兼心跳），失去处理权即中止（事务回滚，不写切片）
+            heartbeat(document.id(), claim);
+            if (document.sourceType() == SourceType.MEMO
+                    && !documentTextRepository.upsertForClaim(claim, fullText)) {
                 throw new ProcessingAbandonedException(document.id());
             }
+            chunkRepository.deleteByDocument(document.id());
+            chunkRepository.insertAll(inserts);
+            if (!documentRepository.markReady(document.id(), claim.attempts(), claim.ingestRevision(),
+                    charCount, inserts.size(), inserts.getFirst().embeddingModel(), embeddingDimensions)) {
+                throw new ProcessingAbandonedException(document.id());
+            }
+            publishMemoReady(document, claim);
         });
     }
 
-    private void fail(UUID documentId, int expectedAttempts, ErrorCode errorCode, String message) {
+    /**
+     * 17.8.1：备忘置 READY 的同一事务内发事件，由 memo 模块把 organize_status 置为 PENDING
+     * 并在提交后入队；非备忘来源不发。放进同一事务是为了让「READY → 整理中」没有可见空窗，
+     * 前端轮询不会在两者之间停住。
+     */
+    private void publishMemoReady(Document document, DocumentRepository.Claim claim) {
+        if (document.sourceType() == SourceType.MEMO) {
+            eventPublisher.publishEvent(new MemoReadyEvent(document.id(), document.categoryId(),
+                    document.version(), claim.ingestRevision()));
+        }
+    }
+
+    private void fail(UUID documentId, DocumentRepository.Claim claim, ErrorCode errorCode, String message) {
         log.warn("文档 {} 处理失败: {} - {}", documentId, errorCode, message);
-        if (!documentRepository.markFailed(documentId, expectedAttempts, errorCode.name(), message)) {
-            log.info("文档 {} 失败落库被跳过：处理权已丢失（被巡检重置或被他人认领/删除）", documentId);
+        if (!documentRepository.markFailed(documentId, claim.attempts(), claim.ingestRevision(),
+                errorCode.name(), message)) {
+            log.info("文档 {} 失败落库被跳过：处理权已丢失（被巡检重置、被他人认领，或认领后被修改重新入队）",
+                    documentId);
         }
     }
 

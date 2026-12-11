@@ -15,6 +15,7 @@ import {
   retryDocument,
   fetchDocumentChunks,
 } from '@/features/document/api'
+import { fetchCategories } from '@/features/category/api'
 
 vi.mock('@/features/document/api', () => ({
   deleteDocument: vi.fn(),
@@ -114,6 +115,58 @@ describe('DocumentsPage', () => {
     await waitFor(() => {
       expect(deleteDocument).toHaveBeenCalledWith('a1b2c3d4-0000-4000-8000-000000000001')
     })
+  })
+
+  it('filters_refresh_and_modals_updateQueryAndOpen', async () => {
+    vi.mocked(fetchDocuments).mockResolvedValue(pageResponse([doc], 40))
+    vi.mocked(fetchCategories).mockResolvedValue({
+      items: [{
+        id: doc.categoryId,
+        name: '技术文档',
+        description: null,
+        descriptionPresent: false,
+        documentCount: 1,
+        readyDocumentCount: 1,
+        memoCount: 0,
+        chunkCount: 2,
+        version: 0,
+        createdAt: '',
+        updatedAt: '',
+      }],
+      total: 1,
+      page: 1,
+      limit: 100,
+    })
+    const user = userEvent.setup()
+    renderWithProviders(<DocumentsPage />)
+    await waitFor(() => expect(screen.getByText('入职指南')).toBeInTheDocument())
+
+    // 知识库筛选（CategorySingleSelect 的 onChange）
+    const combos = screen.getAllByRole('combobox')
+    await user.click(combos[0])
+    await user.click(await screen.findByTitle('技术文档（1 文档 / 2 切片）'))
+    await waitFor(() => expect(fetchDocuments).toHaveBeenLastCalledWith(
+      expect.objectContaining({ categoryId: doc.categoryId, page: 1 }),
+    ))
+
+    // 状态筛选
+    await user.click(combos[1])
+    await user.click(await screen.findByTitle(MESSAGES.documents.statusReady))
+    await waitFor(() => expect(fetchDocuments).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'READY', page: 1 }),
+    ))
+
+    // 关键词搜索（Input.Search 的 onSearch）
+    await user.type(screen.getByPlaceholderText(MESSAGES.documents.searchPlaceholder), '指南{Enter}')
+    await waitFor(() => expect(fetchDocuments).toHaveBeenLastCalledWith(
+      expect.objectContaining({ keyword: '指南', page: 1 }),
+    ), { timeout: 2000 })
+
+    // 刷新与两个采集入口
+    await user.click(screen.getByRole('button', { name: new RegExp(MESSAGES.documents.refreshAction) }))
+    await user.click(screen.getByRole('button', { name: new RegExp(MESSAGES.documents.webCollectButton) }))
+    await user.click(screen.getByRole('button', { name: new RegExp(MESSAGES.documents.uploadButton) }))
+    expect(fetchDocuments).toHaveBeenCalled()
   })
 
   it('viewButton_opensDetailDrawer', async () => {

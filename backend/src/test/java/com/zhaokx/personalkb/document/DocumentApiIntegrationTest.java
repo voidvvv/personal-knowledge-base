@@ -211,6 +211,11 @@ class DocumentApiIntegrationTest extends AbstractIntegrationTest {
                 .param("id", UUID.fromString(documentId)).update();
         perform(post(BASE + "/" + documentId + "/retry"), 202);
         assertThat(awaitStatus(documentId, "READY")).isEqualTo("READY");
+        String storageKey = jdbcClient.sql("SELECT storage_key FROM kb_document WHERE id = :id")
+                .param("id", UUID.fromString(documentId)).query(String.class).single();
+        perform(delete(BASE + "/" + documentId), 200);
+        perform(get(BASE + "/" + documentId), 404);
+        assertThat(fileStorage.exists(storageKey)).isFalse();
         perform(delete(BASE + "/" + UUID.randomUUID()), 404);
         perform(post(BASE + "/" + UUID.randomUUID() + "/retry"), 404);
     }

@@ -35,4 +35,20 @@ public class DocumentModuleConfiguration {
         return new com.zhaokx.personalkb.document.application.DocumentProcessingService.ProcessingSettings(
                 chunk, ingest, zhipu);
     }
+
+    @Bean
+    public com.zhaokx.personalkb.document.application.DocumentProcessingService.ProcessingEvents processingEvents(
+            org.springframework.transaction.support.TransactionTemplate transactionTemplate,
+            org.springframework.context.ApplicationEventPublisher eventPublisher) {
+        return new com.zhaokx.personalkb.document.application.DocumentProcessingService.ProcessingEvents(
+                transactionTemplate, eventPublisher);
+    }
+
+    @Bean
+    public com.zhaokx.personalkb.document.application.DocumentProcessingService.ContentStores contentStores(
+            com.zhaokx.personalkb.document.domain.WebPageContentStore webPageContentStore,
+            com.zhaokx.personalkb.document.domain.MemoContentReader memoContentReader) {
+        return new com.zhaokx.personalkb.document.application.DocumentProcessingService.ContentStores(
+                webPageContentStore, memoContentReader);
+    }
 }

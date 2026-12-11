@@ -3,6 +3,9 @@ package com.zhaokx.personalkb.chat.infrastructure;
 import com.zhaokx.personalkb.chat.domain.ChatCitation;
 import com.zhaokx.personalkb.chat.domain.ChatCitationRepository;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.HashSet;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -15,9 +18,11 @@ public class JdbcChatCitationRepository implements ChatCitationRepository {
 
     private static final String SELECT_BASE = """
             SELECT message_id, rank, chunk_id, document_id, document_title, category_name,
-                chunk_index, content, similarity
+                chunk_index, content, similarity, source_type, recorded_at
             FROM chat_citation
             """;
+
+    private static final String DELETED_DOCUMENT_TITLE = "已删除的备忘";
 
     private final JdbcClient jdbcClient;
 
@@ -27,24 +32,53 @@ public class JdbcChatCitationRepository implements ChatCitationRepository {
 
     @Override
     public void insertAll(List<ChatCitation> citations) {
+        Set<UUID> deletedIds = lockAndFindDeletedMemos(citations);
         for (ChatCitation citation : citations) {
+            boolean deleted = deletedIds.contains(citation.documentId());
             jdbcClient.sql("""
                     INSERT INTO chat_citation (message_id, rank, chunk_id, document_id, document_title,
-                        category_name, chunk_index, content, similarity)
+                        category_name, chunk_index, content, similarity, source_type, recorded_at)
                     VALUES (:messageId, :rank, :chunkId, :documentId, :documentTitle,
-                        :categoryName, :chunkIndex, :content, :similarity)
+                        :categoryName, :chunkIndex, :content, :similarity, :sourceType, :recordedAt)
                     """)
                     .param("messageId", citation.messageId())
                     .param("rank", citation.rank())
                     .param("chunkId", citation.chunkId())
                     .param("documentId", citation.documentId())
-                    .param("documentTitle", citation.documentTitle())
+                    .param("documentTitle", deleted ? DELETED_DOCUMENT_TITLE : citation.documentTitle())
                     .param("categoryName", citation.categoryName())
                     .param("chunkIndex", citation.chunkIndex())
-                    .param("content", citation.content())
+                    .param("content", deleted ? "" : citation.content())
                     .param("similarity", citation.similarity())
+                    .param("sourceType", citation.sourceType())
+                    .param("recordedAt", citation.recordedAt() == null ? null : java.sql.Timestamp.from(citation.recordedAt()))
                     .update();
         }
+    }
+
+    private Set<UUID> lockAndFindDeletedMemos(List<ChatCitation> citations) {
+        Set<UUID> documentIds = new TreeSet<>();
+        for (ChatCitation citation : citations) {
+            if (citation.documentId() != null) {
+                documentIds.add(citation.documentId());
+            }
+        }
+        if (documentIds.isEmpty()) {
+            return new HashSet<>();
+        }
+        // Delete locks the same owner rows before changing any citation. Read the
+        // deletion markers in a new statement after any wait on those rows.
+        jdbcClient.sql("""
+                        SELECT id FROM kb_document
+                        WHERE id IN (:ids) AND source_type = 'MEMO' ORDER BY id FOR SHARE
+                        """)
+                .param("ids", documentIds)
+                .query(UUID.class)
+                .list();
+        return new HashSet<>(jdbcClient.sql("SELECT document_id FROM kb_deleted_memo WHERE document_id IN (:ids)")
+                .param("ids", documentIds)
+                .query(UUID.class)
+                .list());
     }
 
     @Override
@@ -76,7 +110,9 @@ public class JdbcChatCitationRepository implements ChatCitationRepository {
                 rs.getString("category_name"),
                 rs.getInt("chunk_index"),
                 rs.getString("content"),
-                rs.getFloat("similarity"));
+                rs.getFloat("similarity"),
+                rs.getString("source_type"),
+                rs.getTimestamp("recorded_at") == null ? null : rs.getTimestamp("recorded_at").toInstant());
     }
 
     @Override

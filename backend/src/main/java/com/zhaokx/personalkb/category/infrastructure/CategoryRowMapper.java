@@ -20,6 +20,7 @@ public class CategoryRowMapper implements RowMapper<Category> {
                 rs.getString("description"),
                 rs.getLong("document_count"),
                 rs.getLong("ready_document_count"),
+                rs.getLong("memo_count"),
                 rs.getLong("chunk_count"),
                 rs.getInt("version"),
                 rs.getObject("created_at", OffsetDateTime.class).toInstant(),

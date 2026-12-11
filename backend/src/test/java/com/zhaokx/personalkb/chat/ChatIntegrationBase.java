@@ -28,6 +28,8 @@ public abstract class ChatIntegrationBase extends AbstractIntegrationTest {
         chatGateway.calls.clear();
         chatGateway.nextError.set(null);
         chatGateway.rewriteAnswer.set(null);
+        chatGateway.timeParseAnswer.set(null);
+        chatGateway.mainAnswer.set(null);
         chatGateway.failRewriteCall = false;
         chatGateway.slowModeLatch = null;
         chatGateway.slowStarted.set(new java.util.concurrent.CountDownLatch(1));

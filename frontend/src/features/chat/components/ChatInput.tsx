@@ -44,6 +44,7 @@ export function ChatInput({
           variant="borderless"
           onChange={(event) => setValue(event.target.value)}
           placeholder={disabled ? MESSAGES.chat.inputDisabled : MESSAGES.chat.inputPlaceholder}
+          aria-label={MESSAGES.chat.inputAria}
           disabled={disabled || isStreaming}
           autoSize={{ minRows: 1, maxRows: 4 }}
           onKeyDown={handleKeyDown}

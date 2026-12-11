@@ -27,4 +27,26 @@ class ChatRetrievalCandidateLimitTest {
         assertThatThrownBy(() -> ChatRetrievalService.candidateLimitFor(0, 10))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    /** 17.11：备忘限额 0 = 不限，大于 RAG_TOP_K 等同不限；两种情况给 SQL 传 null。 */
+    @Test
+    void effectiveMemoMax_zeroOrAboveTopK_meansUnlimited() {
+        var service = new ChatRetrievalService(null, null, null,
+                new com.zhaokx.personalkb.chat.application.RetrievalReadService(null),
+                new com.zhaokx.personalkb.common.config.RagProperties(
+                        true, 10, 5, 0.5, 0.5, 0, true, java.util.List.of("周")));
+        assertThat(service.effectiveMemoMax()).isNull();
+
+        var limited = new ChatRetrievalService(null, null, null,
+                new com.zhaokx.personalkb.chat.application.RetrievalReadService(null),
+                new com.zhaokx.personalkb.common.config.RagProperties(
+                        true, 10, 5, 0.5, 0.5, 2, true, java.util.List.of("周")));
+        assertThat(limited.effectiveMemoMax()).isEqualTo(2);
+
+        var aboveTopK = new ChatRetrievalService(null, null, null,
+                new com.zhaokx.personalkb.chat.application.RetrievalReadService(null),
+                new com.zhaokx.personalkb.common.config.RagProperties(
+                        true, 10, 5, 0.5, 0.5, 6, true, java.util.List.of("周")));
+        assertThat(aboveTopK.effectiveMemoMax()).isNull();
+    }
 }

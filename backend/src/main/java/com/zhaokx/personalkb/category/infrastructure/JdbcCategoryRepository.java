@@ -25,8 +25,12 @@ public class JdbcCategoryRepository implements CategoryRepository {
 
     private static final String SELECT_BASE = """
             SELECT c.id, c.name, c.description, c.version, c.created_at, c.updated_at,
-                   (SELECT COUNT(*) FROM kb_document d WHERE d.category_id = c.id) AS document_count,
-                   (SELECT COUNT(*) FROM kb_document d WHERE d.category_id = c.id AND d.status = 'READY') AS ready_document_count,
+                   (SELECT COUNT(*) FROM kb_document d WHERE d.category_id = c.id
+                        AND d.source_type <> 'MEMO') AS document_count,
+                   (SELECT COUNT(*) FROM kb_document d WHERE d.category_id = c.id
+                        AND d.status = 'READY' AND d.source_type <> 'MEMO') AS ready_document_count,
+                   (SELECT COUNT(*) FROM kb_document d WHERE d.category_id = c.id
+                        AND d.source_type = 'MEMO') AS memo_count,
                    (SELECT COUNT(*) FROM kb_chunk k WHERE k.category_id = c.id) AS chunk_count
             FROM kb_category c
             """;
@@ -131,12 +135,16 @@ public class JdbcCategoryRepository implements CategoryRepository {
     @Override
     public CategoryUsage usageOf(UUID id) {
         return jdbcClient.sql("""
-                SELECT (SELECT COUNT(*) FROM kb_document d WHERE d.category_id = :id) AS document_count,
+                SELECT (SELECT COUNT(*) FROM kb_document d WHERE d.category_id = :id
+                            AND d.source_type <> 'MEMO') AS document_count,
+                       (SELECT COUNT(*) FROM kb_document d WHERE d.category_id = :id
+                            AND d.source_type = 'MEMO') AS memo_count,
                        (SELECT COUNT(DISTINCT s.session_id) FROM chat_session_category s
                             WHERE s.category_id = :id) AS session_count
                 """)
                 .param("id", id)
-                .query((rs, rowNum) -> new CategoryUsage(rs.getLong("document_count"), rs.getLong("session_count")))
+                .query((rs, rowNum) -> new CategoryUsage(rs.getLong("document_count"),
+                        rs.getLong("memo_count"), rs.getLong("session_count")))
                 .single();
     }
 }

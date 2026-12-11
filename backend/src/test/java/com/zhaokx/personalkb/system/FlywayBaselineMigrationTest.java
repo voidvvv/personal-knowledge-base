@@ -123,6 +123,7 @@ class FlywayBaselineMigrationTest {
 
     /** 库里已手工建好 V1~V3 的表、开了 baseline-on-migrate：启动成功，只记一条 v3 基线、不重放迁移。 */
     @Test
+    @SuppressWarnings("checkstyle:MethodLength")
     void baselineOnMigrate_claimsPrebuiltSchemaWithoutRerunningMigrations() throws Exception {
         String url = createEmptyDatabase("kb_baseline_ok");
         applyMigrationsManually(url);
@@ -130,20 +131,42 @@ class FlywayBaselineMigrationTest {
                 startApp(url, "--FLYWAY_BASELINE_ON_MIGRATE=true", "--FLYWAY_BASELINE_VERSION=3");
         try {
             List<String[]> history = readHistory(url);
-            assertThat(history).hasSize(4);
+            assertThat(history).hasSize(17);
             assertThat(history.get(1)[0]).isEqualTo("4");
             assertThat(history.get(1)[1]).isEqualTo("SQL");
             assertThat(history.get(2)[0]).isEqualTo("5");
             assertThat(history.get(2)[1]).isEqualTo("SQL");
             assertThat(history.get(3)[0]).isEqualTo("6");
             assertThat(history.get(3)[1]).isEqualTo("SQL");
-            assertThat(history.get(0)[0]).isEqualTo("3");
-            assertThat(history.get(0)[1]).isEqualTo("BASELINE");
-            // 基线之后只追加比基线新的迁移（v2 起含 V5/V6），绝不重放 V1-V3（kb_category 仍只有 V2 种子的 1 行）
+            assertThat(history.get(4)[0]).isEqualTo("7");
+            assertThat(history.get(4)[1]).isEqualTo("SQL");
+            assertThat(history.get(5)[0]).isEqualTo("8");
+            assertThat(history.get(5)[1]).isEqualTo("SQL");
+            assertThat(history.get(6)[0]).isEqualTo("9");
+            assertThat(history.get(6)[1]).isEqualTo("SQL");
+            assertThat(history.get(7)[0]).isEqualTo("10");
+            assertThat(history.get(7)[1]).isEqualTo("SQL");
+            assertThat(history.get(8)[0]).isEqualTo("11");
+            assertThat(history.get(8)[1]).isEqualTo("SQL");
+            assertThat(history.get(9)[0]).isEqualTo("12");
+            assertThat(history.get(9)[1]).isEqualTo("SQL");
+            assertThat(history.get(10)[0]).isEqualTo("13");
+            assertThat(history.get(10)[1]).isEqualTo("SQL");
+            assertThat(history.get(11)[0]).isEqualTo("14");
+            assertThat(history.get(11)[1]).isEqualTo("SQL");
+            assertThat(history.get(12)[0]).isEqualTo("15");
+            assertThat(history.get(12)[1]).isEqualTo("SQL");
+            assertThat(history.get(13)).containsExactly("16", "SQL", "t");
+            assertThat(history.get(14)).containsExactly("17", "SQL", "t");
+            assertThat(history.get(15)).containsExactly("18", "SQL", "t");
+            assertThat(history.get(16)).containsExactly("19", "SQL", "t");
+            assertThat(history.get(0)).containsExactly("3", "BASELINE", "t");
+            // 基线之后只追加比基线新的迁移（v2 起含 V5/V6，v3 起含 V7/V8），绝不重放 V1-V3
+            // （kb_category 只有 V2、V7 两个种子的 2 行，V2 的种子没有被重放成 3 行）
             for (int i = 1; i < history.size(); i++) {
                 assertThat(Integer.parseInt(history.get(i)[0])).isGreaterThan(3);
             }
-            assertThat(countRows(url, "kb_category")).isEqualTo(1);
+            assertThat(countRows(url, "kb_category")).isEqualTo(2);
             assertThat(countRows(url, "kb_web_page_content")).isZero();
             assertThat(countRows(url, "chat_session_category")).isZero();
             assertThat(countRows(url, "kb_mcp_token")).isZero();
@@ -171,7 +194,7 @@ class FlywayBaselineMigrationTest {
         }
     }
 
-    /** 连 public 都被删掉（vector 扩展随之消失）：应用应自建 public 并把六版迁移全部跑完。 */
+    /** 连 public 都被删掉（vector 扩展随之消失）：应用应自建 public 并把全部迁移跑完。 */
     @Test
     void publicDropped_appRecreatesSchemaAndMigrationsSucceed() throws Exception {
         String url = createEmptyDatabase("kb_public_dropped");
@@ -179,7 +202,7 @@ class FlywayBaselineMigrationTest {
         ConfigurableApplicationContext ctx = startApp(url);
         try {
             List<String[]> history = readHistory(url);
-            assertThat(history).hasSize(7);
+            assertThat(history).hasSize(20);
             assertThat(history.get(0)[1]).isEqualTo("SCHEMA");
             assertThat(history.get(1)[0]).isEqualTo("1");
             assertThat(history.get(2)[0]).isEqualTo("2");
@@ -187,9 +210,22 @@ class FlywayBaselineMigrationTest {
             assertThat(history.get(4)[0]).isEqualTo("4");
             assertThat(history.get(5)[0]).isEqualTo("5");
             assertThat(history.get(6)[0]).isEqualTo("6");
+            assertThat(history.get(7)[0]).isEqualTo("7");
+            assertThat(history.get(8)[0]).isEqualTo("8");
+            assertThat(history.get(9)[0]).isEqualTo("9");
+            assertThat(history.get(10)[0]).isEqualTo("10");
+            assertThat(history.get(11)[0]).isEqualTo("11");
+            assertThat(history.get(12)[0]).isEqualTo("12");
+            assertThat(history.get(13)[0]).isEqualTo("13");
+            assertThat(history.get(14)[0]).isEqualTo("14");
+            assertThat(history.get(15)[0]).isEqualTo("15");
+            assertThat(history.get(16)[0]).isEqualTo("16");
+            assertThat(history.get(17)).containsExactly("17", "SQL", "t");
+            assertThat(history.get(18)).containsExactly("18", "SQL", "t");
+            assertThat(history.get(19)).containsExactly("19", "SQL", "t");
             assertThat(countRows(url, "public.kb_mcp_token")).isZero();
             assertThat(countRows(url, "public.kb_mcp_call_log")).isZero();
-            assertThat(countRows(url, "public.kb_category")).isEqualTo(1);
+            assertThat(countRows(url, "public.kb_category")).isEqualTo(2);
             String extSchema = queryScalar(url,
                     "SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON e.extnamespace = n.oid"
                             + " WHERE e.extname = 'vector'");

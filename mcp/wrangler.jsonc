@@ -30,7 +30,13 @@
     "KB_MATCH_MIN_SIMILARITY": "0.50",
     "RAG_TOP_K": "5",
     "RAG_MIN_SIMILARITY": "0.5",
+    "RAG_MEMO_MIN_SIMILARITY": "0.5",
+    "RAG_MEMO_MAX_IN_CONTEXT": "0",
     "RAG_CANDIDATE_LIMIT": "10",
-    "MCP_RATE_LIMIT_PER_MIN": "60"
+    "MCP_RATE_LIMIT_PER_MIN": "60",
+    // 18.4：预置“备忘”知识库编号（V7 固定值）；夹具库测试用 MEMO_CATEGORY_ID 覆盖。
+    "MEMO_CATEGORY_ID": "9c4e2a7b-1f3d-4b5a-8c6e-2d7f9a1b3c5e",
+    // 18.3/D52：日期型时间参数的换算基准，默认北京时间。
+    "MCP_MEMO_TIMEZONE": "Asia/Shanghai"
   }
 }

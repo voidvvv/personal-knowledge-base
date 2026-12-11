@@ -40,7 +40,7 @@ export function useChatSession(selectedCategoryIds: string[]) {
       await streamChat(
         { sessionId: sid, question },
         {
-          onSources: (sources) => store.setSources(sources),
+          onSources: (sources, timeFilter) => store.setSources(sources, timeFilter),
           onDelta: (text, messageId) => {
             const targetId = messageId ?? assistantId
             store.appendDelta(targetId, text)

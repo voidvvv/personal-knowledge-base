@@ -161,12 +161,14 @@ class ChatStreamIntegrationTest extends ChatIntegrationBase {
         String bodyY = askInSession(ySessionId, "什么是繁星斗数");
         List<SseEvent> eventsY = parseEvents(bodyY);
         assertThat(readJson(eventsY.getFirst().data(), "$.sources.length()")).isEqualTo("0");
-        String promptEcho = String.join("", eventsY.stream()
+        // docs/05 §3：零命中由服务端直接结束并保存，不再把「没有找到资料」的占位 prompt 交给模型回显
+        String answerEcho = String.join("", eventsY.stream()
                 .filter(e -> e.name().equals("delta"))
                 .map(SseEvent::data)
                 .map(d -> readJson(d, "$.text"))
                 .toList());
-        assertThat(promptEcho).contains("本次检索没有找到相关资料");
+        assertThat(answerEcho).contains("知识库中未检索到相关内容");
+        assertThat(chatGateway.calls).isEmpty();
     }
 
     private String askAndCollect(String question) throws Exception {

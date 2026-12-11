@@ -24,9 +24,27 @@ export const chatCitationSchema = z.object({
   content: z.string(),
   similarity: z.number(),
   documentExists: z.boolean(),
+  /** 17.2.4：新引用带来源类型与记录时间；老引用（两列为空）为 null，界面按文档处理。 */
+  sourceType: z.string().nullable(),
+  recordedAt: z.string().nullable(),
+  /** docs/05 §3：是否在回答里实际引用；老消息缺省按未标记处理。 */
+  referenced: z.boolean().optional(),
 })
 
 export type ChatCitation = z.infer<typeof chatCitationSchema>
+
+/**
+ * FR-N6 引用缩略图的最小发现项：只含编号/顺序/类型/字节数，不含存储键或图片文字。
+ * 老引用没有图片字段时，按 citation 的现存 MEMO id 懒加载这个列表。
+ */
+export const memoImageSummarySchema = z.object({
+  imageId: z.uuid(),
+  seq: z.number().int(),
+  mimeType: z.string(),
+  byteSize: z.number(),
+})
+
+export type MemoImageSummary = z.infer<typeof memoImageSummarySchema>
 
 export const chatMessageSchema = z.object({
   id: z.uuid(),

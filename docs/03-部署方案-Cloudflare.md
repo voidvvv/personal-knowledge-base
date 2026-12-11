@@ -288,16 +288,19 @@ dev 数据库由仓库内部署配置启动：`deploy/docker-compose.yml` 加仓
    CREATE ROLE mcp_ro LOGIN PASSWORD '<强密码>';
    GRANT CONNECT ON DATABASE <库名> TO mcp_ro;
    GRANT USAGE ON SCHEMA public TO mcp_ro;
-   GRANT SELECT ON kb_category, kb_document, kb_chunk, kb_category_embedding, kb_mcp_token TO mcp_ro;
+   GRANT SELECT ON kb_category, kb_document, kb_chunk, kb_category_embedding, kb_mcp_token, kb_memo, kb_memo_fact, kb_memo_fact_revision, kb_deleted_memo_fact TO mcp_ro;
+   GRANT SELECT (document_id) ON kb_memo_image TO mcp_ro;
    GRANT INSERT, SELECT ON kb_mcp_call_log TO mcp_ro;
    ```
+
+   与 `scripts/dev-db-mcp-role.ps1|sh` 同口径（2026-12-11 里程碑五核对）：`kb_memo_image` 只授 `document_id` 列，仅用于数图片张数，不授整表、不授 `storage_key`/识别文字等其他列。执行前确认主应用迁移已到 V18（`kb_memo_image` 已存在）；授权是部署时的人工步骤，不进迁移脚本。
 
    保存其非池化连接串（形如 postgresql://mcp_ro:密码@ep-xxx.neon.tech/knowledge_base，末尾带 ?sslmode=require）。
    连接串含 mcp_ro 密码，**存老板本机的密码管理器或本地文件**——不进聊天记录、不进任何被跟踪的文件、不进汇报；
    进 Hyperdrive 命令时按 13.2 第 4 步的写法引用，不让密码出现在命令行上。销毁路径：卸载执行附录 F A 段
    DROP ROLE 后该凭据即自然失效，无需另行处理；中途怀疑泄漏就重置该角色密码（重置后连接串随之更新，
    Hyperdrive 配置需重建，见 13.8 步骤 3/6）。不要复用主应用的数据库账号。
-3. 确认主应用迁移已执行（kb_category_embedding、kb_mcp_token、kb_mcp_call_log 三张表存在）。
+3. 确认主应用迁移已执行（授权对象存在；`kb_memo_image` 需主应用迁移到 V18，`kb_deleted_memo_fact` 需 V17）：
 4. 创建 Hyperdrive 配置（升级部署时执行）：连接串（含 mcp_ro 密码）**不进命令行**——先读进 shell 变量再引用，
    shell 历史里只留不含密码的命令模板：
 
@@ -312,7 +315,7 @@ dev 数据库由仓库内部署配置启动：`deploy/docker-compose.yml` 加仓
    Neon 指南要求非池化连接串（Hyperdrive 自管池化 [N1]）；Hyperdrive 免费版可用 [CF6]；
    连接串存于配置内，Worker 经 HYPERDRIVE 绑定取用（02·16.6）。
 
-> v3 注记（2026-12-09，第 14 章）：按《02》18 章，线上允许列表要加主应用正式域名（14.8 第 1 项）；另建关闭查询缓存的 Hyperdrive 配置与备忘两张表的读授权在里程碑五部署日做（14.8 第 2、3 项）。（v3.2 注记（2026-12-10）：上线计划搁置——允许列表加正式域名、另建无缓存 Hyperdrive 配置、重新部署【上线搁置】归入搁置的上线计划，重新讨论上线时再做；MCP 线上照旧不重新部署。读授权里 `kb_memo`/`kb_memo_image` 的 SELECT 在本地测试库上也要授（本地 MCP 验收要用），做法照 18.7、脚本见 scripts/dev-db-mcp-role.sh。）
+> v3 注记（2026-12-09，第 14 章）：按《02》18 章，线上允许列表要加主应用正式域名（14.8 第 1 项）；另建关闭查询缓存的 Hyperdrive 配置与备忘两张表的读授权在里程碑五部署日做（14.8 第 2、3 项）。（v3.2 注记（2026-12-10）：上线计划搁置——允许列表加正式域名、另建无缓存 Hyperdrive 配置、重新部署【上线搁置】归入搁置的上线计划，重新讨论上线时再做；MCP 线上照旧不重新部署。读授权里 `kb_memo`/`kb_memo_fact`/`kb_memo_fact_revision` 的 SELECT 在本地测试库上也要授（本地 MCP 验收要用），做法照 18.7、脚本见 scripts/dev-db-mcp-role.sh；脚本与 13.2 的八表清单同口径，缺表或漏授权时用只读角色跑工具级命中备忘测试会直接报 SQL_FAILED。）
 
 
 ### 13.3 访问令牌：签发与作废
@@ -664,7 +667,7 @@ C 组是全部完成后的收尾，不动线上资源。
 | --- | --- | --- | --- |
 | 1 | 里程碑二部署日 | 允许列表加正式域名：`mcp/wrangler.jsonc` 的 `MCP_ALLOWED_ORIGINS` 加 `https://kb.zhaoruixi.com`（原有本地两个来源保留）；`pnpm exec wrangler deploy`【批准】 | 重部署后，从正式域名打开应用进 MCP 管理页能连接、看工具清单（14.11 第 3 条的口径） |
 | 2 | 里程碑五部署日 | Hyperdrive 无缓存配置（D38 核对在前）：`pnpm exec wrangler hyperdrive list` 与现有配置详情核对有没有关缓存（老板 2026-12-09 答不知道）；**已关→沿用现配置、只改绑定名；未关→新建 kb-mcp-hd-nocache**（非池化连接串，`--caching-disabled` 旗标 [CF-H1]）；备选 `update --caching-disabled` 与 18.6「另建」不一致，须老板同意改设计才用（默认另建） | hyperdrive list 显示新配置（或详情显示缓存已关）；时效性验收过（第 4 项） |
-| 3 | 里程碑五部署日 | 读授权【批准】：`GRANT SELECT ON kb_memo TO mcp_ro; GRANT SELECT ON kb_memo_image TO mcp_ro;`（02·18.7）；kb_document 的新列与预置「备忘」行自动在既有表级 SELECT 内，核对即可 | 用 mcp_ro 连库各查两张表 LIMIT 1 成功【示意】 |
+| 3 | 里程碑五部署日 | 读授权【批准】：`GRANT SELECT ON kb_memo, kb_memo_fact, kb_memo_fact_revision, kb_deleted_memo_fact TO mcp_ro; GRANT SELECT (document_id) ON kb_memo_image TO mcp_ro;`（02·18.7；MCP 检索要 JOIN kb_memo、读 kb_memo_fact 与 V15 区间快照，`kb_deleted_memo_fact` 是 V17 删除标记表，图片只授 `document_id` 列数张数；缺任一张都会 SQL_FAILED）；kb_document 的新列与预置「备忘」行自动在既有表级 SELECT 内，核对即可 | 用 mcp_ro 连库各查一张表 LIMIT 1 成功；再用该角色跑一次工具级 `search_knowledge_base_in` 命中备忘，并确认 `UPDATE kb_memo` 被拒（只读角色）【示意】 |
 | 4 | 里程碑五部署日 | 重部署【老板到场】【批准】：带新绑定 `pnpm exec wrangler deploy`；验收照 13.5 的五步（老板亲自）+ 18.6 的两条时效性验收：改完备忘马上经 MCP 查，结果里没有旧的；令牌作废马上 401 | 两条时效性验收全过并记进验收记录 |
 
 卸载衔接：第 2 项新建的 Hyperdrive 配置在 13.6 的卸载清单里多一条删除（`pnpm exec wrangler hyperdrive delete kb-mcp-hd-nocache`【示意】）；第 3 项的授权在附录 F 回退或 13.6 卸载前撤销（14.6 回退保护同口径）。
@@ -936,6 +939,7 @@ DROP TABLE IF EXISTS kb_mcp_token;
 
 -- 2) 撤销并删除 13.2 创建的 mcp_ro 角色（评审发现 3：卸载后不留仍能直读全部知识数据的数据库凭据）
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM mcp_ro;
+REVOKE SELECT (document_id) ON kb_memo_image FROM mcp_ro;
 REVOKE ALL ON SCHEMA public FROM mcp_ro;
 REVOKE CONNECT ON DATABASE <库名> FROM mcp_ro;
 DROP ROLE IF EXISTS mcp_ro;
