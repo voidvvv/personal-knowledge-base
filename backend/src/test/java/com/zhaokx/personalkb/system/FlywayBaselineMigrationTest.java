@@ -158,8 +158,7 @@ class FlywayBaselineMigrationTest {
             assertThat(history.get(13)).containsExactly("16", "SQL", "t");
             assertThat(history.get(14)).containsExactly("17", "SQL", "t");
             assertThat(history.get(15)).containsExactly("18", "SQL", "t");
-            assertThat(history.get(0)[0]).isEqualTo("3");
-            assertThat(history.get(0)[1]).isEqualTo("BASELINE");
+            assertThat(history.get(0)).containsExactly("3", "BASELINE", "t");
             // 基线之后只追加比基线新的迁移（v2 起含 V5/V6，v3 起含 V7/V8），绝不重放 V1-V3
             // （kb_category 只有 V2、V7 两个种子的 2 行，V2 的种子没有被重放成 3 行）
             for (int i = 1; i < history.size(); i++) {
