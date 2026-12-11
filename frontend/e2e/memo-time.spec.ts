@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { expect, test, type APIRequestContext } from '@playwright/test'
 import { apiOk, askAndWaitAnswer, cleanupByPrefix, cleanupCategory, createCategory, pickCategory } from './helpers'
+import { assertSafeE2eDbName, runGuardedDbCommand } from './db-guard'
 import {
   beijingDate,
   expectedPointDates,
@@ -27,14 +28,15 @@ import {
  * 日期窗口的边界行为另有 src/test/memo-time-window.test.ts 做可控日期验证，不依赖服务。
  *
  * 记录时间用 docker 手术写库（照 kb-description 的做法）：备忘接口给不出过去的记录时间
- * （记录时间=文档行创建时间），只能直接改 kb_document.created_at。库/容器名用
- * KB_E2E_DB_NAME / KB_E2E_DB_CONTAINER 覆盖，默认 kb-dev-v2。
+ * （记录时间=文档行创建时间），只能直接改 kb_document.created_at。库名必须显式用
+ * KB_E2E_DB_NAME 指向专用测试库（缺失/共享库名会在 Docker 前拒绝），容器名用
+ * KB_E2E_DB_CONTAINER 可覆盖，默认 kb-dev-v2。
  */
 test.describe.configure({ mode: 'serial' })
 
 const RUN = Date.now()
 const PREFIX = 'E2E-M5-备忘时间'
-const DB_NAME = process.env.KB_E2E_DB_NAME ?? 'knowledge_base_dev'
+const DB_NAME = assertSafeE2eDbName(process.env.KB_E2E_DB_NAME)
 const CONTAINER = process.env.KB_E2E_DB_CONTAINER ?? 'kb-dev-v2'
 
 /** 毫秒转世界时 ISO 字符串（写库与断言都用世界时）。 */
@@ -42,12 +44,14 @@ function toIso(millis: number): string {
   return new Date(millis).toISOString()
 }
 
-/** docker 手术：把备忘文档行的 created_at 写成指定的世界时时刻。 */
+/** docker 手术：把备忘文档行的 created_at 写成指定的世界时时刻（先过安全闸门）。 */
 function setRecordedAt(documentId: string, iso: string): void {
-  execFileSync('docker', [
-    'exec', CONTAINER, 'psql', '-U', 'kb_dev', '-d', DB_NAME, '-t', '-A', '-c',
-    `UPDATE kb_document SET created_at = '${iso}' WHERE id = '${documentId}'`,
-  ], { stdio: 'pipe' })
+  runGuardedDbCommand(DB_NAME, () => {
+    execFileSync('docker', [
+      'exec', CONTAINER, 'psql', '-U', 'kb_dev', '-d', DB_NAME, '-t', '-A', '-c',
+      `UPDATE kb_document SET created_at = '${iso}' WHERE id = '${documentId}'`,
+    ], { stdio: 'pipe' })
+  })
 }
 
 /** 备忘数据组：上周的培训备忘、上个月的旧联系人备忘、现在的联系人备忘（取代旧的那条）。 */
