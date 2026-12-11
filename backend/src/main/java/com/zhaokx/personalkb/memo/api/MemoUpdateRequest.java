@@ -10,5 +10,7 @@ public record MemoUpdateRequest(
         String kind,
         String validFrom,
         String validUntil,
-        String occurredAt) {
+        String occurredAt,
+        /** 17.9.3 按条识别开关：null 表示这次修改不动开关。 */
+        Boolean imageRecognitionEnabled) {
 }

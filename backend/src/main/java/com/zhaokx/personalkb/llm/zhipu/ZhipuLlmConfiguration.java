@@ -1,6 +1,8 @@
 package com.zhaokx.personalkb.llm.zhipu;
 
+import com.zhaokx.personalkb.common.config.MemoVisionProperties;
 import com.zhaokx.personalkb.common.config.ZhipuProperties;
+import com.zhaokx.personalkb.llm.VisionGateway;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import org.springframework.context.annotation.Bean;
@@ -34,5 +36,26 @@ public class ZhipuLlmConfiguration {
                 .defaultHeader("Content-Type", "application/json")
                 .build();
         return new ZhipuEmbeddingAdapter(restClient, properties, objectMapper, millis -> Thread.sleep(millis));
+    }
+
+    /**
+     * 17.9.4 视觉模型（D35 默认 glm-4.1v-thinking-flash）：与向量模型共用智谱密钥与
+     * base-url，单独按 MEMO_VISION_TIMEOUT_SECONDS 设读超时；上层还有一层 Future 看门狗。
+     */
+    @Bean
+    public VisionGateway zhipuVisionAdapter(ZhipuProperties properties,
+            MemoVisionProperties visionProperties, ObjectMapper objectMapper) {
+        HttpClient httpClient = HttpClient.newBuilder()
+                .connectTimeout(CONNECT_TIMEOUT)
+                .build();
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
+        requestFactory.setReadTimeout(Duration.ofSeconds(visionProperties.timeoutSeconds()));
+        RestClient restClient = RestClient.builder()
+                .baseUrl(properties.baseUrl())
+                .requestFactory(requestFactory)
+                .defaultHeader("Authorization", "Bearer " + properties.apiKey())
+                .defaultHeader("Content-Type", "application/json")
+                .build();
+        return new ZhipuVisionAdapter(restClient, visionProperties, objectMapper);
     }
 }

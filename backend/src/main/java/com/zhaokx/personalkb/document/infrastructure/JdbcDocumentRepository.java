@@ -344,6 +344,27 @@ public class JdbcDocumentRepository implements DocumentRepository {
                 .update();
     }
 
+    @Override
+    public boolean prepareMemoReindex(UUID id) {
+        int affected = jdbcClient.sql("""
+                UPDATE kb_document
+                SET status = 'PENDING', error_code = NULL, error_message = NULL,
+                    processing_attempts = 0, ingest_revision = ingest_revision + 1,
+                    updated_at = now()
+                WHERE id = :id AND source_type = 'MEMO'
+                """)
+                .param("id", id)
+                .update();
+        return affected == 1;
+    }
+
+    @Override
+    public List<String> findAllStorageKeys() {
+        return jdbcClient.sql("SELECT storage_key FROM kb_document WHERE storage_key IS NOT NULL")
+                .query(String.class)
+                .list();
+    }
+
     /** 动态筛选条件的拼接（全部命名参数，值走 params）。 */
     private record FilterSql(String where, java.util.Map<String, Object> params) {
 

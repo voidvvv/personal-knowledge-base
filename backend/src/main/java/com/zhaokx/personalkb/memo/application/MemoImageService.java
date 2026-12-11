@@ -8,12 +8,19 @@ import com.zhaokx.personalkb.common.config.StorageProperties;
 import com.zhaokx.personalkb.document.domain.FileStorage;
 import com.zhaokx.personalkb.document.domain.StorageException;
 import com.zhaokx.personalkb.memo.domain.MemoImage;
+import com.zhaokx.personalkb.memo.domain.MemoImageRecognitionRequestedEvent;
 import com.zhaokx.personalkb.memo.domain.MemoImageRecState;
 import com.zhaokx.personalkb.memo.domain.MemoImageRepository;
 import com.zhaokx.personalkb.memo.domain.MemoRepository;
 import com.zhaokx.personalkb.memo.domain.MemoView;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.FileStore;
+import java.time.Instant;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -23,21 +30,29 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import javax.imageio.ImageIO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * 20.5 备忘图片：追加、删除（连文件尽力删）、读取（字节与 Content-Type），
+ * 20.5 备忘图片：追加、删除（连文件尽力删）、读取（字节与 Content-Type）、引用缩略图，
  * 以及备忘对象 images 数组的装配。文件经 FileStorage 现有实现落盘（同一存储），
  * 存储键由服务端生成 {uuid}.{ext}，不含用户输入；落盘前检查可用空间（STORAGE_FULL），
  * 落盘失败删掉半截文件并返回 STORAGE_ERROR。图片的增删不核对也不递增版本号（20.5）。
+ *
+ * <p>里程碑六：追加时按条识别开关决定新图是待识别还是 DISABLED；追加/删除提交后
+ * 通知识别队列与重新向量化（17.9.1/17.9.3）。删图后在途识别结果因行已删除写不进去。
  */
 @Service
 public class MemoImageService {
+
+    /** 引用缩略图的最长边；只做缩小，不放大，读不到就 404，不泄露已删除图片。 */
+    public static final int THUMBNAIL_MAX_EDGE = 320;
 
     private static final Logger log = LoggerFactory.getLogger(MemoImageService.class);
 
@@ -46,16 +61,21 @@ public class MemoImageService {
     private final FileStorage fileStorage;
     private final MemoImageValidator imageValidator;
     private final MemoProperties memoProperties;
+    private final MemoReindexer reindexer;
+    private final ApplicationEventPublisher eventPublisher;
     private final Path storageDir;
 
     public MemoImageService(MemoRepository memoRepository, MemoImageRepository imageRepository,
             FileStorage fileStorage, MemoImageValidator imageValidator,
-            MemoProperties memoProperties, StorageProperties storageProperties) {
+            MemoProperties memoProperties, StorageProperties storageProperties,
+            MemoReindexer reindexer, ApplicationEventPublisher eventPublisher) {
         this.memoRepository = memoRepository;
         this.imageRepository = imageRepository;
         this.fileStorage = fileStorage;
         this.imageValidator = imageValidator;
         this.memoProperties = memoProperties;
+        this.reindexer = reindexer;
+        this.eventPublisher = eventPublisher;
         this.storageDir = Path.of(storageProperties.localDir()).toAbsolutePath().normalize();
     }
 
@@ -102,12 +122,33 @@ public class MemoImageService {
         }
     }
 
+    /**
+     * 17.9/FR-N6 引用缩略图的最小权限读取：行必须属于这条备忘（否则 404）；
+     * 行已删或文件已不可读同样 404，不区分「没有」与「删了」，不泄露已删除图片。
+     * 只把 JPEG/PNG 这类 ImageIO 能解的图缩小到最长边 320，其余格式原样返回。
+     */
+    public ReadImage readThumbnail(UUID memoId, UUID imageId) {
+        MemoImage image = imageOf(memoId, imageId);
+        byte[] content;
+        try {
+            content = fileStorage.read(image.storageKey());
+        } catch (StorageException ex) {
+            log.info("备忘 {} 的图片 {} 已不可读，缩略图按不存在返回", memoId, imageId);
+            throw new ApiException(ErrorCode.NOT_FOUND, "图片不存在");
+        }
+        byte[] thumbnail = shrink(content);
+        return new ReadImage(image.mimeType(), thumbnail);
+    }
+
     // ---------- 写侧 ----------
 
     /**
      * 20.5 追加图片：一次可追加多张。校验（类型/单张大小）→ 张数上限（已有 + 这次一起算）
      * → 落盘前空间检查 → 落盘 → 写行（seq 接着已有图片排）。提交时就能发现的问题直接拒绝，
      * 不建记录、不留半截文件（事务回滚时清理本轮已落盘的文件）。
+     *
+     * <p>17.9.3：按条识别开关关着时新图写 DISABLED（只存/回看，不参与检索）；
+     * 开着写 PENDING 并在提交后入识别队列。
      */
     @Transactional
     public MemoView appendImages(UUID memoId, List<NewMemoImage> images) {
@@ -127,6 +168,9 @@ public class MemoImageService {
                 .map(image -> imageValidator.validate(image.content()))
                 .toList();
 
+        boolean recognitionEnabled = memo.imageRecognitionEnabled();
+        MemoImageRecState initialState = recognitionEnabled
+                ? MemoImageRecState.PENDING : MemoImageRecState.DISABLED;
         List<String> storedKeys = new ArrayList<>();
         registerRollbackCleanup(storedKeys);
         int seq = existingCount;
@@ -137,15 +181,21 @@ public class MemoImageService {
             storeFile(storageKey, candidate, images.get(i).content(), storedKeys);
             seq = seq + 1;
             imageRepository.insert(new MemoImage(UUID.randomUUID(), memoId, seq, storageKey,
-                    candidate.mimeType(), candidate.byteSize(), MemoImageRecState.PENDING,
-                    null, false, null, null, null));
+                    candidate.mimeType(), candidate.byteSize(), initialState,
+                    null, false, null, 0, null, null, null, null, null));
         }
+        runAfterCommit(() -> {
+            reindexer.request(memoId);
+            if (recognitionEnabled) {
+                eventPublisher.publishEvent(new MemoImageRecognitionRequestedEvent(memoId));
+            }
+        });
         return requireMemo(memoId);
     }
 
     /**
      * 20.5 删除一张图片：行删除 + 文件连着删（提交后尽力而为，失败只记 warning，
-     * 不报错也不回滚，与原始文件的口径一致）。
+     * 不报错也不回滚，与原始文件的口径一致）。提交后重新合成/向量化，剩余图片文字生效。
      */
     @Transactional
     public MemoView removeImage(UUID memoId, UUID imageId) {
@@ -157,7 +207,26 @@ public class MemoImageService {
             throw new ApiException(ErrorCode.NOT_FOUND, "图片不存在");
         }
         deleteFileAfterCommit(image.storageKey());
+        runAfterCommit(() -> reindexer.request(memoId));
         return requireMemo(memoId);
+    }
+
+    /**
+     * 17.9.3 按条识别开关：只改 kb_memo 的一列。关掉时把未完成的图片置 DISABLED、
+     * 清掉在途认领（已识别文字保留）；重新打开时把 DISABLED 置回 PENDING 并排队。
+     * 调用方（修改接口）在同一事务里，开关变化随正文一起提交。
+     */
+    @Transactional
+    public void applyRecognitionSwitch(UUID memoId, boolean enabled) {
+        memoRepository.updateImageRecognitionEnabled(memoId, enabled);
+        Instant now = Instant.now();
+        if (enabled) {
+            imageRepository.enableDisabledForDocument(memoId, now);
+            runAfterCommit(() -> eventPublisher.publishEvent(
+                    new MemoImageRecognitionRequestedEvent(memoId)));
+        } else {
+            imageRepository.disableUnfinishedForDocument(memoId, now);
+        }
     }
 
     /**
@@ -246,6 +315,54 @@ public class MemoImageService {
             fileStorage.delete(storageKey);
         } catch (RuntimeException ex) {
             log.warn("删除备忘图片文件失败（忽略）: {} - {}", storageKey, ex.getMessage());
+        }
+    }
+
+    private static void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
+    }
+
+    /** 只缩小不放大；解码失败（如 WebP）原样返回，让前端仍能显示原图。 */
+    static byte[] shrink(byte[] content) {
+        if (content == null || content.length == 0) {
+            return content;
+        }
+        try {
+            BufferedImage source = ImageIO.read(new ByteArrayInputStream(content));
+            if (source == null) {
+                return content;
+            }
+            int longest = Math.max(source.getWidth(), source.getHeight());
+            if (longest <= THUMBNAIL_MAX_EDGE) {
+                return content;
+            }
+            double scale = (double) THUMBNAIL_MAX_EDGE / longest;
+            int width = Math.max(1, (int) Math.round(source.getWidth() * scale));
+            int height = Math.max(1, (int) Math.round(source.getHeight() * scale));
+            BufferedImage target = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+            Graphics2D graphics = target.createGraphics();
+            try {
+                graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                        RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                graphics.drawImage(source, 0, 0, width, height, null);
+            } finally {
+                graphics.dispose();
+            }
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            ImageIO.write(target, "jpg", output);
+            return output.toByteArray();
+        } catch (IOException | RuntimeException ex) {
+            log.debug("缩略图生成失败，按原图返回: {}", ex.getMessage());
+            return content;
         }
     }
 

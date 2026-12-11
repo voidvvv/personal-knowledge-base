@@ -38,7 +38,9 @@ public class JdbcClientMemoRepository implements MemoRepository {
                    d.version, m.kind, m.valid_from, m.valid_until, m.occurred_at,
                    m.superseded_by, m.superseded_at,
                    d.status AS processing_status, d.error_code, d.error_message,
-                   d.chunk_count, m.organize_status, m.organize_suggestions::text AS organize_suggestions
+                   d.chunk_count, m.organize_status,
+                   m.organize_suggestions::text AS organize_suggestions,
+                   m.image_recognition_enabled
             FROM kb_memo m
             JOIN kb_document d ON d.id = m.document_id
             JOIN kb_category c ON c.id = d.category_id
@@ -56,8 +58,10 @@ public class JdbcClientMemoRepository implements MemoRepository {
     @Override
     public void insert(Memo memo) {
         jdbcClient.sql("""
-                INSERT INTO kb_memo (document_id, content, valid_from, valid_until, occurred_at, kind)
-                VALUES (:documentId, :content, :validFrom, :validUntil, :occurredAt, :kind)
+                INSERT INTO kb_memo (document_id, content, valid_from, valid_until, occurred_at, kind,
+                    image_recognition_enabled)
+                VALUES (:documentId, :content, :validFrom, :validUntil, :occurredAt, :kind,
+                    :imageRecognitionEnabled)
                 """)
                 .param("documentId", memo.documentId())
                 .param("content", memo.content())
@@ -65,6 +69,7 @@ public class JdbcClientMemoRepository implements MemoRepository {
                 .param("validUntil", asOffsetDateTime(memo.validUntil()))
                 .param("occurredAt", asOffsetDateTime(memo.occurredAt()))
                 .param("kind", memo.kind() == null ? null : memo.kind().name())
+                .param("imageRecognitionEnabled", memo.imageRecognitionEnabled())
                 .update();
     }
 
@@ -208,6 +213,17 @@ public class JdbcClientMemoRepository implements MemoRepository {
                 .query(Boolean.class)
                 .single();
         return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
+    public void updateImageRecognitionEnabled(UUID documentId, boolean enabled) {
+        jdbcClient.sql("""
+                UPDATE kb_memo SET image_recognition_enabled = :enabled, updated_at = now()
+                WHERE document_id = :id
+                """)
+                .param("id", documentId)
+                .param("enabled", enabled)
+                .update();
     }
 
     @Override

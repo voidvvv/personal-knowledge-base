@@ -27,6 +27,10 @@ public class MemoImageRowMapper implements RowMapper<MemoImage> {
                 rs.getString("rec_text"),
                 rs.getBoolean("rec_edited"),
                 rs.getString("rec_error"),
+                rs.getInt("rec_attempts"),
+                rs.getObject("rec_claim_token", UUID.class),
+                toInstant(rs.getTimestamp("rec_claimed_at")),
+                toInstant(rs.getTimestamp("rec_next_retry_at")),
                 toInstant(rs.getTimestamp("created_at")),
                 toInstant(rs.getTimestamp("updated_at")));
     }

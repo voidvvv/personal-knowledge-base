@@ -67,8 +67,10 @@ public class MemoService {
     @Transactional
     public MemoView create(String rawContent, UUID categoryIdParam, MemoKind kind,
             Instant validFrom, Instant validUntil, Instant occurredAt,
-            List<MemoImageService.NewMemoImage> images) {
+            Boolean imageRecognitionEnabled, List<MemoImageService.NewMemoImage> images) {
         String content = contentValidator.requireValidContent(rawContent, !images.isEmpty());
+        // 17.9.3：按条开关默认开；只有明确传 false 才关。
+        boolean recognitionEnabled = imageRecognitionEnabled == null || imageRecognitionEnabled;
         UUID requestedCategoryId = categoryIdParam == null
                 ? JdbcClientMemoRepository.PRESET_MEMO_CATEGORY_ID : categoryIdParam;
         memoRepository.lockScope(requestedCategoryId);
@@ -79,7 +81,7 @@ public class MemoService {
                 DocumentStatus.PENDING, null, null, null, null, null, null, null, null, null, null,
                 0, 0, null, null, 0, 0, null, null, null));
         memoRepository.insert(new Memo(id, content, validFrom, validUntil, occurredAt, null, null, kind,
-                MemoOrganizeStatus.NONE, "[]", null, true, null, null));
+                MemoOrganizeStatus.NONE, "[]", null, recognitionEnabled, null, null));
         if (!images.isEmpty()) {
             memoImageService.appendImages(id, images);
         }
@@ -97,7 +99,8 @@ public class MemoService {
      */
     @Transactional
     public MemoView update(UUID id, Integer expectedVersion, String rawContent, MemoKind kind,
-            Instant validFrom, Instant validUntil, Instant occurredAt) {
+            Instant validFrom, Instant validUntil, Instant occurredAt,
+            Boolean imageRecognitionEnabled) {
         if (expectedVersion == null) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "请求参数不合法",
                     List.of(new com.zhaokx.personalkb.common.api.FieldError("version", "修改必须带版本号")));
@@ -106,7 +109,7 @@ public class MemoService {
         String content = contentValidator.requireValidContent(rawContent, memoImageService.hasImages(id));
         MemoContentValidator.requireValidFromBeforeValidUntil(validFrom, validUntil);
         memoRepository.lockScope(current.categoryId());
-        requireMemoView(id);
+        current = requireMemoView(id);
         boolean updated = memoRepository.updateDocumentRowForMemoEdit(id, MemoTitle.of(content), expectedVersion);
         if (!updated) {
             throw new ApiException(ErrorCode.MEMO_VERSION_CONFLICT, "这条备忘已经在别处改过，请刷新后再改");
@@ -114,6 +117,12 @@ public class MemoService {
         // docs/05 §2.3 评审批次：不在这里删旧切片。旧切片属于最后已发布版本，继续服务到
         // 新切片在后台入库里原子切换（published_ingest_revision）；失败时旧版本仍可检索。
         memoRepository.updateBody(id, content, kind, validFrom, validUntil, occurredAt);
+        // 17.9.3：按条识别开关随修改一起提交；只在明确给了新值时改。
+        // 关闭会把未完成的图片置 DISABLED（已识别文字保留），打开会把 DISABLED 置回待识别并排队。
+        if (imageRecognitionEnabled != null
+                && imageRecognitionEnabled != current.imageRecognitionEnabled()) {
+            memoImageService.applyRecognitionSwitch(id, imageRecognitionEnabled);
+        }
         // 17.8.1：修改以后上一次的建议作废——清空建议、状态回 NONE；新的向量化 READY 后重新整理。
         // 旧的在途整理结果由 version 守卫丢弃（结果落库要求 d.version 仍是触发时的版本）。
         organizeRepository.clear(id);

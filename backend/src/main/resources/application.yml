@@ -98,6 +98,18 @@ app:
     organize-enabled: ${MEMO_ORGANIZE_ENABLED:true}
     organize-similar-count: ${MEMO_ORGANIZE_SIMILAR_COUNT:3}
     organize-timeout-seconds: ${MEMO_ORGANIZE_TIMEOUT_SECONDS:30}
+    # 17.9/17.11 里程碑六图片识别。已裁决：总开关默认开、视觉模型默认 glm-4.1v-thinking-flash。
+    # 超时/认领时限/巡检/孤儿清扫的默认值见 MemoVisionProperties 的类注释（文档未给数的部分）。
+    vision:
+      enabled: ${MEMO_IMAGE_RECOGNITION_ENABLED:true}
+      model: ${MEMO_VISION_MODEL:glm-4.1v-thinking-flash}
+      timeout-seconds: ${MEMO_VISION_TIMEOUT_SECONDS:60}
+      claim-timeout-seconds: ${MEMO_IMAGE_RECOGNITION_CLAIM_TIMEOUT_SECONDS:300}
+      inspection-interval-ms: ${MEMO_IMAGE_RECOGNITION_INSPECTION_INTERVAL_MS:300000}
+      orphan-cleanup-enabled: ${MEMO_IMAGE_ORPHAN_CLEANUP_ENABLED:true}
+      orphan-grace-hours: ${MEMO_IMAGE_ORPHAN_GRACE_HOURS:24}
+      orphan-cleanup-interval-ms: ${MEMO_IMAGE_ORPHAN_CLEANUP_INTERVAL_MS:86400000}
+      orphan-cleanup-initial-delay-ms: ${MEMO_IMAGE_ORPHAN_CLEANUP_INITIAL_DELAY_MS:600000}
   ingest:
     max-file-size-mb: ${INGEST_MAX_FILE_SIZE_MB:20}
     max-files-per-request: ${INGEST_MAX_FILES_PER_REQUEST:5}

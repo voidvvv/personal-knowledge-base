@@ -12,5 +12,7 @@ public record MemoCreateRequest(
         String validFrom,
         String validUntil,
         String occurredAt,
-        String kind) {
+        String kind,
+        /** 17.9.3 按条识别开关：缺省（null）按开处理。 */
+        Boolean imageRecognitionEnabled) {
 }

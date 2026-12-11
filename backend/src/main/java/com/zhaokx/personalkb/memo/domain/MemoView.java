@@ -27,7 +27,8 @@ public record MemoView(
         String errorMessage,
         long chunkCount,
         MemoOrganizeStatus organizeStatus,
-        String organizeSuggestions) {
+        String organizeSuggestions,
+        boolean imageRecognitionEnabled) {
 
     /** 17.3：被取代即 superseded_by 不为空。 */
     public boolean isSuperseded() {

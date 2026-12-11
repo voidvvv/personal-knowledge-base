@@ -50,6 +50,9 @@ public interface MemoRepository {
     /** 17.4.2 撤销取代：两列一起清掉。没有取代关系时照样成功。 */
     void clearSupersede(UUID id);
 
+    /** 17.9.3 按条识别开关：只改 kb_memo 的一列，不动版本号、不触发向量化。 */
+    void updateImageRecognitionEnabled(UUID documentId, boolean enabled);
+
     /** 17.2.3 预置"备忘"知识库：固定编号的行是否存在。 */
     boolean presetCategoryExists(UUID presetCategoryId);
 

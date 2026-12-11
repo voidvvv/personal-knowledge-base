@@ -7,6 +7,7 @@ import com.zhaokx.personalkb.common.api.FieldError;
 import com.zhaokx.personalkb.common.api.PageResponse;
 import com.zhaokx.personalkb.common.web.RequestIdFilter;
 import com.zhaokx.personalkb.document.domain.DocumentStatus;
+import com.zhaokx.personalkb.memo.application.MemoImageRecognitionService;
 import com.zhaokx.personalkb.memo.application.MemoImageService;
 import com.zhaokx.personalkb.memo.application.MemoQueryService;
 import com.zhaokx.personalkb.memo.application.MemoService;
@@ -56,13 +57,16 @@ public class MemoController {
     private final MemoQueryService queryService;
     private final MemoResponseAssembler responseAssembler;
     private final MemoSuggestionService suggestionService;
+    private final MemoImageRecognitionService imageRecognitionService;
 
     public MemoController(MemoService memoService, MemoQueryService queryService,
-            MemoResponseAssembler responseAssembler, MemoSuggestionService suggestionService) {
+            MemoResponseAssembler responseAssembler, MemoSuggestionService suggestionService,
+            MemoImageRecognitionService imageRecognitionService) {
         this.memoService = memoService;
         this.queryService = queryService;
         this.responseAssembler = responseAssembler;
         this.suggestionService = suggestionService;
+        this.imageRecognitionService = imageRecognitionService;
     }
 
     /** 17.4.1 保存（JSON 收法，现有调用方兼容）：成功返回 201，processingStatus 为 PENDING。 */
@@ -72,7 +76,7 @@ public class MemoController {
         MemoView view = memoService.create(body.content(), body.categoryId(),
                 parseKind(body.kind()),
                 parseValidFrom(body.validFrom()), parseValidUntil(body.validUntil()),
-                parseOccurredAt(body.occurredAt()), List.of());
+                parseOccurredAt(body.occurredAt()), body.imageRecognitionEnabled(), List.of());
         return created(view, request);
     }
 
@@ -89,11 +93,12 @@ public class MemoController {
             @RequestParam(required = false) String validUntil,
             @RequestParam(required = false) String occurredAt,
             @RequestParam(required = false) String kind,
+            @RequestParam(required = false) Boolean imageRecognitionEnabled,
             @RequestParam(name = "images", required = false) List<MultipartFile> images,
             HttpServletRequest request) {
         MemoView view = memoService.create(content, categoryId, parseKind(kind),
                 parseValidFrom(validFrom), parseValidUntil(validUntil), parseOccurredAt(occurredAt),
-                toNewImages(images));
+                imageRecognitionEnabled, toNewImages(images));
         return created(view, request);
     }
 
@@ -132,7 +137,8 @@ public class MemoController {
     public ApiResponse<MemoResponse> updateJson(@PathVariable UUID id,
             @RequestBody MemoUpdateRequest body, HttpServletRequest request) {
         return ApiResponse.ok(updateInternal(id, body.version(), body.content(), body.kind(),
-                body.validFrom(), body.validUntil(), body.occurredAt()), requestId(request));
+                body.validFrom(), body.validUntil(), body.occurredAt(),
+                body.imageRecognitionEnabled()), requestId(request));
     }
 
     /**
@@ -147,15 +153,28 @@ public class MemoController {
             @RequestParam(required = false) String validFrom,
             @RequestParam(required = false) String validUntil,
             @RequestParam(required = false) String occurredAt,
+            @RequestParam(required = false) Boolean imageRecognitionEnabled,
             HttpServletRequest request) {
-        return ApiResponse.ok(updateInternal(id, version, content, kind, validFrom, validUntil, occurredAt),
-                requestId(request));
+        return ApiResponse.ok(updateInternal(id, version, content, kind, validFrom, validUntil, occurredAt,
+                imageRecognitionEnabled), requestId(request));
     }
 
     @DeleteMapping("/{id}")
     public ApiResponse<Void> delete(@PathVariable UUID id, HttpServletRequest request) {
         memoService.delete(id);
         return ApiResponse.ok(null, requestId(request));
+    }
+
+    /**
+     * 17.9.3 重试图片识别：只重试失败的和卡在识别中超过时限的图片；202 + 备忘对象。
+     * 没有可重试的图片、或开关关闭时不调用模型，同样 202（幂等）。
+     */
+    @PostMapping("/{id}/image-text/retry")
+    public ResponseEntity<ApiResponse<MemoResponse>> retryImageRecognition(
+            @PathVariable UUID id, HttpServletRequest request) {
+        MemoView view = imageRecognitionService.retry(id);
+        return ResponseEntity.status(HttpStatus.ACCEPTED)
+                .body(ApiResponse.ok(responseAssembler.toResponse(view), requestId(request)));
     }
 
     /** 17.4.2 设或清除有效期：两条一起全量替换。 */
@@ -216,9 +235,10 @@ public class MemoController {
 
     /** 修改的公共逻辑：JSON 与表单两种收法走同一份校验（MemoService）与同一个响应。 */
     private MemoResponse updateInternal(UUID id, Integer version, String content, String kind,
-            String validFrom, String validUntil, String occurredAt) {
+            String validFrom, String validUntil, String occurredAt, Boolean imageRecognitionEnabled) {
         MemoView view = memoService.update(id, version, content, parseKind(kind),
-                parseValidFrom(validFrom), parseValidUntil(validUntil), parseOccurredAt(occurredAt));
+                parseValidFrom(validFrom), parseValidUntil(validUntil), parseOccurredAt(occurredAt),
+                imageRecognitionEnabled);
         return responseAssembler.toResponse(view);
     }
 

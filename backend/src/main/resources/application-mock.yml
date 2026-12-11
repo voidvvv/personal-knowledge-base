@@ -8,6 +8,12 @@
 app:
   memo:
     organize-enabled: false
+    # 里程碑六图片识别：mock 默认关闭，避免既有集成测试在保存/追加图片后
+    # 被后台识别线程改掉 rec_state 断言。模块 M 的专用测试用 properties 单独打开；
+    # mock profile 另配假的视觉模型（llm.mock.MockVisionGateway）。
+    vision:
+      enabled: false
+      orphan-cleanup-enabled: false
 
 logging:
   level:

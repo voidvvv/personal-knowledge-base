@@ -1,5 +1,6 @@
 package com.zhaokx.personalkb.memo.api;
 
+import com.zhaokx.personalkb.common.config.MemoVisionProperties;
 import com.zhaokx.personalkb.memo.application.MemoImageService;
 import com.zhaokx.personalkb.memo.application.MemoSuggestionCodec;
 import com.zhaokx.personalkb.memo.domain.MemoImage;
@@ -30,11 +31,13 @@ public class MemoResponseAssembler {
 
     private final MemoImageService memoImageService;
     private final MemoOrganizeRepository organizeRepository;
+    private final MemoVisionProperties visionProperties;
 
     public MemoResponseAssembler(MemoImageService memoImageService,
-            MemoOrganizeRepository organizeRepository) {
+            MemoOrganizeRepository organizeRepository, MemoVisionProperties visionProperties) {
         this.memoImageService = memoImageService;
         this.organizeRepository = organizeRepository;
+        this.visionProperties = visionProperties;
     }
 
     /** 单条：详情、保存、修改、追加图片、删除图片、采纳/忽略的响应。 */
@@ -43,7 +46,7 @@ public class MemoResponseAssembler {
         List<MemoSuggestion> suggestions = MemoSuggestionCodec.deserialize(view.organizeSuggestions());
         Map<UUID, String> targetContents = targetContents(List.of(suggestions));
         return MemoResponse.from(view, Instant.now(), toJson(suggestions, targetContents),
-                toImageResponses(images));
+                toImageResponses(images), visionProperties.enabled());
     }
 
     /** 列表：每一条都带 images（一次批量查出，避免逐条查询）；目标正文也一次批量取。 */
@@ -63,7 +66,8 @@ public class MemoResponseAssembler {
         return items.stream()
                 .map(item -> MemoResponse.from(item, now,
                         toJson(suggestionsByDoc.get(item.id()), targetContents),
-                        toImageResponses(imagesByDoc.getOrDefault(item.id(), List.of()))))
+                        toImageResponses(imagesByDoc.getOrDefault(item.id(), List.of())),
+                        visionProperties.enabled()))
                 .toList();
     }
 

@@ -94,4 +94,14 @@ public interface DocumentRepository {
 
     /** M3 页面无正文（8.2）：把网页文档置为 FAILED(WEB_PAGE_NO_TEXT)，失败原因可读。 */
     void markWebPageNoText(UUID id, String errorCode, String errorMessage);
+
+    /**
+     * 17.9.1 第 5 步：图片文字变化后重新向量化，但<b>不动版本号</b>（17.4.1）。
+     * 条件更新：置回待处理、清错误、尝试次数清零、入库代号加一（17.5.3），
+     * 旧切片继续服务到新代号发布；返回 false 表示不是备忘或已删除。
+     */
+    boolean prepareMemoReindex(UUID id);
+
+    /** 孤儿文件清扫的文档侧引用集合（UPLOAD/WEB 的 storage_key）。 */
+    List<String> findAllStorageKeys();
 }

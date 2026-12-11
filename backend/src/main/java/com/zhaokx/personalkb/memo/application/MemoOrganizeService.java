@@ -6,6 +6,9 @@ import com.zhaokx.personalkb.document.domain.DocumentStatus;
 import com.zhaokx.personalkb.llm.ChatRequest;
 import com.zhaokx.personalkb.llm.ChatTurn;
 import com.zhaokx.personalkb.memo.domain.MemoCandidate;
+import com.zhaokx.personalkb.memo.domain.MemoImage;
+import com.zhaokx.personalkb.memo.domain.MemoImageRecState;
+import com.zhaokx.personalkb.memo.domain.MemoImageRepository;
 import com.zhaokx.personalkb.memo.domain.MemoOrganizeRepository;
 import com.zhaokx.personalkb.memo.domain.MemoOrganizeStatus;
 import com.zhaokx.personalkb.memo.domain.MemoRepository;
@@ -43,16 +46,19 @@ public class MemoOrganizeService {
     private final RagProperties ragProperties;
     private final MemoRepository memoRepository;
     private final MemoOrganizeRepository organizeRepository;
+    private final MemoImageRepository imageRepository;
     private final MemoOrganizeModelClient modelClient;
     private final TransactionTemplate transactionTemplate;
 
     public MemoOrganizeService(MemoProperties properties, RagProperties ragProperties,
             MemoRepository memoRepository, MemoOrganizeRepository organizeRepository,
-            MemoOrganizeModelClient modelClient, TransactionTemplate transactionTemplate) {
+            MemoImageRepository imageRepository, MemoOrganizeModelClient modelClient,
+            TransactionTemplate transactionTemplate) {
         this.properties = properties;
         this.ragProperties = ragProperties;
         this.memoRepository = memoRepository;
         this.organizeRepository = organizeRepository;
+        this.imageRepository = imageRepository;
         this.modelClient = modelClient;
         this.transactionTemplate = transactionTemplate;
     }
@@ -103,8 +109,9 @@ public class MemoOrganizeService {
                     candidate.content() == null ? "" : candidate.content());
         }
         String content = view.content() == null ? "" : view.content();
-        // 17.8.2 图片识别文字：M6 完成识别后由触发链路把文字并进来；本批没有识别文字。
-        String imageText = null;
+        // 17.8.2 图片识别文字：M6 识别完成后重新向量化会再次触发整理，这里按当下
+        // DONE 的图片文字喂给模型；按条开关关着时不喂（图内容不参与检索/整理）。
+        String imageText = imageTextOf(view);
         ChatRequest request = new ChatRequest(MemoOrganizePrompt.systemPrompt(now),
                 List.of(new ChatTurn(ChatTurn.Role.USER,
                         MemoOrganizePrompt.userMessage(content, imageText, candidates))));
@@ -158,6 +165,19 @@ public class MemoOrganizeService {
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    /** 17.8.2 / 17.9.2：已识别的图片文字，按 seq 拼接；开关关着或没有文字时 null。 */
+    private String imageTextOf(MemoView view) {
+        if (!view.imageRecognitionEnabled()) {
+            return null;
+        }
+        List<String> texts = imageRepository.findByDocumentId(view.id()).stream()
+                .filter(image -> image.recState() == MemoImageRecState.DONE)
+                .map(MemoImage::recText)
+                .filter(text -> text != null && !text.isBlank())
+                .toList();
+        return texts.isEmpty() ? null : String.join("\n", texts);
     }
 
     private List<MemoCandidate> loadCandidates(MemoView view, Instant now) {
