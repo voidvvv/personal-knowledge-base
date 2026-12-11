@@ -682,6 +682,43 @@ describe('MemosPage 新建保存', () => {
     offlineView.unmount()
   })
 
+  it('在线/离线事件更新提示，IntersectionObserver 触底加载下一页，拍照/选图按钮可点', async () => {
+    let observerCallback: ((entries: Array<{ isIntersecting: boolean }>) => void) | null = null
+    class FakeObserver {
+      constructor(callback: (entries: Array<{ isIntersecting: boolean }>) => void) {
+        observerCallback = callback
+      }
+      observe() {
+        return undefined
+      }
+      disconnect() {
+        return undefined
+      }
+    }
+    vi.stubGlobal('IntersectionObserver', FakeObserver)
+    hasNextPage = true
+    mockList()
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(screen.getByRole('button', { name: new RegExp(form.camera) }))
+    await user.click(screen.getByRole('button', { name: new RegExp(form.pickImage) }))
+
+    act(() => {
+      window.dispatchEvent(new Event('offline'))
+    })
+    expect(screen.getByText(form.offline)).toBeInTheDocument()
+    act(() => {
+      window.dispatchEvent(new Event('online'))
+    })
+    expect(screen.queryByText(form.offline)).toBeNull()
+
+    act(() => {
+      observerCallback?.([{ isIntersecting: true }])
+    })
+    expect(fetchNextPage).toHaveBeenCalled()
+  })
+
   it('图片引用草稿：重开提示需重新选择，不伪造文件、不把旧引用提交', async () => {
     const user = userEvent.setup()
     draft('带图草稿', {

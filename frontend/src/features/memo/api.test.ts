@@ -16,10 +16,13 @@ import {
   invalidateMemo,
   MEMO_SAVE_TIMEOUT_MS,
   memoImageUrl,
+  memoImageThumbnailUrl,
+  retryMemoImageRecognition,
   setMemoValidity,
   supersedeMemo,
   unsupersedeMemo,
   updateMemo,
+  updateMemoImageText,
 } from './api'
 
 const MEMO_ID = '11111111-1111-4111-8111-111111111111'
@@ -176,6 +179,32 @@ describe('memo api', () => {
     const init = fetchMock.mock.calls[0][1] as RequestInit
     expect(init.method).toBe('DELETE')
     expect(String(fetchMock.mock.calls[0][0])).toContain(`/memos/${MEMO_ID}/images/${IMAGE_ID}`)
+  })
+
+  it('updateMemoImageText_putsTextToScopedImagePath', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(memoSample))
+    vi.stubGlobal('fetch', fetchMock)
+    await updateMemoImageText(MEMO_ID, IMAGE_ID, '改过的识别文字')
+    const init = fetchMock.mock.calls[0][1] as RequestInit
+    expect(init.method).toBe('PUT')
+    expect(JSON.parse(String(init.body))).toEqual({ text: '改过的识别文字' })
+    expect(String(fetchMock.mock.calls[0][0])).toContain(
+      `/memos/${MEMO_ID}/images/${IMAGE_ID}/text`,
+    )
+  })
+
+  it('retryMemoImageRecognition_postsToMemoRetryPath', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(memoSample))
+    vi.stubGlobal('fetch', fetchMock)
+    await retryMemoImageRecognition(MEMO_ID)
+    expect((fetchMock.mock.calls[0][1] as RequestInit).method).toBe('POST')
+    expect(String(fetchMock.mock.calls[0][0])).toContain(`/memos/${MEMO_ID}/image-text/retry`)
+  })
+
+  it('memoImageThumbnailUrl_buildsScopedThumbnailUrl', () => {
+    expect(memoImageThumbnailUrl(MEMO_ID, IMAGE_ID)).toBe(
+      `/api/v1/memos/${MEMO_ID}/images/${IMAGE_ID}/thumbnail`,
+    )
   })
 
   it('setMemoValidity_putsFullReplacement', async () => {

@@ -64,6 +64,17 @@ describe('MessageList M5B 流萤结构（16.13.6）', () => {
       timeFilter: null,
   }
 
+  it('markdownList_rendersListItemWithCitationMark', () => {
+    renderWithProviders(
+      <MessageList
+        messages={[{ ...baseMessage, content: '- 第一项[1]\n- 第二项' }]}
+        onRetry={() => {}}
+      />,
+    )
+    expect(screen.getByText('第一项')).toBeInTheDocument()
+    expect(screen.getByText('1')).toHaveClass('kb-cite-mark')
+  })
+
   it('userBubble_usesFireflyGradientBubble', () => {
     renderWithProviders(
       <MessageList

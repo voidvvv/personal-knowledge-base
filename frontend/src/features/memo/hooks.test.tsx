@@ -17,11 +17,13 @@ import {
   useInvalidateMemo,
   useMemoDetail,
   useMemos,
+  useRetryMemoImageRecognition,
   useRetryMemoIngest,
   useSetMemoValidity,
   useSupersedeMemo,
   useUnsupersedeMemo,
   useUpdateMemo,
+  useUpdateMemoImageText,
   useFacts,
   useCreateFact,
   useConfirmFact,
@@ -46,6 +48,8 @@ import {
   confirmFact,
   fetchCurrentFact,
   fetchFactHistory,
+  retryMemoImageRecognition,
+  updateMemoImageText,
 } from './api'
 import { retryDocument } from '@/features/document/api'
 
@@ -68,6 +72,8 @@ vi.mock('./api', () => ({
   confirmFact: vi.fn(),
   fetchCurrentFact: vi.fn(),
   fetchFactHistory: vi.fn(),
+  updateMemoImageText: vi.fn(),
+  retryMemoImageRecognition: vi.fn(),
 }))
 
 vi.mock('@/features/document/api', () => ({
@@ -109,6 +115,8 @@ beforeEach(() => {
   vi.mocked(confirmFact).mockResolvedValue({ id: 'fact-1' } as never)
   vi.mocked(fetchCurrentFact).mockResolvedValue({ id: 'fact-1' } as never)
   vi.mocked(fetchFactHistory).mockResolvedValue([])
+  vi.mocked(updateMemoImageText).mockResolvedValue(memo as never)
+  vi.mocked(retryMemoImageRecognition).mockResolvedValue(memo as never)
 })
 
 describe('memo hooks', () => {
@@ -218,6 +226,30 @@ describe('memo hooks', () => {
       await result.current.mutateAsync({ id: MEMO_ID, imageId: 'image-1' })
     })
     expect(deleteMemoImage).toHaveBeenCalledWith(MEMO_ID, 'image-1')
+  })
+
+  it('useUpdateMemoImageText_callsApiSetsDetailAndInvalidates', async () => {
+    const { queryClient, Wrapper } = createWrapper()
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+    const { result } = renderHook(() => useUpdateMemoImageText(), { wrapper: Wrapper })
+    await act(async () => {
+      await result.current.mutateAsync({ id: MEMO_ID, imageId: 'image-1', text: '新文字' })
+    })
+    expect(updateMemoImageText).toHaveBeenCalledWith(MEMO_ID, 'image-1', '新文字')
+    expect(queryClient.getQueryData(memoDetailQueryKey(MEMO_ID))).toEqual(memo)
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: [MEMOS_KEY] })
+  })
+
+  it('useRetryMemoImageRecognition_callsApiSetsDetailAndInvalidates', async () => {
+    const { queryClient, Wrapper } = createWrapper()
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+    const { result } = renderHook(() => useRetryMemoImageRecognition(), { wrapper: Wrapper })
+    await act(async () => {
+      await result.current.mutateAsync(MEMO_ID)
+    })
+    expect(retryMemoImageRecognition).toHaveBeenCalledWith(MEMO_ID, expect.anything())
+    expect(queryClient.getQueryData(memoDetailQueryKey(MEMO_ID))).toEqual(memo)
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: [MEMOS_KEY] })
   })
 
   it('useSetMemoValidity_sendsFullReplacement', async () => {
