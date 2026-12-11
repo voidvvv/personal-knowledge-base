@@ -60,9 +60,18 @@ function Ensure-InitVolume {
   }
 }
 if ($Mode -eq 'down') {
-  Write-Host "卸载 v2 测试库：删容器 $container + 卷 kb-dev-v2-pgdata + 初始化卷 $initVolume + 网络 kb-dev-v2-net…"
+  Write-Host "卸载 v2 测试库：删容器 $container + 数据卷 kb-dev-v2-pgdata + 初始化卷 $initVolume + 网络 kb-dev-v2-net…"
   docker compose -f $composeFile down -v
   if ($LASTEXITCODE -ne 0) { Write-Error "卸载失败，请检查 docker 状态。" }
+  # compose 的 down -v 按「卷是否由 Compose 创建（项目标签）」过滤，而不是按
+  # 「是否在 compose 文件里声明」：初始化卷由本脚本 docker volume create 预建、
+  # 不带项目标签，down -v 会跳过它，必须在容器删除后显式删（它只是仓库初始化
+  # 脚本的副本，随时可由 up 重建，删除无损失）。卷不存在时不报错。
+  docker volume inspect $initVolume 2>$null | Out-Null
+  if ($LASTEXITCODE -eq 0) {
+    docker volume rm $initVolume | Out-Null
+    if ($LASTEXITCODE -ne 0) { Write-Error "初始化卷 $initVolume 删除失败。" }
+  }
   Write-Host "已卸载：容器、数据卷、初始化卷、网络均已删除。"
   exit 0
 }
