@@ -1,9 +1,9 @@
 package com.zhaokx.personalkb.system.application;
 
 import com.zhaokx.personalkb.common.config.DeepSeekProperties;
+import com.zhaokx.personalkb.common.config.StorageDirectories;
 import com.zhaokx.personalkb.common.config.StorageProperties;
 import com.zhaokx.personalkb.common.config.ZhipuProperties;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import org.springframework.boot.info.BuildProperties;
 import org.springframework.stereotype.Service;
@@ -35,7 +35,15 @@ public class SystemStatusService {
                 zhipu.embeddingDimensions(),
                 isConfigured(deepseek.apiKey()),
                 isConfigured(zhipu.apiKey()),
-                Files.isWritable(Path.of(storage.localDir())));
+                storageReady());
+    }
+
+    /** 只报是否可用：本地看目录可写，对象存储看 endpoint/bucket/凭据是否齐全（不联网）。 */
+    private boolean storageReady() {
+        if (storage.isS3()) {
+            return storage.s3().configured();
+        }
+        return StorageDirectories.isWritable(Path.of(storage.localDir()));
     }
 
     private static boolean isConfigured(String value) {

@@ -27,7 +27,8 @@ class SystemStatusServiceTest {
 
     @Test
     void status_reportsFlagsWithoutValues(@TempDir Path tempDir) {
-        SystemStatusResponse status = service(new StorageProperties(tempDir.toString())).getStatus();
+        SystemStatusResponse status = service(new StorageProperties("local",
+                tempDir.toString(), null)).getStatus();
         assertThat(status.version()).isEqualTo("0.0.1-TEST");
         assertThat(status.chatModel()).isEqualTo("deepseek-flash");
         assertThat(status.embeddingModel()).isEqualTo("embedding-3");

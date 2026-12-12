@@ -13,7 +13,6 @@ import static org.mockito.Mockito.when;
 import com.zhaokx.personalkb.common.api.ApiException;
 import com.zhaokx.personalkb.common.api.ErrorCode;
 import com.zhaokx.personalkb.common.config.MemoProperties;
-import com.zhaokx.personalkb.common.config.StorageProperties;
 import com.zhaokx.personalkb.document.domain.DocumentStatus;
 import com.zhaokx.personalkb.document.domain.FileStorage;
 import com.zhaokx.personalkb.document.domain.StorageException;
@@ -34,6 +33,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import javax.imageio.ImageIO;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
@@ -57,10 +57,15 @@ class MemoImageServiceTest {
     private final MemoReindexer reindexer = mock(MemoReindexer.class);
     private final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
 
+    @BeforeEach
+    void storageHasSpace() {
+        when(fileStorage.usableSpace()).thenReturn(Long.MAX_VALUE);
+    }
+
     private MemoImageService service(Path dir) {
         return new MemoImageService(memoRepository, imageRepository, fileStorage, validator,
                 new MemoProperties(4000, 10_485_760L, 9, 1_073_741_824L, true, 3, 30),
-                new StorageProperties(dir.toString()), reindexer, eventPublisher);
+                reindexer, eventPublisher);
     }
 
     private static MemoView view(boolean recognitionEnabled) {

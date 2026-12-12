@@ -28,3 +28,6 @@ test-results/
 # worker 报告（只读交付物，不入代码库）
 .orca-reports/
 
+# 存储迁移的本地证据/镜像（含真实文档字节与引用清单，不入库；密钥本就不落盘）
+artifacts/
+

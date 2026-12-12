@@ -4,7 +4,6 @@ import com.zhaokx.personalkb.common.api.ApiException;
 import com.zhaokx.personalkb.common.api.ErrorCode;
 import com.zhaokx.personalkb.common.api.FieldError;
 import com.zhaokx.personalkb.common.config.MemoProperties;
-import com.zhaokx.personalkb.common.config.StorageProperties;
 import com.zhaokx.personalkb.document.domain.FileStorage;
 import com.zhaokx.personalkb.document.domain.StorageException;
 import com.zhaokx.personalkb.memo.domain.MemoImage;
@@ -19,10 +18,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.nio.file.FileStore;
 import java.time.Instant;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -63,12 +59,11 @@ public class MemoImageService {
     private final MemoProperties memoProperties;
     private final MemoReindexer reindexer;
     private final ApplicationEventPublisher eventPublisher;
-    private final Path storageDir;
 
     public MemoImageService(MemoRepository memoRepository, MemoImageRepository imageRepository,
             FileStorage fileStorage, MemoImageValidator imageValidator,
-            MemoProperties memoProperties, StorageProperties storageProperties,
-            MemoReindexer reindexer, ApplicationEventPublisher eventPublisher) {
+            MemoProperties memoProperties, MemoReindexer reindexer,
+            ApplicationEventPublisher eventPublisher) {
         this.memoRepository = memoRepository;
         this.imageRepository = imageRepository;
         this.fileStorage = fileStorage;
@@ -76,7 +71,6 @@ public class MemoImageService {
         this.memoProperties = memoProperties;
         this.reindexer = reindexer;
         this.eventPublisher = eventPublisher;
-        this.storageDir = Path.of(storageProperties.localDir()).toAbsolutePath().normalize();
     }
 
     // ---------- 读侧（备忘对象 images 数组的装配） ----------
@@ -260,15 +254,20 @@ public class MemoImageService {
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "备忘不存在"));
     }
 
-    /** 20.5：落盘前检查可用空间，低于下限拒绝（STORAGE_FULL 507）。每张图片落盘前各查一次。 */
+    /**
+     * 20.5：落盘前检查可用空间，低于下限拒绝（STORAGE_FULL 507）。每张图片落盘前各查一次。
+     * 本地目录返回文件系统可用空间；对象存储没有磁盘上限，usableSpace() 为 Long.MAX_VALUE，
+     * 此时不做空间拦截（容量由对象存储侧配额决定）。
+     */
     private void requireFreeSpace() {
+        long usable;
         try {
-            FileStore store = Files.getFileStore(storageDir);
-            if (store.getUsableSpace() < memoProperties.imageMinFreeBytes()) {
-                throw new ApiException(ErrorCode.STORAGE_FULL, "服务器存储空间不足");
-            }
-        } catch (IOException ex) {
-            throw new ApiException(ErrorCode.STORAGE_ERROR, "无法检查存储空间，请检查存储目录");
+            usable = fileStorage.usableSpace();
+        } catch (RuntimeException ex) {
+            throw new ApiException(ErrorCode.STORAGE_ERROR, "无法检查存储空间，请检查存储配置");
+        }
+        if (usable != Long.MAX_VALUE && usable < memoProperties.imageMinFreeBytes()) {
+            throw new ApiException(ErrorCode.STORAGE_FULL, "服务器存储空间不足");
         }
     }
 

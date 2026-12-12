@@ -2,6 +2,7 @@ package com.zhaokx.personalkb.document.infrastructure.storage;
 
 import com.zhaokx.personalkb.document.domain.FileStorage;
 import com.zhaokx.personalkb.document.domain.StorageException;
+import com.zhaokx.personalkb.document.domain.StorageKey;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -76,9 +77,23 @@ public class LocalFileStorage implements FileStorage {
         return Files.exists(resolve(key));
     }
 
+    @Override
+    public long usableSpace() {
+        try {
+            return Files.getFileStore(baseDir).getUsableSpace();
+        } catch (IOException ex) {
+            throw new StorageException("无法检查存储空间: " + baseDir, ex);
+        }
+    }
+
+    @Override
+    public String backendName() {
+        return "local";
+    }
+
     /**
      * 20.5 孤儿清扫的受控目录扫描：只看目录第一层、只认普通文件（不跟随符号链接），
-     * 返回文件名（即存储键）与最后修改时间。临时文件也在列表里，由调用方按后缀跳过。
+     * 返回文件名（即存储键）、最后修改时间与字节数。临时文件也在列表里，由调用方按后缀跳过。
      */
     @Override
     public List<StoredObject> list() {
@@ -96,18 +111,17 @@ public class LocalFileStorage implements FileStorage {
     private static StoredObject toStoredObject(Path path) {
         try {
             FileTime modified = Files.getLastModifiedTime(path, LinkOption.NOFOLLOW_LINKS);
-            return new StoredObject(path.getFileName().toString(), modified.toInstant());
+            long size = Files.size(path);
+            return new StoredObject(path.getFileName().toString(), modified.toInstant(), size);
         } catch (IOException ex) {
             throw new StorageException("文件属性读取失败: " + path.getFileName(), ex);
         }
     }
 
     private Path resolve(String key) {
-        if (key == null || key.isBlank()) {
-            throw new StorageException("存储键为空");
-        }
+        StorageKey.requireValid(key);
         Path resolved = baseDir.resolve(key).normalize();
-        if (!resolved.startsWith(baseDir)) {
+        if (!resolved.startsWith(baseDir) || resolved.equals(baseDir)) {
             throw new StorageException("存储键越界: " + key);
         }
         return resolved;

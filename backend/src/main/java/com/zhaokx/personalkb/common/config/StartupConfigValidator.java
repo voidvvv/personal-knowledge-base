@@ -70,14 +70,40 @@ public class StartupConfigValidator implements InitializingBean {
     }
 
     private void collectStorageProblem(List<String> problems) {
+        if (storage.isS3()) {
+            collectS3StorageProblem(problems);
+            return;
+        }
         Path dir = Path.of(storage.localDir());
         try {
             Files.createDirectories(dir);
-            if (!Files.isWritable(dir)) {
-                problems.add("STORAGE_LOCAL_DIR 不可写");
-            }
         } catch (IOException ex) {
             problems.add("STORAGE_LOCAL_DIR 无法创建目录");
+            return;
+        }
+        if (!StorageDirectories.isWritable(dir)) {
+            problems.add("STORAGE_LOCAL_DIR 不可写");
+        }
+    }
+
+    /** S3 只校验配置完整性（连通性与私有性由迁移脚本 verify 模式或 verify-on-startup 负责）。 */
+    private void collectS3StorageProblem(List<String> problems) {
+        StorageProperties.S3 s3 = storage.s3();
+        if (s3.endpoint().isBlank()) {
+            problems.add("STORAGE_S3_ENDPOINT 未配置");
+        }
+        if (s3.bucket().isBlank()) {
+            problems.add("STORAGE_S3_BUCKET 未配置");
+        }
+        if (s3.region().isBlank()) {
+            problems.add("STORAGE_S3_REGION 未配置");
+        }
+        boolean hasAccessKey = !s3.accessKey().isBlank();
+        boolean hasSecretKey = !s3.secretKey().isBlank();
+        if (hasAccessKey != hasSecretKey) {
+            problems.add("STORAGE_S3_ACCESS_KEY 与 STORAGE_S3_SECRET_KEY 必须同时配置");
+        } else if (!hasAccessKey) {
+            problems.add("STORAGE_S3_ACCESS_KEY / STORAGE_S3_SECRET_KEY 未配置");
         }
     }
 
