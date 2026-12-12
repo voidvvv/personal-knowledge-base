@@ -149,13 +149,14 @@ export default function ChatPage() {
           ref={inputZoneRef}
         >
           <ChatInput
+            compact={isNarrow}
             disabled={!hasSelection}
             isStreaming={chat.isStreaming}
             onSend={send}
             onStop={stop}
           />
           <div className="kb-chat-input-hint">
-            {MESSAGES.chat.inputHint.replace('{n}', String(selectedCategoryIds.length))}
+            {isNarrow ? MESSAGES.chat.mobileHint : MESSAGES.chat.inputHint.replace('{n}', String(selectedCategoryIds.length))}
           </div>
         </div>
       </section>

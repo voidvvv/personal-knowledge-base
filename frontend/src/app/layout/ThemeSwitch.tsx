@@ -1,16 +1,9 @@
 import { MonitorOutlined, MoonOutlined, SunOutlined } from '@/shared/icons'
-import { Segmented } from 'antd'
+import { Button, Dropdown, Segmented } from 'antd'
 import { MESSAGES } from '@/i18n/zh-CN'
 import { parseStoredThemeMode } from '@/shared/theme/types'
 import { useThemeStore } from '@/stores/themeStore'
 import type { ThemeMode } from '@/shared/theme/types'
-
-/**
- * Top-bar tri-state theme switch (16.13 / mockup): light / dark / follow-system.
- * Pill-shaped track with a thumb block; the selected block gets the brand
- * gradient via a custom CSS class (antd tokens take solid colors only, per
- * 16.13.5 fallback rule). Icons are aria-hidden so option names stay clean.
- */
 
 interface ThemeOption {
   readonly value: ThemeMode
@@ -19,15 +12,14 @@ interface ThemeOption {
 }
 
 interface ThemeSwitchProps {
-  /** 窄屏顶栏紧凑形态（19.4）：只显图标；文字换成视觉隐藏文本，可访问名保持三态全名。 */
   readonly compact?: boolean
 }
 
-const THEME_OPTIONS: readonly ThemeOption[] = [
+const THEME_OPTIONS = [
   { value: 'light', label: MESSAGES.theme.light, icon: <SunOutlined /> },
   { value: 'dark', label: MESSAGES.theme.dark, icon: <MoonOutlined /> },
   { value: 'system', label: MESSAGES.theme.system, icon: <MonitorOutlined /> },
-]
+] as const satisfies readonly ThemeOption[]
 
 export function ThemeSwitch({ compact = false }: ThemeSwitchProps) {
   const mode = useThemeStore((state) => state.mode)
@@ -41,6 +33,32 @@ export function ThemeSwitch({ compact = false }: ThemeSwitchProps) {
     }
   }
 
+  if (compact) {
+    const current = THEME_OPTIONS.find((option) => option.value === mode) ?? THEME_OPTIONS[2]
+    return (
+      <Dropdown
+        trigger={['click']}
+        placement="bottomRight"
+        autoFocus
+        menu={{
+          className: 'folio-theme-menu',
+          selectable: true,
+          selectedKeys: [mode],
+          items: THEME_OPTIONS.map(({ value, label, icon }) => ({ key: value, label, icon })),
+          onClick: ({ key }) => handleChange(key),
+        }}
+      >
+        <Button
+          type="text"
+          className="folio-theme-trigger kb-touch-target"
+          aria-haspopup="menu"
+          aria-label={MESSAGES.theme.label + '，' + current.label}
+          icon={current.icon}
+        />
+      </Dropdown>
+    )
+  }
+
   return (
     <Segmented
       value={mode}
@@ -52,11 +70,7 @@ export function ThemeSwitch({ compact = false }: ThemeSwitchProps) {
             <span className="kb-theme-option-icon" aria-hidden="true">
               {icon}
             </span>
-            {compact ? (
-              <span className="kb-theme-option-sr">{label}</span>
-            ) : (
-              <span className="kb-theme-option-text">{label}</span>
-            )}
+            <span className="kb-theme-option-text">{label}</span>
           </span>
         ),
       }))}

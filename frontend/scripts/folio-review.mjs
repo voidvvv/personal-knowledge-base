@@ -19,6 +19,23 @@ await Promise.all(
       console.error(e.message);
     });
     p.setDefaultTimeout(4000);
+    async function theme(label, capture = false) {
+      if (width < 960) {
+        await p.locator('.folio-theme-trigger').click();
+        for (const option of ['明亮', '黑暗', '跟随系统']) {
+          await p
+            .getByRole('menuitem', { name: option, exact: true })
+            .waitFor({ state: 'visible' });
+        }
+        if (capture) await snap('theme');
+        await p.getByRole('menuitem', { name: label, exact: true }).click();
+      } else {
+        await p.locator('.kb-theme-switch').getByText(label, { exact: true }).click();
+      }
+      const expected = label === '黑暗' ? 'dark' : 'light';
+      await p.locator('html[data-theme="' + expected + '"]').waitFor();
+      await p.waitForTimeout(230);
+    }
     async function snap(name) {
       await p.waitForTimeout(470);
       const dim = await p.evaluate(() => [
@@ -80,6 +97,17 @@ await Promise.all(
           await input.press('Enter');
           await p.getByTestId('citation-panel').waitFor();
           await snap('answer');
+          const placeholder = await input.getAttribute('placeholder');
+          if (width < 960) {
+            if (
+              placeholder !== '输入问题' ||
+              (await p.locator('.kb-chat-input-hint').evaluate((el) => el.clientHeight > 22))
+            )
+              throw Error('mobile input wrapping');
+          } else if (!placeholder?.includes('Shift+Enter')) throw Error('missing shortcut');
+          await theme('黑暗');
+          await snap('answer-dark');
+          await theme('明亮');
           await input.fill('长文本'.repeat(130));
           await p.setViewportSize({ width, height: 520 });
           await snap('keyboard');
@@ -89,6 +117,24 @@ await Promise.all(
           await snap('citation');
         }
         if (name === 'memos') {
+          const remove = p.locator('.folio-memo-delete').first();
+          const bounds = await remove.boundingBox();
+          if (!bounds || bounds.width < 44 || bounds.height < 44)
+            throw Error('small delete target');
+          await remove.click();
+          await snap('confirm');
+          await p
+            .locator('.ant-popconfirm')
+            .getByRole('button', { name: /取\s*消/ })
+            .click();
+          await p.locator('.ant-popconfirm').first().waitFor({ state: 'hidden' });
+          await remove.click();
+          await p.getByRole('button', { name: '永久删除' }).click();
+          await p.getByTestId('memo-undo').click();
+          await remove.waitFor();
+          await theme('黑暗');
+          await snap('memos-dark');
+          await theme('明亮');
           await p.getByText('更多选项').first().click();
           await snap('options');
           await p.getByTestId('memo-pick-input').setInputFiles('public/icon-192.png');
@@ -125,7 +171,7 @@ await Promise.all(
     }
     await p.goto('http://127.0.0.1:5179/');
     await p.locator('.kb-recent-row').first().waitFor();
-    await p.locator('.kb-theme-switch label').nth(1).click();
+    await theme('黑暗', true);
     await snap('dark');
     if (width < 960) {
       await p.getByLabel('打开导航').click();

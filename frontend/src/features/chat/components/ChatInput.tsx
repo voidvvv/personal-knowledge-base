@@ -8,11 +8,13 @@ import { MESSAGES } from '@/i18n/zh-CN'
  * Shift+Enter 换行；生成中发送按钮变「停止」次按钮（P1，行为不变）。
  */
 export function ChatInput({
+  compact = false,
   disabled,
   isStreaming,
   onSend,
   onStop,
 }: {
+  compact?: boolean
   disabled: boolean
   isStreaming: boolean
   onSend: (question: string) => void
@@ -44,7 +46,7 @@ export function ChatInput({
           value={value}
           variant="borderless"
           onChange={(event) => setValue(event.target.value)}
-          placeholder={disabled ? MESSAGES.chat.inputDisabled : MESSAGES.chat.inputPlaceholder}
+          placeholder={disabled ? MESSAGES.chat.inputDisabled : compact ? MESSAGES.chat.mobilePlaceholder : MESSAGES.chat.inputPlaceholder}
           aria-label={MESSAGES.chat.inputAria}
           disabled={disabled || isStreaming}
           autoSize={{ minRows: 1, maxRows: 4 }}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
-import { CameraOutlined, PictureOutlined } from '@/shared/icons'
+import { CameraOutlined, DeleteOutlined, PictureOutlined } from '@/shared/icons'
 import {
   Alert, Button, Input, Popconfirm, Radio, Select, Skeleton, Switch, Typography, message,
 } from 'antd'
@@ -473,6 +473,7 @@ export default function MemosPage() {
             </Button>
           )}
           <Popconfirm
+            styles={{ root: { maxWidth: 'min(310px, calc(100vw - 48px))' } }}
             title={list.deleteConfirmTitle}
             description={list.deleteConfirmBody}
             okText={list.deleteConfirmOk}
@@ -482,12 +483,14 @@ export default function MemosPage() {
           >
             <Button
               size="small"
-              danger
+              type="text"
+              className="folio-memo-delete"
+              aria-label={list.delete + '：' + safeContent.slice(0, 28)}
+              title={list.delete}
+              icon={<DeleteOutlined />}
               data-testid={`memo-delete-${memo.id}`}
               disabled={pendingId === memo.id}
-            >
-              {list.delete}
-            </Button>
+            />
           </Popconfirm>
         </div>
       </article>
@@ -509,8 +512,6 @@ export default function MemosPage() {
 
   return (
     <div className="kb-memo-page">
-      <Typography.Title level={4} style={{ marginTop: 0 }}>{MESSAGES.memo.title}</Typography.Title>
-
       <section className="kb-memo-card" aria-label={form.createTitle} data-testid="memo-create">
         <div className="kb-memo-create-head">
           <Typography.Text strong>{form.createTitle}</Typography.Text>
@@ -729,6 +730,7 @@ export default function MemosPage() {
       </section>
 
       <div className="kb-memo-toolbar">
+        <Typography.Title level={4}>{MESSAGES.memo.title}</Typography.Title>
         <Input
           data-testid="memo-search"
           aria-label={list.searchPlaceholder}
@@ -757,6 +759,7 @@ export default function MemosPage() {
           type="warning"
           showIcon
           style={{ marginTop: 16 }}
+          className="folio-memo-undo"
           message={list.deleteUndoBar}
           action={(
             <Button size="small" className="kb-touch-target" data-testid="memo-undo" onClick={undo}>

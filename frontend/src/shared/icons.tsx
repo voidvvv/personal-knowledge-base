@@ -60,3 +60,4 @@ export const WarningOutlined = glyph('M12 3L2 20h20zM12 9v4M12 16v.5');
 export const AppstoreOutlined = glyph('M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z');
 export const InboxOutlined = glyph('M2 13l4-9h12l4 9v7H2zM2 13h6l2 3h4l2-3h6');
 export const LoadingOutlined = glyph('M3 12a9 9 0 0 1 9-9');
+export const DeleteOutlined = glyph('M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7');
