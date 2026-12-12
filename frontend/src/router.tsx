@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react'
 import { createBrowserRouter } from 'react-router'
+import { RequireAuth } from './features/auth/RequireAuth'
 import { AppLayout } from './app/layout/AppLayout'
 import NotFoundPage from './pages/NotFoundPage'
 
@@ -10,6 +11,7 @@ const MemosPage = lazy(() => import('./pages/MemosPage'))
 const MemoDetailPage = lazy(() => import('./pages/MemoDetailPage'))
 const ChatPage = lazy(() => import('./pages/ChatPage'))
 const McpPage = lazy(() => import('./pages/McpPage'))
+const LoginPage = lazy(() => import('./pages/LoginPage'))
 const StylesPage = lazy(() => import('./pages/dev/StylesPage'))
 
 function LazyPage({ children }: { children: React.ReactNode }) {
@@ -18,11 +20,24 @@ function LazyPage({ children }: { children: React.ReactNode }) {
 
 /**
  * 路由骨架（9.2 v1.1 + 16.12）：五个一级页面 + 404；样式对照页仅开发环境注册。
+ * 登录页在受保护布局之外；其余页面统一经 RequireAuth 校验同域会话。
  */
 export const router = createBrowserRouter([
   {
+    path: '/login',
+    element: (
+      <LazyPage>
+        <LoginPage />
+      </LazyPage>
+    ),
+  },
+  {
     path: '/',
-    element: <AppLayout />,
+    element: (
+      <RequireAuth>
+        <AppLayout />
+      </RequireAuth>
+    ),
     children: [
       { index: true, element: <LazyPage><OverviewPage /></LazyPage> },
       { path: 'kb', element: <LazyPage><KbPage /></LazyPage> },

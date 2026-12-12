@@ -6,6 +6,8 @@
   "packageManager": "pnpm@12.21.0",
   "scripts": {
     "dev": "vite",
+    "dev:remote": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/dev-remote.ps1",
+    "dev:remote:serve": "vite --mode remote",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b",
     "lint": "eslint .",

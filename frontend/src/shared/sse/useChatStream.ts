@@ -1,4 +1,5 @@
 import { fetchEventSource } from '@microsoft/fetch-event-source'
+import { notifyUnauthorized } from '@/shared/api/auth-events'
 import { generateId } from '@/shared/id/generateId'
 
 /** 7.7 sources 事件里的引用来源对象。documentExists 仅消息引用携带（F2），实时流缺省视为存在。
@@ -202,11 +203,15 @@ export async function streamChat(
       'Content-Type': 'application/json',
       Accept: 'text/event-stream',
       'X-Request-Id': generateId(),
+      'X-KB-Client': 'web',
     },
     body: JSON.stringify(body),
     openWhenHidden: true,
     signal,
     async onopen(response) {
+      if (response.status === 401) {
+        notifyUnauthorized()
+      }
       if (!response.ok) {
         throw new Error(`请求失败（${response.status}）`)
       }

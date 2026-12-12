@@ -1,5 +1,6 @@
 import type { ZodType } from 'zod'
 import { generateId } from '@/shared/id/generateId'
+import { notifyUnauthorized } from './auth-events'
 import { responseBodySchema } from './schemas'
 
 /**
@@ -42,9 +43,14 @@ export async function request<T>(
       // FormData 时由浏览器自动生成 multipart 边界，不能手动设置 Content-Type
       ...(!isFormData ? { 'Content-Type': 'application/json' } : {}),
       'X-Request-Id': generateId(),
+      // 同域会话代理要求写请求带自定义头（防 CSRF）；GET 也带上以便日志关联。
+      'X-KB-Client': 'web',
       ...init?.headers,
     },
   })
+  if (response.status === 401) {
+    notifyUnauthorized()
+  }
   let body: unknown = null
   try {
     body = await response.json()

@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { App as AntdApp, ConfigProvider } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import { useMemo } from 'react'
+import { AuthProvider } from '@/features/auth/AuthProvider'
 import { buildAntdTheme } from './theme'
 import { useThemeSync } from './useThemeSync'
 
@@ -23,7 +24,9 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
       <ConfigProvider locale={zhCN} theme={buildAntdTheme(resolvedTheme)}>
-        <AntdApp>{children}</AntdApp>
+        <AntdApp>
+          <AuthProvider queryClient={queryClient}>{children}</AuthProvider>
+        </AntdApp>
       </ConfigProvider>
     </QueryClientProvider>
   )

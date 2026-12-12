@@ -5,28 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>个人知识库</title>
     <!-- 主屏幕网页应用（19.5 / FR-K13）：清单 + 苹果主屏幕图标 + iOS 全屏两 meta。 -->
+    <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <script>
-      // 防闪烁（16.13）：首帧前按存储选择 + 系统偏好设置 data-theme，避免深色用户首帧闪白。
-      // 逻辑与 src/shared/theme 的解析口径同构；解析失败按明亮回退。
-      ;(function () {
-        var theme = 'light'
-        try {
-          var stored = window.localStorage.getItem('kb.theme')
-          var mode = stored === 'light' || stored === 'dark' || stored === 'system' ? stored : 'system'
-          var systemDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
-          if (mode === 'dark' || (mode === 'system' && systemDark)) {
-            theme = 'dark'
-          }
-        } catch (error) {
-          theme = 'light'
-        }
-        document.documentElement.dataset.theme = theme
-      })()
-    </script>
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>

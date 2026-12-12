@@ -1,0 +1,5 @@
+# Cloudflare Pages Git 项目配置：构建根目录 frontend，产物 dist，functions/ 自动打包为 Functions。
+# 构建命令与 Node/pnpm 版本在 Pages 项目设置里配置，见 docs/09。
+name = "personal-kb-web"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-12-01"

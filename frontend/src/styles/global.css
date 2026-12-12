@@ -1377,3 +1377,271 @@ button.kb-quick-card {
 .kb-chat-panel-done {
   min-width: 96px;
 }
+
+/* ============ 登录页（同域会话）：紫色渐变氛围 + 一体化卡片 ============ */
+.kb-login-page {
+  position: relative;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(16px, 4vw, 48px);
+  background: var(--kb-color-bg);
+  overflow: hidden;
+}
+
+/* 低饱和主色光晕：只做氛围，不参与交互 */
+.kb-login-aurora {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(58% 52% at 16% 6%, rgba(91, 72, 232, .20) 0%, transparent 72%),
+    radial-gradient(48% 46% at 90% 94%, rgba(124, 78, 240, .19) 0%, transparent 72%),
+    radial-gradient(40% 38% at 82% 10%, rgba(88, 67, 214, .10) 0%, transparent 70%);
+}
+
+:root[data-theme="dark"] .kb-login-aurora {
+  background:
+    radial-gradient(58% 52% at 16% 6%, rgba(124, 108, 255, .18) 0%, transparent 72%),
+    radial-gradient(48% 46% at 90% 94%, rgba(124, 78, 240, .16) 0%, transparent 72%);
+}
+
+/* 背景装饰圆环：桌面端构图，窄屏被卡片遮住也无妨 */
+.kb-login-ring {
+  position: absolute;
+  border-radius: 50%;
+  border: 1px solid var(--kb-color-primary-soft);
+  pointer-events: none;
+}
+
+.kb-login-ring-a {
+  width: 430px;
+  height: 430px;
+  top: -190px;
+  left: -140px;
+}
+
+.kb-login-ring-b {
+  width: 640px;
+  height: 640px;
+  right: -260px;
+  bottom: -320px;
+}
+
+.kb-login-theme {
+  position: absolute;
+  top: clamp(12px, 3vw, 24px);
+  right: clamp(12px, 3vw, 24px);
+  z-index: 2;
+}
+
+.kb-login-card {
+  position: relative;
+  z-index: 1;
+  width: min(430px, 100%);
+  padding: clamp(26px, 4.5vw, 40px);
+  background: var(--kb-color-surface);
+  border: 1px solid var(--kb-color-border);
+  border-radius: 26px;
+  box-shadow: var(--kb-shadow-pop), 0 24px 70px rgba(60, 40, 160, .14);
+  overflow: hidden;
+}
+
+:root[data-theme="dark"] .kb-login-card {
+  box-shadow: var(--kb-shadow-pop), 0 24px 70px rgba(0, 0, 0, .46);
+}
+
+/* 卡片顶部 3px 品牌渐变，与统计卡同一视觉语言 */
+.kb-login-card-accent {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(135deg, var(--kb-color-primary) 0%, var(--kb-color-primary-2) 100%);
+  opacity: .9;
+}
+
+.kb-login-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 26px;
+}
+
+.kb-login-mark {
+  width: 46px;
+  height: 46px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 15px;
+  background: linear-gradient(135deg, var(--kb-color-primary) 0%, var(--kb-color-primary-2) 100%);
+  color: var(--kb-color-on-accent);
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 6px 18px rgba(91, 72, 232, .34);
+}
+
+.kb-login-brand-text {
+  min-width: 0;
+}
+
+.kb-login-brand-name {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--kb-color-heading);
+  letter-spacing: .3px;
+}
+
+.kb-login-brand-sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--kb-color-text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kb-login-heading {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--kb-color-heading);
+  letter-spacing: .3px;
+}
+
+.kb-login-desc {
+  margin: 8px 0 20px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--kb-color-text-secondary);
+}
+
+.kb-login-form {
+  display: flex;
+  flex-direction: column;
+}
+
+.kb-login-field {
+  display: block;
+  margin-bottom: 14px;
+}
+
+.kb-login-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--kb-color-text);
+}
+
+/* 输入框：圆角 14 + 页面底色填充，聚焦主色描边与 3px 浅色光环 */
+.kb-login-form .ant-input-affix-wrapper {
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: 14px;
+  background: var(--kb-color-bg);
+  border-color: var(--kb-color-border-strong);
+}
+
+.kb-login-form .ant-input-affix-wrapper:hover {
+  border-color: var(--kb-color-primary);
+}
+
+.kb-login-form .ant-input-affix-wrapper-focused,
+.kb-login-form .ant-input-affix-wrapper:focus-within {
+  border-color: var(--kb-color-primary);
+  box-shadow: 0 0 0 3px var(--kb-color-primary-soft);
+}
+
+.kb-login-form .ant-input {
+  font-size: 15px;
+  background: transparent;
+}
+
+.kb-login-form .ant-input-prefix {
+  margin-inline-end: 10px;
+  color: var(--kb-color-text-faint);
+}
+
+.kb-login-submit.ant-btn {
+  height: 48px;
+  margin-top: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: .5px;
+}
+
+.kb-login-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--kb-color-danger);
+  border-radius: 10px;
+  background: var(--kb-color-danger-soft);
+  color: var(--kb-color-danger);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.kb-login-warning {
+  align-items: center;
+  justify-content: space-between;
+  border-color: var(--kb-color-warning);
+  background: var(--kb-color-warning-soft);
+  color: var(--kb-color-warning);
+}
+
+.kb-login-warning .ant-btn {
+  flex-shrink: 0;
+}
+
+.kb-login-foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--kb-color-border);
+  color: var(--kb-color-text-faint);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+/* 会话校验中的整屏占位（避免白屏/闪布局） */
+.kb-auth-splash {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px;
+  background: var(--kb-color-bg);
+}
+
+.kb-auth-splash-mark {
+  width: 42px;
+  height: 42px;
+  font-size: 20px;
+  border-radius: 13px;
+}
+
+.kb-auth-splash-text {
+  color: var(--kb-color-text-secondary);
+  font-size: 13px;
+}
+
+.kb-auth-splash .ant-result {
+  max-width: 440px;
+  padding: 24px 12px;
+}

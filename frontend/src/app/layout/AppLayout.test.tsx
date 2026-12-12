@@ -3,15 +3,18 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { APP_VERSION } from '@/app/version'
+import { AuthProvider } from '@/features/auth/AuthProvider'
 import { useUiStore } from '@/stores/uiStore'
 import { AppLayout } from './AppLayout'
 import { SHELL_NARROW_MEDIA_QUERY } from './shell'
 
 const renderLayout = (initialEntry = '/') => {
   render(
-    <MemoryRouter initialEntries={[initialEntry]}>
-      <AppLayout />
-    </MemoryRouter>,
+    <AuthProvider>
+      <MemoryRouter initialEntries={[initialEntry]}>
+        <AppLayout />
+      </MemoryRouter>
+    </AuthProvider>,
   )
 }
 

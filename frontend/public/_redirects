@@ -1,0 +1,2 @@
+# SPA 回退：非 Function 路径渲染 index.html（/api/* 与 /personal-kb/* 由 Functions 优先接管）。
+/* /index.html 200
