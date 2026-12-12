@@ -35,7 +35,12 @@ final class FakeS3Server implements AutoCloseable {
     private volatile int failOnceStatus;
 
     FakeS3Server() throws IOException {
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        this(0);
+    }
+
+    /** 固定端口供服务级联调使用；0 表示由系统分配。 */
+    FakeS3Server(int port) throws IOException {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
         server.createContext("/", this::handle);
         server.start();
     }
