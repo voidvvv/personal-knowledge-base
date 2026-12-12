@@ -55,7 +55,7 @@ function Set-R2Credential {
     $blob = $null
     $credBlob = [IntPtr]::Zero
     try {
-        $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
+        $plain = ([Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)).TrimEnd([char]0)
         $blob = [Text.Encoding]::Unicode.GetBytes($plain)
         $credBlob = [Runtime.InteropServices.Marshal]::AllocHGlobal($blob.Length)
         [Runtime.InteropServices.Marshal]::Copy($blob, 0, $credBlob, $blob.Length)
@@ -94,11 +94,14 @@ function Get-R2Credential {
         $bytes = New-Object byte[] $credential.CredentialBlobSize
         [Runtime.InteropServices.Marshal]::Copy(
             $credential.CredentialBlob, $bytes, 0, $credential.CredentialBlobSize)
-        $secret = [Text.Encoding]::Unicode.GetString($bytes)
+        # 某些 GUI 写入的通用凭据末尾会带 UTF-16 NUL，读侧统一裁掉，避免 SigV4 签名异常。
+        $secret = ([Text.Encoding]::Unicode.GetString($bytes)).TrimEnd([char]0)
+        $accessKey = $credential.UserName
+        if ($null -ne $accessKey) { $accessKey = $accessKey.TrimEnd([char]0) }
         [Array]::Clear($bytes, 0, $bytes.Length)
         return [PSCustomObject]@{
             Target = $Target
-            AccessKey = $credential.UserName
+            AccessKey = $accessKey
             Secret = $secret
         }
     } finally {

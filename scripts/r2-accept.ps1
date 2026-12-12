@@ -54,7 +54,7 @@ if ($Action -in @('verify-bucket', 'both')) {
     Invoke-Cli @('--mode', 'verify-bucket', '--target-type', 's3',
         '--target-endpoint', "https://$AccountId.r2.cloudflarestorage.com",
         '--target-region', 'auto', '--target-bucket', $Bucket,
-        '--target-prefix', $Prefix, '--target-path-style', 'true', '--require-private', 'true')
+        "--target-prefix=$Prefix", '--target-path-style', 'true', '--require-private', 'true')
 }
 
 if ($Action -in @('reconcile', 'both')) {
@@ -66,7 +66,7 @@ if ($Action -in @('reconcile', 'both')) {
     Write-Host "=== 生产引用 vs R2 逐项核对（输出 $report）==="
     Invoke-Cli @('--mode', 'reconcile-references', '--reference-details', $ReferenceDetails,
         '--source-type', 's3', '--source-endpoint', "https://$AccountId.r2.cloudflarestorage.com",
-        '--source-region', 'auto', '--source-bucket', $Bucket, '--source-prefix', $Prefix,
+        '--source-region', 'auto', '--source-bucket', $Bucket, "--source-prefix=$Prefix",
         '--source-path-style', 'true', '--out', $report)
     Write-Host "核对报告：$report"
 }
