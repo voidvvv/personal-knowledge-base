@@ -2,9 +2,10 @@
  * 登录会话端点（同域 /api/session）：
  * GET 查询状态、POST 登录、DELETE 退出。
  *
- * 认证事实来源是受保护环境中的 kb 凭据（与 nginx Basic 同一份）：POST 在 Worker
- * 内存里做常量时间比较，成功后只签发 HMAC 会话 Cookie；口令不入 Cookie/日志/存储，
- * 也不转交上游。代理请求使用 Cloudflare Secret 中的服务端凭据。
+ * 网页登录口令优先取 Cloudflare Secret `PKB_LOGIN_PASSWORD`（加密存储、可自行轮换），
+ * 未设置时回退到与 nginx Basic 同一份的上游凭据 `PKB_UPSTREAM_PASSWORD`。POST 只在
+ * Worker 内存里做常量时间比较，成功后只签发 HMAC 会话 Cookie；口令不入 Cookie/日志/
+ * 存储，也不转交上游。代理请求始终使用 `PKB_UPSTREAM_PASSWORD`，与登录口令解耦。
  */
 import {
   LOGIN_RATE_LIMIT,
@@ -97,7 +98,8 @@ async function handleLogin(
       message: '登录请求必须为 JSON',
     })
   }
-  if (!isUpstreamConfigured(config)) {
+  const loginPassword = config.loginPassword
+  if (!isUpstreamConfigured(config) || loginPassword === null) {
     return jsonResponse(503, {
       success: false,
       code: 'SERVICE_UNAVAILABLE',
@@ -138,10 +140,10 @@ async function handleLogin(
     })
   }
 
-  // 认证事实来源：受保护环境里的 kb 凭据（与 nginx Basic 同一份）。
-  // 只做常量时间比较，不把用户口令再发往上游、不写入任何存储。
+  // 认证口令：设置 PKB_LOGIN_PASSWORD 后只认新口令，旧的上游口令不能再登录；
+  // 未设置时回退上游口令。只做常量时间比较，不把用户口令再发往上游、不写入任何存储。
   const usernameMatches = timingSafeEqualString(input.username, config.upstreamUser)
-  const passwordMatches = timingSafeEqualString(input.password, config.upstreamPassword ?? '')
+  const passwordMatches = timingSafeEqualString(input.password, loginPassword)
   if (!usernameMatches || !passwordMatches) {
     return jsonResponse(401, {
       success: false,

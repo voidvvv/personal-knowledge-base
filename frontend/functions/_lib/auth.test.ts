@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { handleSession } from './auth.ts'
-import { PRODUCTION_ORIGIN } from './config.ts'
+import { PRODUCTION_ORIGIN, type ServerConfig } from './config.ts'
 import { createRateLimiter } from './rate-limit.ts'
 import { readSessionCookie, verifySession } from './session.ts'
 import {
@@ -14,9 +14,34 @@ import {
 } from './test-helpers.ts'
 
 const LOGIN_PATH = '/api/session'
+const NEW_LOGIN_PASSWORD = 'mobile-friendly-pass'
 
 function loginBody(username: string, password: string): string {
   return JSON.stringify({ username, password })
+}
+
+function loginDependencies(): {
+  loginLimiter: ReturnType<typeof createRateLimiter>
+  sessionLimiter: ReturnType<typeof createRateLimiter>
+} {
+  return {
+    loginLimiter: createRateLimiter(100, 60_000, () => 0),
+    sessionLimiter: createRateLimiter(100, 60_000, () => 0),
+  }
+}
+
+async function postLogin(
+  config: ServerConfig,
+  password: string,
+  ip = '1.2.3.4',
+): Promise<Response> {
+  const request = await makeRequest(config, LOGIN_PATH, {
+    method: 'POST',
+    body: loginBody('kb', password),
+    headers: { 'Content-Type': 'application/json' },
+    withSession: false,
+  })
+  return handleSession(request, config, ip, loginDependencies())
 }
 
 describe('登录会话端点：登录', () => {
@@ -193,6 +218,58 @@ describe('登录会话端点：登录', () => {
     )
     expect(second.status).toBe(429)
     expect(second.headers.get('retry-after')).not.toBeNull()
+  })
+})
+
+describe('登录会话端点：独立登录口令', () => {
+  it('设置 PKB_LOGIN_PASSWORD 后只接受新口令，旧上游口令 401，且不回显口令', async () => {
+    const config = makeConfig({ loginPassword: NEW_LOGIN_PASSWORD })
+    const accepted = await postLogin(config, NEW_LOGIN_PASSWORD)
+    expect(accepted.status).toBe(200)
+    const cookies = accepted.headers.getSetCookie()
+    expect(cookies).toHaveLength(1)
+    const cookie = cookies[0] ?? ''
+    expect(cookie).toContain('__Host-pkb_session=')
+    expect(cookie).not.toContain(NEW_LOGIN_PASSWORD)
+    const acceptedBody = JSON.stringify(await accepted.json())
+    expect(acceptedBody).not.toContain(NEW_LOGIN_PASSWORD)
+    expect(acceptedBody).not.toContain(TEST_PASSWORD)
+
+    const old = await postLogin(config, TEST_PASSWORD)
+    expect(old.status).toBe(401)
+    expect(old.headers.getSetCookie()).toHaveLength(0)
+    expect(JSON.stringify(await old.json())).toContain('用户名或密码不正确')
+  })
+
+  it('未设置或仅空白独立口令时继续使用现有上游口令', async () => {
+    const configs = [
+      makeConfig(),
+      makeConfig({ loginPassword: '' }),
+      makeConfig({ loginPassword: '   ' }),
+      makeConfig({ loginPassword: '\t\r\n' }),
+    ]
+    for (const config of configs) {
+      const response = await postLogin(config, TEST_PASSWORD)
+      expect(response.status).toBe(200)
+    }
+  })
+
+  it('独立口令首尾空白被忽略；空/纯空白输入不能登录', async () => {
+    const config = makeConfig({ loginPassword: '  mobile-pass  ' })
+    expect((await postLogin(config, 'mobile-pass')).status).toBe(200)
+    expect((await postLogin(config, '  mobile-pass  ')).status).toBe(401)
+    expect((await postLogin(config, '')).status).toBe(400)
+
+    const blankConfig = makeConfig({ loginPassword: '   ' })
+    expect((await postLogin(blankConfig, '   ')).status).toBe(401)
+    expect((await postLogin(blankConfig, '')).status).toBe(400)
+    expect((await postLogin(blankConfig, TEST_PASSWORD)).status).toBe(200)
+  })
+
+  it('只有独立登录口令、上游凭据缺失：503 fail closed', async () => {
+    const config = makeConfig({ password: null, loginPassword: NEW_LOGIN_PASSWORD })
+    const response = await postLogin(config, NEW_LOGIN_PASSWORD)
+    expect(response.status).toBe(503)
   })
 })
 

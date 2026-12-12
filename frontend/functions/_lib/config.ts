@@ -58,6 +58,11 @@ export interface WorkerEnv {
   readonly PKB_UPSTREAM_USER?: string
   /** 上游 Basic 认证口令，仅 Production 环境配置，绝不下发客户端。 */
   readonly PKB_UPSTREAM_PASSWORD?: string
+  /**
+   * 可选：仅用于网页登录的独立口令（Cloudflare Secret，加密存储）。
+   * 设置非空白值后只接受该口令登录；未设置/仅空白时回退 PKB_UPSTREAM_PASSWORD。
+   */
+  readonly PKB_LOGIN_PASSWORD?: string
   /** 可选：会话秒数，越界值回退默认。 */
   readonly SESSION_TTL_SECONDS?: string
 }
@@ -73,6 +78,8 @@ export interface ServerConfig {
   readonly sessionSecret: string | null
   readonly upstreamUser: string
   readonly upstreamPassword: string | null
+  /** 网页登录实际校验的口令：独立登录口令优先，未设置时回退上游口令；null 表示 fail closed。 */
+  readonly loginPassword: string | null
   readonly ttlSeconds: number
   readonly now: () => number
   readonly fetchImpl: FetchLike
@@ -85,6 +92,8 @@ export interface ConfigOverrides {
   readonly sessionSecret: string | null
   readonly upstreamUser?: string
   readonly upstreamPassword: string | null
+  /** 未提供时回退 upstreamPassword；用于本地测试独立登录口令。 */
+  readonly loginPassword?: string
   readonly ttlSeconds?: number
   readonly now?: () => number
   readonly fetchImpl?: FetchLike
@@ -102,18 +111,43 @@ export function parseSessionTtl(raw: string | undefined): number {
   return seconds
 }
 
+/** 规范化独立登录口令：忽略首尾空白；空值/仅空白返回 null（视为未设置）。 */
+export function normalizeLoginPassword(raw: string | undefined): string | null {
+  if (raw === undefined) return null
+  const trimmed = raw.trim()
+  return trimmed === '' ? null : trimmed
+}
+
+/**
+ * 解析网页登录实际使用的口令：
+ * - PKB_LOGIN_PASSWORD 为有效值时只使用它，旧的上游口令立即不能再登录；
+ * - 未设置或仅空白时回退 PKB_UPSTREAM_PASSWORD，保持现有登录可用；
+ * - 两者都没有有效值时返回 null，登录端点 503 fail closed，空口令永远不会通过。
+ */
+export function resolveLoginPassword(
+  override: string | undefined,
+  upstreamPassword: string | null,
+): string | null {
+  const normalizedOverride = normalizeLoginPassword(override)
+  if (normalizedOverride !== null) return normalizedOverride
+  if (upstreamPassword === null || upstreamPassword.trim() === '') return null
+  return upstreamPassword
+}
+
 /** 线上配置：所有固定值来自代码常量，只有密钥与 TTL 来自受保护的 Production 环境。 */
 export function configFromEnv(env: WorkerEnv): ServerConfig {
   const secret = env.SESSION_SECRET?.trim()
   const password = env.PKB_UPSTREAM_PASSWORD
   const user = env.PKB_UPSTREAM_USER?.trim() || 'kb'
+  const upstreamPassword = password && password.length > 0 ? password : null
   return {
     allowedOrigins: [PRODUCTION_ORIGIN],
     cookieName: PRODUCTION_SESSION_COOKIE,
     secureCookies: true,
     sessionSecret: secret && secret.length >= 32 ? secret : null,
     upstreamUser: user,
-    upstreamPassword: password && password.length > 0 ? password : null,
+    upstreamPassword,
+    loginPassword: resolveLoginPassword(env.PKB_LOGIN_PASSWORD, upstreamPassword),
     ttlSeconds: parseSessionTtl(env.SESSION_TTL_SECONDS),
     now: () => Date.now(),
     fetchImpl: (input: string | URL | Request, init?: RequestInit) => fetch(input, init),
@@ -129,6 +163,7 @@ export function createDevConfig(overrides: ConfigOverrides): ServerConfig {
     sessionSecret: overrides.sessionSecret,
     upstreamUser: overrides.upstreamUser ?? 'kb',
     upstreamPassword: overrides.upstreamPassword,
+    loginPassword: resolveLoginPassword(overrides.loginPassword, overrides.upstreamPassword),
     ttlSeconds: overrides.ttlSeconds ?? DEFAULT_SESSION_TTL_SECONDS,
     now: overrides.now ?? (() => Date.now()),
     fetchImpl: overrides.fetchImpl ?? ((input: string | URL | Request, init?: RequestInit) => fetch(input, init)),

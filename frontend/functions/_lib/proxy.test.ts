@@ -107,6 +107,23 @@ describe('私有 API 代理：拒绝匿名与越权', () => {
     expect(response.status).toBe(503)
   })
 
+  it('独立登录口令不影响代理注入的上游 Basic 凭据', async () => {
+    const fetchImpl = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+      const headers = new Headers(init?.headers)
+      expect(headers.get('Authorization')).toBe(basicAuthorization('kb', PASSWORD))
+      return jsonResponse({ success: true })
+    })
+    const config = makeConfig({ loginPassword: 'mobile-login-pass', fetchImpl })
+    const response = await handleProxy(
+      await makeRequest(config, '/personal-kb/api/v1/documents'),
+      config,
+      '1.2.3.4',
+      limits(),
+    )
+    expect(response.status).toBe(200)
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
   it('超限速返回 429 与 Retry-After', async () => {
     const config = makeConfig({ fetchImpl: fetchMock(async () => jsonResponse({ success: true })) })
     let now = 0

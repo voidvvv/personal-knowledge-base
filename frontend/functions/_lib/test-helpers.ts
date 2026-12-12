@@ -14,6 +14,7 @@ export interface ConfigOptions {
   readonly fetchImpl?: ServerConfig['fetchImpl']
   readonly now?: () => number
   readonly password?: string | null
+  readonly loginPassword?: string
   readonly secret?: string | null
   readonly ttlSeconds?: number
 }
@@ -26,6 +27,7 @@ export function makeConfig(options: ConfigOptions = {}): ServerConfig {
     sessionSecret: options.secret === undefined ? TEST_SECRET : options.secret,
     upstreamUser: 'kb',
     upstreamPassword: options.password === undefined ? TEST_PASSWORD : options.password,
+    loginPassword: options.loginPassword,
     ttlSeconds: options.ttlSeconds,
     now: options.now ?? (() => TEST_NOW),
     fetchImpl: options.fetchImpl,
