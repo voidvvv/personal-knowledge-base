@@ -1,4 +1,4 @@
-import { ApiOutlined, DatabaseOutlined, FolderOutlined, HomeOutlined, MessageOutlined, PushpinOutlined } from '@ant-design/icons'
+import { ApiOutlined, DatabaseOutlined, FolderOutlined, HomeOutlined, MessageOutlined, PushpinOutlined } from '@/shared/icons'
 import type React from 'react'
 import { MESSAGES } from '@/i18n/zh-CN'
 
@@ -13,10 +13,10 @@ interface NavItem {
  * v3（FR-K14）：导航从五项变六项，多的一项是「备忘」。 */
 export const NAV_ITEMS: readonly NavItem[] = [
   { key: '/', label: MESSAGES.nav.overview, icon: <HomeOutlined aria-hidden="true" /> },
-  { key: '/kb', label: MESSAGES.nav.kb, icon: <DatabaseOutlined aria-hidden="true" /> },
   { key: '/documents', label: MESSAGES.nav.documents, icon: <FolderOutlined aria-hidden="true" /> },
   { key: '/memos', label: MESSAGES.nav.memos, icon: <PushpinOutlined aria-hidden="true" /> },
   { key: '/chat', label: MESSAGES.nav.chat, icon: <MessageOutlined aria-hidden="true" /> },
+  { key: '/kb', label: MESSAGES.nav.kb, icon: <DatabaseOutlined aria-hidden="true" /> },
   { key: '/mcp', label: MESSAGES.nav.mcp, icon: <ApiOutlined aria-hidden="true" /> },
 ]
 

@@ -3,8 +3,8 @@
   "short_name": "知识库",
   "start_url": "/memos",
   "display": "standalone",
-  "background_color": "#f4f4fb",
-  "theme_color": "#5b48e8",
+  "background_color": "#fafaf7",
+  "theme_color": "#166555",
   "icons": [
     {
       "src": "/icon-192.png",

@@ -1,4 +1,4 @@
-import { LoadingOutlined } from '@ant-design/icons'
+import { LoadingOutlined } from '@/shared/icons'
 import { Tooltip } from 'antd'
 import { MESSAGES } from '@/i18n/zh-CN'
 import { SoftBadge } from '@/shared/components/SoftBadge'

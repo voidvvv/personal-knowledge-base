@@ -3,7 +3,7 @@ import {
   LoginOutlined,
   SafetyCertificateOutlined,
   UserOutlined,
-} from '@ant-design/icons'
+} from '@/shared/icons'
 import { Button, Input } from 'antd'
 import { useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
@@ -73,14 +73,10 @@ export default function LoginPage() {
 
   return (
     <main className="kb-login-page">
-      <div className="kb-login-aurora" aria-hidden="true" />
-      <span className="kb-login-ring kb-login-ring-a" aria-hidden="true" />
-      <span className="kb-login-ring kb-login-ring-b" aria-hidden="true" />
       <div className="kb-login-theme">
         <ThemeSwitch compact />
       </div>
       <section className="kb-login-card" aria-labelledby="kb-login-title">
-        <span className="kb-login-card-accent" aria-hidden="true" />
         <header className="kb-login-brand">
           <span className="kb-login-mark" aria-hidden="true">
             {MESSAGES.appBrandGlyph}

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Button } from 'antd'
-import { ReadOutlined } from '@ant-design/icons'
+import { ReadOutlined } from '@/shared/icons'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
 import { MESSAGES } from '@/i18n/zh-CN'

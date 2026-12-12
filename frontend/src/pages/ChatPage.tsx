@@ -1,5 +1,5 @@
 import { App, Alert, Button, Card, Typography } from 'antd'
-import { DatabaseOutlined } from '@ant-design/icons'
+import { DatabaseOutlined } from '@/shared/icons'
 import { useMemo, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { MESSAGES } from '@/i18n/zh-CN'
@@ -134,7 +134,8 @@ export default function ChatPage() {
           {chat.messages.length === 0 && (
             <Alert
               type="info"
-              showIcon
+              className="folio-guide"
+              description="回答中的引用可追溯到文档片段或备忘。"
               data-testid="chat-guide"
               title={hasSelection
                 ? MESSAGES.chat.selectedGuide.replace('{n}', String(selectedCategoryIds.length))

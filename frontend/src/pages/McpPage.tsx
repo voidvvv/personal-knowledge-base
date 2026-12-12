@@ -48,7 +48,9 @@ export function McpPage() {
   return (
     <div>
       <PageHeader title={MESSAGES.pages.mcp} description={MESSAGES.mcp.pageDesc} />
+      <div className="folio-connection">
       <ConnectionCard status={status} errorText={errorText} onConnect={handleConnect} />
+      </div>
       {status === 'connected' && client !== null && (
         <>
           <div style={{ marginTop: 16 }}>

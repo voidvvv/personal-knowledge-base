@@ -9,10 +9,7 @@ body {
   font-family: var(--kb-font-family);
 }
 
-/*
- * 顶栏主题切换（16.13.6 效果图形态）：胶囊轨道 + 渐变选中块。
- * 令牌只收纯色，渐变以少量自定义 CSS 实现（16.13.5），变量随明暗自动切换。
- */
+
 .kb-theme-switch.ant-segmented {
   border-radius: var(--kb-radius-pill);
   background: var(--kb-color-surface);
@@ -22,7 +19,7 @@ body {
 
 .kb-theme-switch .ant-segmented-item-selected {
   border-radius: var(--kb-radius-pill);
-  background: linear-gradient(135deg, var(--kb-color-primary) 0%, var(--kb-color-primary-2) 100%);
+  background: var(--kb-color-primary);
   box-shadow: var(--kb-shadow-glow);
 }
 
@@ -46,7 +43,7 @@ body {
   align-items: center;
 }
 
-/* ============ 16.13.7 品牌标：渐变圆角方块 + 「知」字，发光阴影明暗同值 ============ */
+
 /* Sider 内容列排布：菜单占满剩余高度，版本脚注贴底（裁决 2）。 */
 .ant-layout-sider-children {
   display: flex;
@@ -65,14 +62,14 @@ body {
   height: 30px;
   flex-shrink: 0;
   border-radius: 10px;
-  background: linear-gradient(135deg, var(--kb-color-primary) 0%, var(--kb-color-primary-2) 100%);
+  background: var(--kb-color-primary);
   color: var(--kb-color-on-accent);
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 15px;
   font-weight: 700;
-  box-shadow: 0 3px 10px rgba(91, 72, 232, .35);
+  box-shadow: 0 3px 10px rgba(20, 51, 42, .35);
 }
 
 .kb-brand-text {
@@ -89,7 +86,7 @@ body {
   overflow-y: auto;
 }
 
-/* 「工作区」分组标签（效果图 nav-label，裁决 2）：11px faint + 字距。 */
+
 .kb-side-nav-label {
   font-size: 11px;
   color: var(--kb-color-text-faint);
@@ -136,14 +133,14 @@ body {
 }
 
 
-/* ============ 16.13.6 按钮：全部胶囊 999px；主按钮渐变底白字（令牌纯色回退） ============ */
+
 .ant-btn {
   border-radius: 999px;
 }
 
 .ant-btn-primary:not(.ant-btn-dangerous):not(:disabled) {
-  background: linear-gradient(135deg, var(--kb-color-primary) 0%, var(--kb-color-primary-2) 100%);
-  box-shadow: 0 2px 8px rgba(91, 72, 232, .30);
+  background: var(--kb-color-primary);
+  box-shadow: 0 2px 8px rgba(20, 51, 42, .30);
 }
 
 .ant-btn-primary:not(.ant-btn-dangerous):not(:disabled):not(:hover) {
@@ -154,7 +151,7 @@ body {
   filter: brightness(1.08);
 }
 
-/* ============ 16.13.6 标签 / 分页：胶囊形；当前页渐变底白字（评审 S5） ============ */
+
 .ant-tag {
   border-radius: 999px;
 }
@@ -165,7 +162,7 @@ body {
 }
 
 .ant-pagination .ant-pagination-item-active {
-  background: linear-gradient(135deg, var(--kb-color-primary) 0%, var(--kb-color-primary-2) 100%);
+  background: var(--kb-color-primary);
   border-color: transparent;
 }
 
@@ -193,7 +190,7 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* ============ 16.13.6 总览页：统计卡（顶部渐变条）/ 常用入口 / 最近上传 ============ */
+
 .kb-page-head {
   display: flex;
   align-items: flex-start;
@@ -215,7 +212,7 @@ body {
   margin: 0;
 }
 
-/* 页面说明行（效果图 page-desc，裁决 2）：13px 次要色。 */
+
 .kb-page-desc {
   font-size: 13px;
   color: var(--kb-color-text-secondary);
@@ -241,7 +238,7 @@ body {
   position: absolute;
   inset: 0 0 auto 0;
   height: 3px;
-  background: linear-gradient(135deg, var(--kb-color-primary) 0%, var(--kb-color-primary-2) 100%);
+  background: var(--kb-color-primary);
   opacity: .85;
 }
 
@@ -312,7 +309,7 @@ body {
   transition: transform .15s, box-shadow .15s, border-color .15s;
 }
 
-/* 标题 + 副文案块级堆叠（效果图 .q-title/.q-sub 上下排，评审 M2）。 */
+
 .kb-quick-main {
   display: flex;
   flex-direction: column;
@@ -350,7 +347,7 @@ body {
   color: var(--kb-color-text-secondary);
 }
 
-/* 卡头说明文字（效果图 card-head .sub；「最近 24 小时」按实现真实语义改写，裁决 2）。 */
+
 .kb-card-head {
   display: flex;
   align-items: baseline;
@@ -420,12 +417,12 @@ body {
   font-size: 13px;
 }
 
-/* 搜索框放大镜前缀图标（效果图 .input 内嵌 search 图标，评审 S4）。 */
+
 .kb-search-icon {
   color: var(--kb-color-text-faint);
 }
 
-/* ============ 16.13.6 徽标：语义色软底胶囊（总览/文档管理状态列共用） ============ */
+
 .kb-status-badge {
   display: inline-flex;
   align-items: center;
@@ -465,7 +462,7 @@ body {
   border: 1px solid var(--kb-color-border);
 }
 
-/* ============ 16.13.6 MCP 工具 chip：等宽字体 + 令牌软底胶囊（M1 同口径，替代 antd Tag） ============ */
+
 .kb-tool-chip {
   display: inline-flex;
   align-items: center;
@@ -526,13 +523,13 @@ body {
 
 .kb-msg-user-bubble {
   max-width: 640px;
-  background: linear-gradient(135deg, var(--kb-color-primary) 0%, var(--kb-color-primary-2) 100%);
+  background: var(--kb-color-primary);
   color: var(--kb-color-on-accent);
   border-radius: 16px 16px 4px 16px;
   padding: 10px 15px;
   font-size: 14px;
   line-height: 1.6;
-  box-shadow: 0 3px 10px rgba(91, 72, 232, .25);
+  box-shadow: 0 3px 10px rgba(20, 51, 42, .25);
   overflow-wrap: anywhere;
 }
 
@@ -542,7 +539,7 @@ body {
   gap: 8px;
 }
 
-/* 助手回答头：品牌样式头像（24px 渐变方块）+ 名称行（效果图 .a-head，裁决 2） */
+
 .kb-msg-assistant-head {
   display: flex;
   align-items: center;
@@ -554,14 +551,14 @@ body {
   width: 24px;
   height: 24px;
   border-radius: 8px;
-  background: linear-gradient(135deg, var(--kb-color-primary) 0%, var(--kb-color-primary-2) 100%);
+  background: var(--kb-color-primary);
   color: var(--kb-color-on-accent);
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 12px;
   font-weight: 700;
-  box-shadow: 0 2px 8px rgba(91, 72, 232, .30);
+  box-shadow: 0 2px 8px rgba(20, 51, 42, .30);
 }
 
 .kb-msg-assistant-name {
@@ -623,7 +620,7 @@ body {
   40% { opacity: 1; }
 }
 
-/* ============ 16.13.6 引用来源卡片：页面底 + 左 3px 主色描边 + 圆角 10 + 渐变序号圆点 ============ */
+
 .kb-citations {
   margin-top: 4px;
 }
@@ -657,7 +654,7 @@ body {
   width: 20px;
   height: 20px;
   border-radius: 999px;
-  background: linear-gradient(135deg, var(--kb-color-primary) 0%, var(--kb-color-primary-2) 100%);
+  background: var(--kb-color-primary);
   color: var(--kb-color-on-accent);
   font-size: 11px;
   font-weight: 700;
@@ -774,7 +771,7 @@ body {
   display: inline-block;
 }
 
-/* ============ 16.13.6 输入条：圆角 14 胶囊，聚焦主色描边 + 3px 主色浅底光环 ============ */
+
 .kb-chat-input {
   display: flex;
   align-items: flex-end;
@@ -806,7 +803,7 @@ body {
   font-size: 14px;
 }
 
-/* ============ 16.13.6 多选知识库标签：主色浅底胶囊（Select multiple 选中项） ============ */
+
 .ant-select .ant-select-selection-item {
   border-radius: 999px;
   background: var(--kb-color-primary-soft);
@@ -852,7 +849,7 @@ body {
   flex: 1;
 }
 
-/* 清空会话小按钮：左下角、不占整行（效果图 align-self:flex-start，评审 S2）。 */
+
 .kb-chat-side-clear {
   align-self: flex-start;
 }
@@ -883,7 +880,7 @@ body {
   background: var(--kb-color-surface);
 }
 
-/* 输入条下方 hint 行（效果图 chat-input-hint，评审 S1）：12px 辅助色。 */
+
 .kb-chat-input-hint {
   font-size: 12px;
   color: var(--kb-color-text-faint);
@@ -1378,7 +1375,7 @@ button.kb-quick-card {
   min-width: 96px;
 }
 
-/* ============ 登录页（同域会话）：紫色渐变氛围 + 一体化卡片 ============ */
+
 .kb-login-page {
   position: relative;
   min-height: 100vh;
@@ -1392,44 +1389,6 @@ button.kb-quick-card {
 }
 
 /* 低饱和主色光晕：只做氛围，不参与交互 */
-.kb-login-aurora {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(58% 52% at 16% 6%, rgba(91, 72, 232, .20) 0%, transparent 72%),
-    radial-gradient(48% 46% at 90% 94%, rgba(124, 78, 240, .19) 0%, transparent 72%),
-    radial-gradient(40% 38% at 82% 10%, rgba(88, 67, 214, .10) 0%, transparent 70%);
-}
-
-:root[data-theme="dark"] .kb-login-aurora {
-  background:
-    radial-gradient(58% 52% at 16% 6%, rgba(124, 108, 255, .18) 0%, transparent 72%),
-    radial-gradient(48% 46% at 90% 94%, rgba(124, 78, 240, .16) 0%, transparent 72%);
-}
-
-/* 背景装饰圆环：桌面端构图，窄屏被卡片遮住也无妨 */
-.kb-login-ring {
-  position: absolute;
-  border-radius: 50%;
-  border: 1px solid var(--kb-color-primary-soft);
-  pointer-events: none;
-}
-
-.kb-login-ring-a {
-  width: 430px;
-  height: 430px;
-  top: -190px;
-  left: -140px;
-}
-
-.kb-login-ring-b {
-  width: 640px;
-  height: 640px;
-  right: -260px;
-  bottom: -320px;
-}
-
 .kb-login-theme {
   position: absolute;
   top: clamp(12px, 3vw, 24px);
@@ -1453,12 +1412,12 @@ button.kb-quick-card {
   box-shadow: var(--kb-shadow-pop), 0 24px 70px rgba(0, 0, 0, .46);
 }
 
-/* 卡片顶部 3px 品牌渐变，与统计卡同一视觉语言 */
+
 .kb-login-card-accent {
   position: absolute;
   inset: 0 0 auto 0;
   height: 3px;
-  background: linear-gradient(135deg, var(--kb-color-primary) 0%, var(--kb-color-primary-2) 100%);
+  background: var(--kb-color-primary);
   opacity: .9;
 }
 
@@ -1477,12 +1436,12 @@ button.kb-quick-card {
   align-items: center;
   justify-content: center;
   border-radius: 15px;
-  background: linear-gradient(135deg, var(--kb-color-primary) 0%, var(--kb-color-primary-2) 100%);
+  background: var(--kb-color-primary);
   color: var(--kb-color-on-accent);
   font-size: 22px;
   font-weight: 800;
   line-height: 1;
-  box-shadow: 0 6px 18px rgba(91, 72, 232, .34);
+  box-shadow: 0 6px 18px rgba(20, 51, 42, .34);
 }
 
 .kb-login-brand-text {

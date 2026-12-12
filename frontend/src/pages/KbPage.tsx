@@ -1,5 +1,5 @@
 import { App, Button, Card, Input } from 'antd'
-import { SearchOutlined } from '@ant-design/icons'
+import { SearchOutlined } from '@/shared/icons'
 import { useCallback, useState } from 'react'
 import { ApiError } from '@/shared/api/client'
 import { MESSAGES } from '@/i18n/zh-CN'
@@ -109,6 +109,7 @@ export default function KbPage() {
             style={{ maxWidth: 320 }}
           />
         </div>
+        {query.isError && <Button danger onClick={()=>void query.refetch()}>知识库加载失败，点击重试</Button>}
         <CategoryTable
           data={query.data}
           isLoading={query.isLoading}

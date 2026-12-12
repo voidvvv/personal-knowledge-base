@@ -51,13 +51,13 @@ test.describe('知识库测试页对话后切换菜单（缺陷回归）', () =>
     for (const nav of navTargets) {
       await page.getByRole('menuitem', { name: nav.label, exact: true }).click()
       await expect(page.getByRole('heading', { name: nav.heading, exact: true })).toBeVisible({ timeout: 15000 })
-      for (const item of ['总览', '知识库', '文档管理', '备忘', '知识库测试', 'MCP 管理']) {
+      for (const item of ['总览', '知识库', '文档管理', '备忘', '引用问答', 'MCP 管理']) {
         await expect(page.getByRole('menuitem', { name: item, exact: true })).toBeVisible({ timeout: 15000 })
       }
     }
 
     // 回到测试页：会话气泡仍在（会话保存在全局 store），页面可用
-    await page.getByRole('menuitem', { name: '知识库测试', exact: true }).click()
+    await page.getByRole('menuitem', { name: '引用问答', exact: true }).click()
     await expect(page.getByTestId('assistant-bubble').last()).toBeVisible({ timeout: 15000 })
   })
 })

@@ -1,4 +1,4 @@
-import { LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, MenuOutlined } from '@ant-design/icons'
+import { LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, MenuOutlined } from '@/shared/icons'
 import { Button, Drawer, Layout } from 'antd'
 import { useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router'
@@ -12,14 +12,6 @@ import { useNarrowScreen } from './useNarrowScreen'
 
 const { Header, Sider, Content } = Layout
 
-/**
- * 全局布局（9.2 v1.1 + 16.13.6/16.13.7；D73/19.4 窄屏分支）。
- * 桌面形态：左侧固定导航（可折叠），顶栏带页名，内容区最大 1280px 居中——与窄屏改造前一致。
- * 窄屏形态（窗口窄于 shell.ts 的唯一断点常量）：固定侧边栏换成左侧抽屉，顶栏左端汉堡按钮开合；
- * 内容区限宽放开为 100% 减边距（padding 16）。管理页不适配，能打开即可。
- * 抽屉里是桌面侧边栏的同一份内容（SidebarContent，六项菜单单处定义在 nav.ts）。
- * 顶栏、主题切换、品牌标照旧（19.4「顶栏、主题切换、品牌标不动」）。
- */
 export function AppLayout() {
   const isCollapsed = useUiStore((state) => state.isSidebarCollapsed)
   const toggleSidebar = useUiStore((state) => state.toggleSidebar)
@@ -45,6 +37,7 @@ export function AppLayout() {
       setIsDrawerOpen(false)
     }
     navigate(key)
+    document.documentElement.scrollTo?.(0, 0)
   }
 
   if (isNarrow) {
@@ -71,11 +64,14 @@ export function AppLayout() {
             />
           )}
         </Header>
-        <Content style={{ padding: 16 }}>
+        <Content data-page={selectedKey} style={{ padding: 16 }}>
           <div style={{ maxWidth: '100%' }}>
             <Outlet />
           </div>
         </Content>
+        {selectedKey !== '/chat' && <nav aria-label="快捷导航" className="folio-dock">
+          {NAV_ITEMS.slice(0,4).map(item=><button key={item.key} aria-current={item.key===selectedKey?'page':undefined} onClick={()=>handleNavSelect(item.key)}>{item.icon}{item.key==='/documents'?'文档':item.label}</button>)}
+        </nav>}
         <Drawer
           rootClassName="kb-nav-drawer"
           placement="left"
@@ -94,7 +90,7 @@ export function AppLayout() {
   return (
     <Layout style={{ minHeight: '100vh' }}>
       <Sider
-        width={236}
+        width={208}
         collapsedWidth={64}
         collapsed={isCollapsed}
         style={{ background: 'var(--kb-color-sidebar)' }}
@@ -123,7 +119,7 @@ export function AppLayout() {
             </Button>
           )}
         </Header>
-        <Content style={{ padding: 24 }}>
+        <Content data-page={selectedKey} style={{ padding: 24 }}>
           <div style={{ maxWidth: 1280, margin: '0 auto' }}>
             <Outlet />
           </div>

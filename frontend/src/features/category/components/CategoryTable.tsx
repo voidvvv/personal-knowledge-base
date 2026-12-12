@@ -67,7 +67,7 @@ export function CategoryTable(props: CategoryTableProps) {
     },
   ]
   return (
-    <Table<Category>
+    <Table<Category> className="folio-categories"
       rowKey='id'
       columns={columns}
       dataSource={props.data?.items ?? []}

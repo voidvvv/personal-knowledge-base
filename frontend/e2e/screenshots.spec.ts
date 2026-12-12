@@ -62,8 +62,8 @@ test('M5 截图：四个页面 + 抽屉/弹窗/对话证据', async ({ page, req
   await expect(page.getByText('切片数')).toBeVisible()
   await expect(page.getByText('处理中 / 失败')).toBeVisible()
   await expect(page.getByText('最近上传')).toBeVisible()
-  await expect(page.getByRole('button', { name: '去上传文档' })).toBeVisible()
-  await expect(page.getByRole('button', { name: '去测试对话' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '上传文档' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '引用问答' })).toBeVisible()
   await page.screenshot({ path: `${SHOT_DIR}/01-总览.png`, fullPage: true })
 
   // 2. 知识库管理页

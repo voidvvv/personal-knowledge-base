@@ -64,7 +64,7 @@ describe("ChatPage", () => {
   it('guideState_inputDisabled_withoutCategory', async () => {
     renderWithProviders(<ChatPage />)
     expect(screen.getByTestId('chat-guide')).toBeTruthy()
-    expect(screen.getByTestId('chat-guide')).toHaveTextContent('选择知识库开始测试')
+    expect(screen.getByTestId('chat-guide')).toHaveTextContent('先选择要查阅的知识库')
     const textarea = screen.getByRole('textbox')
     expect((textarea as HTMLTextAreaElement).disabled).toBe(true)
   })

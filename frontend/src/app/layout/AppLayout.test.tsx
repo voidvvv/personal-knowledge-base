@@ -23,7 +23,7 @@ describe('AppLayout', () => {
 
   it('rendersNavigationAndCollapseButton', () => {
     renderLayout()
-    for (const label of ['总览', '知识库', '文档管理', '备忘', '知识库测试', 'MCP 管理']) {
+    for (const label of ['总览', '知识库', '文档管理', '备忘', '引用问答', 'MCP 管理']) {
       expect(screen.getByRole('menuitem', { name: label })).toBeInTheDocument()
     }
     expect(screen.getByLabelText('折叠侧边栏')).toBeInTheDocument()
@@ -166,7 +166,7 @@ describe('AppLayout 窄屏（D73/19.4）', () => {
     const user = userEvent.setup()
     renderLayout()
     await user.click(screen.getByLabelText('打开导航'))
-    for (const label of ['总览', '知识库', '文档管理', '备忘', '知识库测试', 'MCP 管理']) {
+    for (const label of ['总览', '知识库', '文档管理', '备忘', '引用问答', 'MCP 管理']) {
       expect(screen.getByRole('menuitem', { name: label })).toBeInTheDocument()
     }
     // 抽屉有读屏名（评审 F3）：role=dialog、名「导航」。

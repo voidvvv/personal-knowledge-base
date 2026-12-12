@@ -1,5 +1,5 @@
 import { App, Button, Modal, Space, Typography, Upload } from 'antd'
-import { InboxOutlined } from '@ant-design/icons'
+import { InboxOutlined } from '@/shared/icons'
 import { useCallback, useRef, useState } from 'react'
 import { CategorySingleSelect } from '@/features/category/components/CategorySingleSelect'
 import { MESSAGES } from '@/i18n/zh-CN'

@@ -34,7 +34,7 @@ test.describe('窄屏外壳（D73/FR-K14）', () => {
     await hamburger.click()
     const drawerMenu = page.locator('.ant-drawer-open .kb-side-nav')
     await expect(drawerMenu).toBeVisible()
-    for (const item of ['总览', '知识库', '文档管理', '备忘', '知识库测试', 'MCP 管理']) {
+    for (const item of ['总览', '知识库', '文档管理', '备忘', '引用问答', 'MCP 管理']) {
       await expect(drawerMenu.getByRole('menuitem', { name: item, exact: true })).toBeVisible()
     }
 

@@ -1,5 +1,5 @@
 import { Button, Input } from 'antd'
-import { SendOutlined } from '@ant-design/icons'
+import { SendOutlined } from '@/shared/icons'
 import { useState, type KeyboardEvent } from 'react'
 import { MESSAGES } from '@/i18n/zh-CN'
 
@@ -30,6 +30,7 @@ export function ChatInput({
   }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault()
       submit()

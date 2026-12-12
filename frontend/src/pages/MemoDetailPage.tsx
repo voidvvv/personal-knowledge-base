@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
-import { ArrowLeftOutlined } from '@ant-design/icons'
+import { ArrowLeftOutlined } from '@/shared/icons'
 import {
   Alert, Button, Input, Modal, Popconfirm, Select, Skeleton, Space, Switch, Typography, message,
 } from 'antd'

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
-import { CameraOutlined, PictureOutlined } from '@ant-design/icons'
+import { CameraOutlined, PictureOutlined } from '@/shared/icons'
 import {
   Alert, Button, Input, Popconfirm, Radio, Select, Skeleton, Switch, Typography, message,
 } from 'antd'

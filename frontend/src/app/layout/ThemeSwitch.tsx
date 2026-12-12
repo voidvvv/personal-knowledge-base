@@ -1,4 +1,4 @@
-import { MonitorOutlined, MoonOutlined, SunOutlined } from '@ant-design/icons'
+import { MonitorOutlined, MoonOutlined, SunOutlined } from '@/shared/icons'
 import { Segmented } from 'antd'
 import { MESSAGES } from '@/i18n/zh-CN'
 import { parseStoredThemeMode } from '@/shared/theme/types'

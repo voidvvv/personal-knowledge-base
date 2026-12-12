@@ -7,7 +7,7 @@ export default function NotFoundPage() {
   const navigate = useNavigate()
   return (
     <Result
-      status="404"
+      icon={<img width="60" style={{margin:"auto",borderRadius:12}} src="/icon-192.png" alt="" />}
       title="404"
       subTitle={MESSAGES.pages.notFound + '，' + MESSAGES.placeholders.notFound}
       extra={

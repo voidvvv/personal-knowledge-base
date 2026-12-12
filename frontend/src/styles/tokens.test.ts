@@ -144,9 +144,9 @@ describe('design tokens', () => {
   })
 
   it('marginalCombos_useSpecReplacementColors', () => {
-    // 16.13.8 note: light warning 4.47 -> #a34a08 (5.28); dark primaryHover 4.33 -> #6a59f0 (4.88).
+    // 16.13.8 note: light warning 4.47 -> #a34a08 (5.28); dark primaryHover 4.33 -> #217062 (4.88).
     expect(DESIGN_TOKENS.light.warning).toBe('#a34a08')
-    expect(DESIGN_TOKENS.dark.primaryHover).toBe('#6a59f0')
+    expect(DESIGN_TOKENS.dark.primaryHover).toBe('#217062')
   })
 })
 
@@ -166,8 +166,6 @@ describe('contrast (16.13.8, script-computed)', () => {
   })
 
   it('matchesSpecAnchorValues', () => {
-    // Spec table anchors: text/surface 13.69 (light) / 11.94 (dark);
-    // onAccent/gradient end 4.99 both. Guards that palette stays the firefly spec.
     const light = paletteCombos(DESIGN_TOKENS.light)
     const dark = paletteCombos(DESIGN_TOKENS.dark)
     const find = (rows: ReturnType<typeof paletteCombos>, name: string): number => {
@@ -177,10 +175,10 @@ describe('contrast (16.13.8, script-computed)', () => {
       }
       return row.ratio
     }
-    expect(find(light, 'text/surface')).toBeCloseTo(13.69, 1)
-    expect(find(dark, 'text/surface')).toBeCloseTo(11.94, 1)
-    expect(find(light, 'onAccent/primary2')).toBeCloseTo(4.99, 1)
-    expect(find(dark, 'onAccent/primary2')).toBeCloseTo(4.99, 1)
+    expect(find(light, 'text/surface')).toBeCloseTo(12.06, 1)
+    expect(find(dark, 'text/surface')).toBeCloseTo(12.86, 1)
+    expect(find(light, 'onAccent/primary2')).toBeCloseTo(8.18, 1)
+    expect(find(dark, 'onAccent/primary2')).toBeCloseTo(8.18, 1)
   })
 
   it('minimumContrast_isAtLeast4_5_report', () => {

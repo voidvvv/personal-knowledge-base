@@ -1,3 +1,4 @@
+import { useAuth } from '@/features/auth/AuthProvider'
 import { Menu } from 'antd'
 import { MESSAGES } from '@/i18n/zh-CN'
 import { APP_VERSION } from '@/app/version'
@@ -17,6 +18,7 @@ interface SidebarContentProps {
  * 桌面固定侧边栏与窄屏抽屉共用这一份内容，导航清单只有一处定义（nav.ts 的 NAV_ITEMS）。
  */
 export function SidebarContent({ collapsed, onSelect, selectedKey }: SidebarContentProps) {
+  const {mode,status}=useAuth()
   const items = NAV_ITEMS.map(({ key, label, icon }) => ({ key, label, icon }))
   return (
     <>
@@ -35,7 +37,7 @@ export function SidebarContent({ collapsed, onSelect, selectedKey }: SidebarCont
         onClick={({ key }) => onSelect(key)}
       />
       {!collapsed && (
-        <div className="kb-side-foot">{APP_VERSION} · {MESSAGES.layout.sideFootNote}</div>
+        <div className="kb-side-foot">{APP_VERSION} · {status==='authenticated'&&mode==='session'?'会话登录':MESSAGES.layout.sideFootNote}</div>
       )}
     </>
   )

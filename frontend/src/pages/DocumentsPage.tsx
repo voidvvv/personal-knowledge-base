@@ -1,5 +1,5 @@
 import { App, Button, Input, Select, Space, Table, Typography } from 'antd'
-import { FileTextOutlined, ReloadOutlined } from '@ant-design/icons'
+import { FileTextOutlined, ReloadOutlined } from '@/shared/icons'
 import { useCallback, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { MESSAGES } from '@/i18n/zh-CN'
@@ -35,10 +35,10 @@ const CELL_NUM = () => ({ className: 'kb-cell-num' })
 export default function DocumentsPage() {
   const { modal, message } = App.useApp()
   const [searchParams, setSearchParams] = useSearchParams()
-  const [categoryId, setCategoryId] = useState<string | undefined>(undefined)
+  const [categoryId, setCategoryId] = useState<string | undefined>(()=>searchParams.get('category')??undefined)
   // 总览页失败卡片深链接（/documents?status=FAILED）：挂载时初始化状态筛选
   const [status, setStatus] = useState<string | undefined>(() => searchParams.get('status') ?? undefined)
-  const [searchText, setSearchText] = useState('')
+  const [searchText, setSearchText] = useState(()=>searchParams.get('q')??'')
   const keyword = useDebouncedValue(searchText, SEARCH_DEBOUNCE_MS)
   const [page, setPage] = useState(1)
   const params = { categoryId, status, keyword: keyword || undefined, page, limit: PAGE_SIZE }
@@ -87,10 +87,10 @@ export default function DocumentsPage() {
       key: 'title',
       onCell: () => ({ className: 'kb-cell-title' }),
       render: (_: unknown, doc: DocumentItem) => (
-        <span className="kb-doc-name">
+        <button type="button" className="kb-doc-name" onClick={()=>setDetailId(doc.id)}>
           <FileTextOutlined aria-hidden="true" className="kb-doc-name-icon" />
           {doc.title}
-        </span>
+        </button>
       ),
     },
     { title: MESSAGES.documents.columns.category, dataIndex: 'categoryName', key: 'categoryName', onCell: CELL_DIM },
@@ -157,7 +157,7 @@ export default function DocumentsPage() {
           ]}
           onChange={(next) => { setStatus(next); setPage(1) }}
         />
-        <Input.Search
+        <Input.Search defaultValue={searchText}
           allowClear
           placeholder={MESSAGES.documents.searchPlaceholder}
           onSearch={(value) => { setSearchText(value); setPage(1) }}
@@ -171,7 +171,8 @@ export default function DocumentsPage() {
       {pollTimedOut && (
         <Typography.Paragraph type='warning'>{MESSAGES.documents.pollTimedOut}</Typography.Paragraph>
       )}
-      <Table<DocumentItem>
+       {query.isError && <Button danger onClick={()=>void query.refetch()}>文档加载失败，点击重试</Button>}
+      <Table<DocumentItem> className="folio-docs"
         rowKey='id'
         columns={columns}
         dataSource={query.data?.items ?? []}
