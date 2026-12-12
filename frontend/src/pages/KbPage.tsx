@@ -1,3 +1,4 @@
+import {GlassButton} from '@/components/liquid-glass'
 import { App, Button, Card, Input } from 'antd'
 import { SearchOutlined } from '@/shared/icons'
 import { useCallback, useState } from 'react'
@@ -90,9 +91,9 @@ export default function KbPage() {
         title={MESSAGES.pages.kb}
         description={MESSAGES.pages.kbDesc}
         extra={(
-          <Button type='primary' onClick={openCreate}>
+          <GlassButton material="tinted" className="bg-indigo-600 text-white" onClick={openCreate}>
             {MESSAGES.kb.newButton}
-          </Button>
+          </GlassButton>
         )}
       />
       <Card styles={{ body: { padding: 0 } }}>

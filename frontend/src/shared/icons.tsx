@@ -27,12 +27,12 @@ function glyph(path: string) {
     );
   };
 }
-export const HomeOutlined = glyph('M3 4h7v9H3zM14 4h7v5h-7zM3 17h7v3H3zM14 13h7v7h-7z');
-export const DatabaseOutlined = glyph('M3 5h5v15H3zM11 4v16M14 5l4-1 4 15-4 1zM4 9h3');
-export const FolderOutlined = glyph('M2 19V5h8l2 3h10v11zM3 12h18');
-export const PushpinOutlined = glyph('M4 3h16v12l-6 6H4zM14 21v-6h6M8 8h8M8 12h4');
-export const MessageOutlined = glyph('M3 4h18v13H10l-6 4V4M8 9h8M8 13h5');
-export const ApiOutlined = glyph('M5 11l8 8 5-5-8-8zM13 9l5-5M16 12l5-5M9 15l-6 6');
+export const HomeOutlined = glyph('M12 3a9 9 0 1 0 9 9M15 4l3-3 1 3 3 1-3 2-1 3-2-3-3-1zM3 13C-7 26 22 11 21 10M12 10a2 2 0 1 0 .1 4 2 2 0 0 0-.1-4');
+export const DatabaseOutlined = glyph('M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5');
+export const FolderOutlined = glyph('M2 8V5q0-2 2-2h5l3 3h8q2 0 2 2v11q0 2-2 2H4q-2 0-2-2V8zM3 10h18M14 16h4');
+export const PushpinOutlined = glyph('M14 4H5Q3 4 3 6v13q0 2 2 2h13q2 0 2-2v-8M8 16l1-4L19 2l3 3-10 10z');
+export const MessageOutlined = glyph('M19 11v5q0 3-3 3H9l-6 3v-15q0-3 3-3h5M15 6l3-5 1 4 4 1-4 2-1 4-2-4-4-1zM7 11h4M7 15h8');
+export const ApiOutlined = glyph('M8 7l-6 5 6 5M16 7l6 5-6 5M14 3l-4 18');
 export const MenuOutlined = glyph('M3 6h18M3 12h13M3 18h18');
 export const MenuFoldOutlined = glyph('M3 4h18v16H3zM9 4v16M16 9l-3 3 3 3');
 export const MenuUnfoldOutlined = glyph('M3 4h18v16H3zM9 4v16M14 9l3 3-3 3');

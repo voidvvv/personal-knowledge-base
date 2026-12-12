@@ -4,3 +4,5 @@ coverage
 playwright-report
 test-results
 pnpm-lock.yaml
+
+src/components/liquid-glass/

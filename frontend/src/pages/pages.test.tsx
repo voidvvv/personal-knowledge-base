@@ -31,7 +31,7 @@ vi.mock('@/features/document/api', () => ({
 describe('pages', () => {
   it('appShell_rendersOverviewWithNav', async () => {
     render(<App />)
-    expect(await screen.findByRole('heading', { level: 1, name: '总览' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: '知识星图' })).toBeInTheDocument()
   })
 
   it('notFound_renders404Result', () => {
@@ -53,7 +53,7 @@ describe('pages', () => {
     const cases = [
       [KbPage, '知识库管理'],
       [DocumentsPage, '文档管理'],
-      [OverviewPage, '总览'],
+      [OverviewPage, '知识星图'],
     ] as const
     for (const [Page, title] of cases) {
       const view = renderWithProviders(<Page />)

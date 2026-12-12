@@ -1,6 +1,8 @@
+import { GlassButton } from '@/components/liquid-glass';
+import { GlassSearch } from '@/components/liquid-glass/glass-search';
+import { fetchDocuments } from '@/features/document/api';
 import { Alert, Button, Card, Col, Empty, Row, Skeleton } from 'antd';
 import {
-  SearchOutlined,
   CloudUploadOutlined,
   DatabaseOutlined,
   FileTextOutlined,
@@ -12,7 +14,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { MESSAGES } from '@/i18n/zh-CN';
 import { formatDateTime, formatRelativeTime } from '@/shared/format/time';
-import { PageHeader } from '@/shared/components/PageHeader';
+
 import { useCategories } from '@/features/category/hooks';
 import { useDocuments } from '@/features/document/hooks';
 import { StatusBadge } from '@/features/document/components/StatusBadge';
@@ -22,9 +24,6 @@ import { useUiStore } from '@/stores/uiStore';
 import type { DocumentItem } from '@/features/document/schemas';
 const RECENT_LIMIT = 10;
 const KB_LIMIT = 100;
-
-/** 上传入口副文案的文件类型清单（与 UploadModal 的 SUPPORTED_EXTENSIONS 对齐）。 */
-const SUPPORTED_TYPES_TEXT = ['txt', 'md', 'pdf', 'docx', 'xlsx', 'xls', 'csv'].join('、');
 
 function StatCard(props: {
   label: string;
@@ -49,24 +48,6 @@ function StatCard(props: {
   );
 }
 
-function QuickCard(props: {
-  icon: React.ReactNode;
-  title: string;
-  sub: string;
-  onClick: () => void;
-}) {
-  return (
-    <button type="button" className="kb-quick-card" onClick={props.onClick}>
-      <span className="kb-quick-icon">{props.icon}</span>
-      <span className="kb-quick-main">
-        <span className="kb-quick-title">{props.title}</span>
-        <span className="kb-quick-sub">{props.sub}</span>
-      </span>
-    </button>
-  );
-}
-
-/** 总览页（需求 P1 + 16.13.6 总览页）：统计卡片 + 常用入口 + 最近上传，流萤结构。 */
 export default function OverviewPage() {
   const navigate = useNavigate();
   const categoriesQuery = useCategories({ limit: KB_LIMIT });
@@ -155,17 +136,115 @@ export default function OverviewPage() {
     },
   ];
 
+  const [sector, setSector] = useState(0);
+  const libraries = categoriesQuery.data?.items;
+  const layers = useMemo(
+    () => [
+      {
+        value: 'library',
+        label: '知识库',
+        icon: <DatabaseOutlined />,
+        items: libraries?.map((c) => ({ value: c.id, label: c.name })),
+      },
+      {
+        value: 'doc',
+        label: '文档',
+        icon: <FileTextOutlined />,
+        search: async (query: string, signal: AbortSignal) => {
+          const page = await fetchDocuments({ keyword: query, limit: 20 });
+          return signal.aborted
+            ? []
+            : [
+                ...page.items.map((d) => ({
+                  label: d.title,
+                  value: d.id,
+                  description: d.categoryName,
+                })),
+                { value: 'all', label: '查看全部搜索结果', description: query },
+              ];
+        },
+      },
+    ],
+    [libraries],
+  );
+  const sectors = Math.max(1, Math.ceil((libraries?.length ?? 0) / 3));
+  const start = (sector % sectors) * 3;
   return (
     <div>
-      <PageHeader
-        title={MESSAGES.pages.overview}
-        description={MESSAGES.pages.overviewDesc}
-        extra={
-          <Button icon={<ReloadOutlined />} onClick={refresh}>
-            {MESSAGES.overview.refreshAction}
-          </Button>
-        }
-      />
+      <div className="cosmos" data-theme="dark">
+        <div className="skymap">
+          <img alt="" src="/halo.webp" />
+          {libraries?.slice(start, start + 3).map((c, i) => (
+            <button
+              className={'planet planet-' + i}
+              key={c.id}
+              onClick={() => navigate('/documents?category=' + encodeURIComponent(c.id))}
+            >
+              <i style={{ width: 12 + Math.min(14, Math.sqrt(c.documentCount) * 2) }} />
+              <span>{c.name}</span>
+              <small>{c.documentCount} 篇</small>
+            </button>
+          ))}
+          {sectors > 1 && (
+            <button className="next-sector" onClick={() => setSector((sector + 1) % sectors)}>
+              下一组 · {(sector % sectors) + 1}/{sectors} →
+            </button>
+          )}
+        </div>
+        <div className="mission">
+          <div className="eyebrow">✧ ASTRAL / KNOWLEDGE ATLAS</div>
+          <h1>知识星图</h1>
+          <p>
+            {categoriesQuery.data ? kbTotal : '—'} 个知识库 / {recentQuery.data?.total ?? '—'}{' '}
+            篇文档
+          </p>
+          <GlassSearch
+            tint={0.64}
+            blur={10}
+            className="w-full"
+            layers={layers}
+            label="搜索文档标题"
+            placeholder="搜索知识库、文档标题…"
+            empty="没有匹配的资料"
+            onAction={(item, layer) =>
+              navigate(
+                '/documents?' +
+                  (layer.value === 'library'
+                    ? 'category=' + encodeURIComponent(item.value)
+                    : item.value === 'all'
+                      ? 'q=' + encodeURIComponent(item.description ?? '')
+                      : 'documentId=' + encodeURIComponent(item.value)),
+              )
+            }
+          />
+          <section className="launch" aria-label={MESSAGES.overview.quickTitle}>
+            <GlassButton
+              material="tinted"
+              className="bg-indigo-600 text-white"
+              icon={<MessageOutlined />}
+              onClick={handleStartChat}
+            >
+              {MESSAGES.overview.quickChat}
+            </GlassButton>
+            <GlassButton
+              tint={0.4}
+              icon={<CloudUploadOutlined />}
+              onClick={() => setUploadOpen(true)}
+              aria-label={MESSAGES.overview.quickUpload}
+            >
+              <span className="hidden sm:inline">{MESSAGES.overview.quickUpload}</span>
+            </GlassButton>
+            <GlassButton
+              tint={0.4}
+              icon={<GlobalOutlined />}
+              onClick={() => setWebOpen(true)}
+              aria-label={MESSAGES.overview.quickWeb}
+            >
+              <span className="hidden sm:inline">{MESSAGES.overview.quickWeb}</span>
+            </GlassButton>
+          </section>
+        </div>
+      </div>
       {hasError ? (
         <Alert
           type="error"
@@ -181,58 +260,27 @@ export default function OverviewPage() {
         <OverviewSkeleton />
       ) : showEmptyGuide ? (
         <Empty description={MESSAGES.overview.emptyGuide}>
+          <Button
+            icon={<ReloadOutlined />}
+            aria-label={MESSAGES.overview.refreshAction}
+            onClick={refresh}
+          />
           <Button type="primary" onClick={() => navigate('/kb')}>
             {MESSAGES.kb.newButton}
           </Button>
         </Empty>
       ) : (
         <>
-          <form
-            className="folio-search"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const q = String(new FormData(event.currentTarget).get('title') ?? '').trim();
-              navigate('/documents?q=' + encodeURIComponent(q));
-            }}
-          >
-            <SearchOutlined />
-            <input
-              name="title"
-              aria-label="搜索文档标题"
-              placeholder="在所有知识库中搜索文档标题"
-            />
-            <Button type="primary" htmlType="submit">
-              检索
-            </Button>
-          </form>
-          <section className="folio-tools" aria-label={MESSAGES.overview.quickTitle}>
-            <span className="sr-only">{MESSAGES.overview.quickSubHead}</span>
-            <div className="kb-quick-row">
-              <QuickCard
-                icon={<CloudUploadOutlined />}
-                title={MESSAGES.overview.quickUpload}
-                sub={MESSAGES.overview.quickUploadSub.replace('{types}', SUPPORTED_TYPES_TEXT)}
-                onClick={() => setUploadOpen(true)}
-              />
-              <QuickCard
-                icon={<GlobalOutlined />}
-                title={MESSAGES.overview.quickWeb}
-                sub={MESSAGES.overview.quickWebSub}
-                onClick={() => setWebOpen(true)}
-              />
-              <QuickCard
-                icon={<MessageOutlined />}
-                title={MESSAGES.overview.quickChat}
-                sub={MESSAGES.overview.quickChatSub}
-                onClick={handleStartChat}
-              />
-            </div>
-          </section>
           <div className="folio-desk">
             <section>
               <header>
                 <h2>{MESSAGES.overview.recentTitle}</h2>
-                <span>{MESSAGES.overview.recentSubHead}</span>
+                <span>
+                  {MESSAGES.overview.recentSubHead}
+                  <button aria-label={MESSAGES.overview.refreshAction} onClick={refresh}>
+                    <ReloadOutlined />
+                  </button>
+                </span>
               </header>
               <div data-testid="recent-list">
                 {recentDocs.map((doc: DocumentItem) => (
@@ -279,7 +327,8 @@ export default function OverviewPage() {
                 </button>
               ))}
               <header>
-                <h2>索引概况</h2>{kbTotal>KB_LIMIT && <span>文档、备忘及切片仅计前 {KB_LIMIT} 个库</span>}
+                <h2>索引概况</h2>
+                {kbTotal > KB_LIMIT && <span>文档、备忘及切片仅计前 {KB_LIMIT} 个库</span>}
               </header>
               <div className="folio-index">
                 {statsCards.map((card) => (

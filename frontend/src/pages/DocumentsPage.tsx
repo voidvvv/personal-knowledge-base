@@ -1,3 +1,4 @@
+import {GlassButton} from '@/components/liquid-glass'
 import { App, Button, Input, Select, Space, Table, Typography } from 'antd'
 import { FileTextOutlined, ReloadOutlined } from '@/shared/icons'
 import { useCallback, useState } from 'react'
@@ -166,7 +167,7 @@ export default function DocumentsPage() {
         <div className="kb-filter-spacer" />
         <Button icon={<ReloadOutlined />} onClick={() => void query.refetch()}>{MESSAGES.documents.refreshAction}</Button>
         <Button onClick={() => setWebOpen(true)}>{MESSAGES.documents.webCollectButton}</Button>
-        <Button type='primary' onClick={() => setUploadOpen(true)}>{MESSAGES.documents.uploadButton}</Button>
+        <GlassButton material="tinted" className="bg-indigo-600 text-white" onClick={() => setUploadOpen(true)}>{MESSAGES.documents.uploadButton}</GlassButton>
       </div>
       {pollTimedOut && (
         <Typography.Paragraph type='warning'>{MESSAGES.documents.pollTimedOut}</Typography.Paragraph>

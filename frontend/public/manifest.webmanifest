@@ -1,10 +1,10 @@
 {
-  "name": "个人知识库",
-  "short_name": "知识库",
+  "name": "Astral · 个人知识库",
+  "short_name": "Astral",
   "start_url": "/memos",
   "display": "standalone",
-  "background_color": "#fafaf7",
-  "theme_color": "#166555",
+  "background_color": "#080b20",
+  "theme_color": "#111831",
   "icons": [
     {
       "src": "/icon-192.png",

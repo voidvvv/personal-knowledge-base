@@ -144,9 +144,9 @@ describe('design tokens', () => {
   })
 
   it('marginalCombos_useSpecReplacementColors', () => {
-    // 16.13.8 note: light warning 4.47 -> #a34a08 (5.28); dark primaryHover 4.33 -> #217062 (4.88).
+    // 16.13.8 note: light warning 4.47 -> #a34a08 (5.28); dark primaryHover 4.33 -> #493cc1 (4.88).
     expect(DESIGN_TOKENS.light.warning).toBe('#a34a08')
-    expect(DESIGN_TOKENS.dark.primaryHover).toBe('#217062')
+    expect(DESIGN_TOKENS.dark.primaryHover).toBe('#493cc1')
   })
 })
 
@@ -175,10 +175,10 @@ describe('contrast (16.13.8, script-computed)', () => {
       }
       return row.ratio
     }
-    expect(find(light, 'text/surface')).toBeCloseTo(12.06, 1)
-    expect(find(dark, 'text/surface')).toBeCloseTo(12.86, 1)
-    expect(find(light, 'onAccent/primary2')).toBeCloseTo(8.18, 1)
-    expect(find(dark, 'onAccent/primary2')).toBeCloseTo(8.18, 1)
+    expect(find(light, 'text/surface')).toBeCloseTo(13.26, 1)
+    expect(find(dark, 'text/surface')).toBeCloseTo(14.16, 1)
+    expect(find(light, 'onAccent/primary2')).toBeCloseTo(8.56, 1)
+    expect(find(dark, 'onAccent/primary2')).toBeCloseTo(8.56, 1)
   })
 
   it('minimumContrast_isAtLeast4_5_report', () => {

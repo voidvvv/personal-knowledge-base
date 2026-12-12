@@ -117,50 +117,9 @@ body .kb-page-head {
   margin-bottom: 24px;
 }
 .ant-layout-content:not([data-page='/chat']) > div {
-  max-width: 1120px !important;
+  max-width: 1260px !important;
   padding: 12px 12px calc(32px + env(safe-area-inset-bottom));
 }
-.folio-search {
-  display: flex;
-  gap: 14px;
-  align-items: center;
-  background: var(--paper);
-  padding: 9px 10px 9px 20px;
-  border: 1px solid var(--kb-color-border-strong);
-  border-radius: 10px;
-}
-.folio-search:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--kb-color-primary-soft);
-}
-.folio-search input {
-  min-width: 0;
-  flex: 1;
-  outline: none;
-  font-size: 16px;
-}
-.folio-search .folio-icon,
-.file-kind {
-  color: var(--accent);
-  font-size: 21px;
-}
-.folio-search .ant-btn {
-  padding-inline: 26px;
-}
-.folio-tools .kb-quick-row {
-  gap: 0;
-  padding: 12px 0 30px;
-}
-.folio-tools .kb-quick-card {
-  min-width: 0;
-  padding: 10px 12px;
-  border: none;
-  background: none;
-  box-shadow: none;
-  border-radius: 6px;
-  transform: none;
-}
-.folio-tools .kb-quick-card:hover,
 .folio-desk button:enabled:hover,
 .kb-memo-list .kb-memo-item:hover {
   background: var(--kb-color-primary-soft);
@@ -645,36 +604,6 @@ body .ant-drawer-body .ant-collapse-content {
     margin-top: 0 !important;
   }
 }
-.folio-dock {
-  position: fixed;
-  inset: auto 0 0;
-  display: flex;
-  z-index: 30;
-  background: var(--paper);
-  border-top: var(--line);
-  padding: 5px env(safe-area-inset-right) calc(5px + env(safe-area-inset-bottom))
-    env(safe-area-inset-left);
-}
-.folio-dock button {
-  flex: 1;
-  display: grid;
-  place-items: center;
-  min-height: 48px;
-  color: var(--muted);
-  font-size: 12px;
-}
-.folio-dock button[aria-current] {
-  font-weight: 700;
-  color: var(--accent);
-  background: var(--kb-color-primary-soft);
-  border-radius: 7px;
-}
-.folio-dock .folio-icon {
-  font-size: 20px;
-}
-body:has(:is(input, textarea, [contenteditable]):focus) .folio-dock {
-  display: none;
-}
 @media (max-width: 959px) {
   body .ant-layout-content:not([data-page='/chat']) > div {
     padding-bottom: calc(84px + env(safe-area-inset-bottom));
@@ -955,8 +884,436 @@ body .kb-memo-page .folio-memo-undo {
 :root[data-theme='dark'] .kb-chat-narrow-bar .ant-btn.kb-chat-narrow-trigger {
   color: var(--kb-color-text);
 }
-:root[data-theme='dark'] .kb-chat-narrow-bar .ant-btn.kb-chat-narrow-trigger:is(:hover, :focus-visible, :active) {
+:root[data-theme='dark']
+  .kb-chat-narrow-bar
+  .ant-btn.kb-chat-narrow-trigger:is(:hover, :focus-visible, :active) {
   color: var(--kb-color-link);
   border-color: var(--kb-color-link);
   background: var(--kb-color-primary-soft);
+}
+
+body .ant-layout,
+.kb-login-page {
+  background:
+    radial-gradient(ellipse at 70% 0%, var(--kb-color-primary-soft), transparent 56%),
+    var(--kb-color-bg);
+}
+body .astral-header.ant-layout-header {
+  justify-content: space-between;
+  padding-inline: 3vw;
+  border: none;
+}
+.astral-brand,
+.astral-settings,
+.launch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.astral-brand {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+.astral-brand small {
+  display: block;
+  font-size: 10px;
+  letter-spacing: 0.15em;
+  font-weight: 500;
+  color: var(--muted);
+}
+.astral-brand .kb-brand-mark {
+  width: 36px;
+  height: 36px;
+}
+.astro-dock {
+  position: fixed;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--paper);
+  display: flex;
+  border-radius: 32px;
+  z-index: 30;
+  box-shadow: 0 6px 32px #050a3440;
+}
+body:has(:is(input, textarea, [contenteditable]):focus) .astro-dock {
+  display: none;
+}
+body .kb-page-title,
+.folio-desk h2,
+body .kb-login-heading {
+  font-family: inherit;
+  letter-spacing: 0.015em;
+  font-weight: 650;
+}
+body .ant-card,
+body .ant-modal-container,
+body .kb-login-card,
+body .kb-memo-card,
+body .kb-chat-input-box {
+  border-radius: 20px;
+  box-shadow: var(--kb-shadow-card);
+}
+body .ant-modal-container,
+.ant-drawer-section,
+body .kb-login-card {
+  background:
+    linear-gradient(155deg, var(--kb-color-primary-soft), transparent 260px), var(--paper);
+}
+body .ant-btn:not(.ant-btn-icon-only),
+body .ant-btn-primary:not(.ant-btn-dangerous):not(:disabled) {
+  border-radius: 24px;
+}
+body .ant-btn-primary:not(.ant-btn-dangerous):not(:disabled) {
+  background: linear-gradient(120deg, #424ddd, #7040ca);
+  border: none;
+}
+body .ant-table-wrapper .ant-table {
+  border-radius: 16px;
+  overflow: hidden;
+}
+body .kb-login-page {
+  background: #080b20 url(/halo.webp) center/cover;
+}
+body .kb-login-card-accent {
+  background: linear-gradient(90deg, #63e6ff, #8758ff);
+}
+.cosmos {
+  position: relative;
+  background: radial-gradient(ellipse 39% 51% at 28% 64%, #273974, transparent), #080b20;
+  color: white;
+  isolation: isolate;
+  margin-bottom: 38px;
+  border-radius: 30px;
+  display: flex;
+  align-items: center;
+  min-height: clamp(390px, 34vw, 476px);
+  box-shadow: 0 20px 60px #0609541a;
+}
+.mission {
+  position: relative;
+  width: 41%;
+  margin-left: 5%;
+}
+.mission h1 {
+  font-size: clamp(48px, 4.6vw, 70px);
+  line-height: 1.15;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  margin: 18px 0 12px;
+  background: linear-gradient(100deg, #fff 5%, #abe6ff 37%, #c4b8ff 60%);
+  background-clip: text;
+  color: transparent;
+}
+.eyebrow,
+.next-sector {
+  font: 11px monospace;
+  color: #9cdcff;
+  letter-spacing: 0.16em;
+}
+.mission p {
+  color: #c3cff6;
+  margin-bottom: 28px;
+}
+.launch {
+  margin-top: 18px;
+  flex-wrap: wrap;
+}
+.skymap {
+  position: absolute;
+  inset: 0 0 0 30%;
+  overflow: hidden;
+  border-radius: inherit;
+}
+.skymap img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  left: 6%;
+  mask-image: linear-gradient(90deg, transparent, #000 29%);
+}
+.planet {
+  display: flex;
+  position: absolute;
+  align-items: center;
+  gap: 9px;
+  background: #0b1139e0;
+  border: 1px solid #b4ccff59;
+  color: #fff;
+  min-height: 44px;
+  border-radius: 24px;
+  padding: 7px 14px;
+  transition: transform 0.25s;
+  max-width: 35%;
+}
+.planet:hover,
+.planet:focus-visible {
+  transform: translateY(-4px);
+  border-color: #aceaff;
+  z-index: 1;
+}
+.planet span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.planet small {
+  color: #ccd9ff;
+  white-space: nowrap;
+}
+.planet i {
+  flex: none;
+  aspect-ratio: 1;
+  border-radius: 100%;
+  background: radial-gradient(circle at 30% 25%, white, var(--star) 40%, #162572);
+  box-shadow: 0 0 16px var(--star);
+  animation: shine 4s ease-in-out infinite;
+}
+@keyframes shine {
+  50% {
+    box-shadow: 0 0 5px var(--star);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .planet i {
+    animation: none;
+  }
+}
+.planet-0 {
+  left: 24%;
+  top: 24%;
+  --star: #52e3ff;
+}
+.planet-1 {
+  right: 6%;
+  top: 31%;
+  --star: #b475ff;
+}
+.planet-2 {
+  left: 47%;
+  bottom: 14%;
+  --star: #659eff;
+}
+.next-sector {
+  position: absolute;
+  bottom: 4%;
+  right: 5%;
+  padding: 8px;
+}
+.file-kind {
+  display: grid;
+  place-items: center;
+  background: var(--kb-color-primary-soft);
+  color: var(--accent);
+  width: 42px;
+  height: 46px;
+  border-radius: 13px;
+  flex: none;
+}
+body .folio-desk .kb-recent-row {
+  border-bottom: var(--line);
+  border-radius: 0;
+}
+body .folio-desk aside {
+  padding: 22px;
+  background: linear-gradient(150deg, var(--kb-color-primary-soft), transparent);
+  border-radius: 22px;
+  align-self: start;
+}
+@media (max-width: 1100px) {
+  .mission {
+    width: 46%;
+    margin-left: 3%;
+  }
+  .planet-0 {
+    left: 30%;
+    top: 12%;
+  }
+  .planet-1 {
+    right: 3%;
+  }
+}
+@media (max-width: 900px) {
+  .cosmos {
+    flex-direction: column;
+    padding: 0 14px 22px;
+    border-radius: 22px;
+    margin-bottom: 26px;
+  }
+  .skymap {
+    position: relative;
+    inset: auto;
+    width: calc(100% + 28px);
+    height: clamp(224px, 62vw, 330px);
+  }
+  .skymap img {
+    left: 0;
+    mask-image: linear-gradient(black 75%, transparent);
+  }
+  .planet {
+    max-width: 48%;
+    font-size: 12px;
+    gap: 5px;
+    padding: 5px 9px;
+  }
+  .planet-0 {
+    left: 4%;
+    top: 14%;
+  }
+  .planet-1 {
+    top: 38%;
+  }
+  .planet-2 {
+    left: 22%;
+    bottom: 12%;
+  }
+  .mission {
+    width: 100%;
+    margin: 0;
+    text-align: center;
+    max-width: 520px;
+  }
+  .mission h1 {
+    font-size: 32px;
+    margin: 8px 0;
+  }
+  .eyebrow {
+    font-size: 9px;
+  }
+  .mission p {
+    margin-bottom: 16px;
+    font-size: 12px;
+  }
+  .launch {
+    justify-content: center;
+    margin-top: 12px;
+  }
+}
+
+body {
+  overflow-x: clip;
+}
+body .ant-layout-content[data-page='/'] {
+  overflow-x: clip;
+}
+body .astro-dock {
+  background: linear-gradient(115deg, var(--paper), var(--kb-color-sidebar));
+  border: var(--line);
+}
+@media (min-width: 901px) {
+  .skymap img {
+    width: 114%;
+    max-width: none;
+    left: 0;
+  }
+  .planet-0 {
+    left: 24%;
+    top: 18%;
+  }
+  .planet-2 {
+    bottom: 10%;
+  }
+}
+@media (max-width: 960px) {
+  .mission input {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 900px) {
+  .cosmos {
+    background: radial-gradient(ellipse 80% 32% at 58% 87%, #23336e, transparent), #080b20;
+  }
+}
+body .kb-page-head,
+body .kb-memo-card,
+body .kb-chat-side-card {
+  background:
+    url(/spectrum.svg) right top/auto 132px no-repeat,
+    linear-gradient(110deg, var(--paper), var(--kb-color-sidebar));
+  border: var(--line);
+  border-radius: 22px;
+}
+body .kb-page-head {
+  padding: 26px 30px;
+  margin-bottom: 16px;
+}
+body .kb-page-head-main {
+  max-width: 70%;
+}
+body .kb-memo-card {
+  padding-top: 24px;
+}
+body .kb-chat-main {
+  background:
+    radial-gradient(ellipse at 50% 35%, var(--kb-color-primary-soft), transparent 65%), var(--paper);
+  border-radius: 20px;
+}
+body .kb-chat-scroll {
+  background: url(/spectrum.svg) center bottom/100% auto no-repeat;
+}
+body .kb-chat-scroll:has(.kb-msg-user-bubble, .kb-msg-assistant-body) {
+  background: none;
+}
+body .kb-memo-item {
+  position: relative;
+  padding-inline: 18px;
+}
+body .kb-memo-item::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 27px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent);
+}
+body .ant-modal-header {
+  background: none;
+}
+body .ant-modal-container {
+  border: var(--line);
+  padding-top: 26px;
+}
+body .kb-topbar-narrow img {
+  border-radius: 11px;
+}
+body .kb-filter-bar {
+  gap: 8px;
+}
+@media (max-width: 959px) {
+  body .kb-page-head {
+    padding: 18px 14px;
+    background-size:
+      auto 86px,
+      cover;
+  }
+  body .kb-page-head-main {
+    max-width: 100%;
+  }
+  body .kb-page-head-extra {
+    right: 10px;
+    top: 12px;
+  }
+  body .kb-page-head:has(.kb-page-head-extra) .kb-page-title {
+    max-width: calc(100% - 122px);
+    font-size: 19px;
+  }
+  body .kb-memo-card {
+    padding: 16px;
+  }
+}
+
+body .kb-login-theme {
+  background: var(--paper);
+  border-radius: 24px;
+}
+body .folio-desk header button {
+  margin-left: 8px;
+  min-height: 32px;
+  min-width: 32px;
 }

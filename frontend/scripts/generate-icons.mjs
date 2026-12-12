@@ -1,22 +1,9 @@
-/**
- * 生成标签页 / 主屏幕图标（19.5 / FR-K13）。
- * 用法（frontend/ 目录）：node scripts/generate-icons.mjs
- * 前提：@playwright/test 的 chromium 已装（README：corepack pnpm exec playwright install chromium）。
- * 源图：src/assets/app-icon-1024.png —— Sol 生成并选定的 A 案
- *      （靛紫底 #5b48e8、白色翻开的书 + 四角星），1024×1024。
- *      源图是唯一真源：重跑本脚本只会从它出图，不会再回到旧的「知」字图。
- * 产出（frontend/public/）：
- *   icon-192.png、icon-512.png（manifest 用）
- *   apple-touch-icon.png（180px，index.html 的 apple-touch-icon link 引入）
- *   favicon.ico（16/32/48 三档 PNG 载荷，index.html 的 rel=icon 引入）
- * 满幅不预圆角：系统启动器 / iOS 会自行加圆角遮罩，预圆角会在遮罩外露白边。
- * 脚本只起本地 chromium 渲染源图并截图，不联网、不读密钥。
- */
+// Rasterize Astral's SVG for browser, PWA and iOS icons with headless Chromium.
 import { chromium } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-const SOURCE = resolve('src/assets/app-icon-1024.png');
+const SOURCE = resolve('public/astral.svg');
 const ICONS = [
   { file: 'icon-192.png', px: 192 },
   { file: 'icon-512.png', px: 512 },
@@ -25,7 +12,7 @@ const ICONS = [
 const FAVICON_SIZES = [16, 32, 48];
 
 const source = await readFile(SOURCE);
-const sourceUrl = `data:image/png;base64,${source.toString('base64')}`;
+const sourceUrl = `data:image/svg+xml;base64,${source.toString('base64')}`;
 
 const browser = await chromium.launch();
 const page = await browser.newPage({

@@ -6,7 +6,7 @@ export const MESSAGES = {
   /** 16.13.7 品牌标：渐变圆角方块内的字（自定义 CSS 实现，不做图片资产）。 */
   appBrandGlyph: '知',
   layout: {
-    toggleSidebar: '折叠侧边栏',
+    toggleSidebar: '精简导航',
     openNavigation: '打开导航',
     navigation: '导航',
     workspaceLabel: '工作区',
