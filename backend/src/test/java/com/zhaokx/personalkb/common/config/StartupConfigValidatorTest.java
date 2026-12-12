@@ -103,6 +103,39 @@ class StartupConfigValidatorTest {
     }
 
     @Test
+    void s3StorageMissingConfiguration_listsVariableNamesWithoutValues() {
+        var storage = new StorageProperties("s3", tempDir.toString(), new StorageProperties.S3(
+                "", "auto", "", "", true, "", "", "", 5, 30, 3, false, true));
+        var validator = new StartupConfigValidator(
+                deepseekWithKey("test-key"),
+                zhipuWith("test-key", 1024),
+                storage,
+                prodEnvironmentWithDbVars(),
+                jdbcProviderAbsent());
+        assertThatThrownBy(validator::afterPropertiesSet)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("STORAGE_S3_ENDPOINT 未配置")
+                .hasMessageContaining("STORAGE_S3_BUCKET 未配置")
+                .hasMessageContaining("STORAGE_S3_ACCESS_KEY / STORAGE_S3_SECRET_KEY 未配置");
+    }
+
+    @Test
+    void s3StoragePartialCredentials_reportedTogether() {
+        var storage = new StorageProperties("s3", tempDir.toString(), new StorageProperties.S3(
+                "https://acct.r2.cloudflarestorage.com", "auto", "kb", "", true, "AK", "",
+                "", 5, 30, 3, false, true));
+        var validator = new StartupConfigValidator(
+                deepseekWithKey("test-key"),
+                zhipuWith("test-key", 1024),
+                storage,
+                prodEnvironmentWithDbVars(),
+                jdbcProviderAbsent());
+        assertThatThrownBy(validator::afterPropertiesSet)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("必须同时配置");
+    }
+
+    @Test
     void storageDirUnderExistingFile_cannotBeCreated_listed() throws Exception {
         var environment = prodEnvironmentWithDbVars();
         var blockingFile = tempDir.resolve("blocking.txt");
@@ -110,7 +143,7 @@ class StartupConfigValidatorTest {
         var validator = new StartupConfigValidator(
                 deepseekWithKey("test-key"),
                 zhipuWith("test-key", 1024),
-                new StorageProperties(blockingFile.resolve("sub").toString()),
+                new StorageProperties("local", blockingFile.resolve("sub").toString(), null),
                 environment,
                 jdbcProviderAbsent());
         assertThatThrownBy(validator::afterPropertiesSet)
@@ -127,7 +160,7 @@ class StartupConfigValidatorTest {
     }
 
     private StorageProperties storageAt(Path dir) {
-        return new StorageProperties(dir.toString());
+        return new StorageProperties("local", dir.toString(), null);
     }
 
     private MockEnvironment prodEnvironment() {

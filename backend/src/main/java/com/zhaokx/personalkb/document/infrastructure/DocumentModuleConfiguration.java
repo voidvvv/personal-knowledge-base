@@ -5,6 +5,7 @@ import com.zhaokx.personalkb.document.domain.DocumentParserRegistry;
 import com.zhaokx.personalkb.document.domain.FileStorage;
 import com.zhaokx.personalkb.document.infrastructure.parser.TypedDocumentParserRegistry;
 import com.zhaokx.personalkb.document.infrastructure.storage.LocalFileStorage;
+import com.zhaokx.personalkb.document.infrastructure.storage.S3FileStorage;
 import java.nio.file.Path;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -19,6 +20,9 @@ public class DocumentModuleConfiguration {
 
     @Bean
     public FileStorage fileStorage(StorageProperties storage) {
+        if (storage.isS3()) {
+            return new S3FileStorage(storage.s3());
+        }
         return new LocalFileStorage(Path.of(storage.localDir()).toAbsolutePath().normalize());
     }
 

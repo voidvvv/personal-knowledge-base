@@ -9,8 +9,9 @@
 | 数据库 | PostgreSQL 17 + pgvector |
 | 向量模型 | 智谱 embedding-3（1024 维） |
 | 对话模型 | DeepSeek（deepseek-flash），SSE 流式 |
+| 文件存储 | 本地目录（默认）或通用 S3 兼容对象存储（Cloudflare R2 / MinIO / AWS S3），`STORAGE_TYPE` 切换 |
 
-相关文档：`docs/01-需求文档.md`（需求与验收清单）、`docs/02-技术方案.md`（设计与接口）、`docs/03-部署方案-Cloudflare.md`（部署计划）、`docs/04-开发进度.md`（开发进度与验收证据）。
+相关文档：`docs/01-需求文档.md`（需求与验收清单）、`docs/02-技术方案.md`（设计与接口）、`docs/03-部署方案-Cloudflare.md`（部署计划）、`docs/04-开发进度.md`（开发进度与验收证据）、`docs/07-R2对象存储全链路改造-实施与迁移说明.md`（对象存储切换、迁移、回滚与反向同步）。
 
 ## 一、前提条件
 

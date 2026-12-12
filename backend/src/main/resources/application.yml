@@ -65,7 +65,26 @@ app:
     timeout-seconds: ${EMBEDDING_TIMEOUT_SECONDS:30}
     concurrency: ${EMBEDDING_CONCURRENCY:4}
   storage:
+    # local（默认，兼容旧部署）或 s3（Cloudflare R2 / MinIO / AWS S3 等通用 S3 兼容厂商）。
+    # 切换只改这些环境变量，代码与数据库里的 storage_key 都不变。
+    type: ${STORAGE_TYPE:local}
     local-dir: ${STORAGE_LOCAL_DIR:./data/uploads}
+    s3:
+      endpoint: ${STORAGE_S3_ENDPOINT:}
+      region: ${STORAGE_S3_REGION:auto}
+      bucket: ${STORAGE_S3_BUCKET:}
+      prefix: ${STORAGE_S3_PREFIX:}
+      path-style: ${STORAGE_S3_PATH_STYLE:true}
+      access-key: ${STORAGE_S3_ACCESS_KEY:}
+      secret-key: ${STORAGE_S3_SECRET_KEY:}
+      session-token: ${STORAGE_S3_SESSION_TOKEN:}
+      connect-timeout-seconds: ${STORAGE_S3_CONNECT_TIMEOUT_SECONDS:5}
+      request-timeout-seconds: ${STORAGE_S3_REQUEST_TIMEOUT_SECONDS:30}
+      max-retries: ${STORAGE_S3_MAX_RETRIES:3}
+      # 启动时联网探测桶可访问/私有；默认关，避免离线测试或对端抖动阻断启动。
+      verify-on-startup: ${STORAGE_S3_VERIFY_ON_STARTUP:false}
+      # 私有性校验：匿名列出/读取必须被拒绝，否则启动校验失败（verify-on-startup 或迁移 verify 生效）。
+      require-private: ${STORAGE_S3_REQUIRE_PRIVATE:true}
   rate-limit:
     default-per-minute: ${RATE_LIMIT_DEFAULT_PER_MINUTE:120}
     chat-per-minute: ${RATE_LIMIT_CHAT_PER_MINUTE:20}
