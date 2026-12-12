@@ -61,12 +61,13 @@ jobs:
         run: |
           set -euo pipefail
           TAG="pkb-${GITHUB_SHA}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $TAG already exists; leaving it unchanged."
           else
             gh release create "$TAG" \
               "personal-kb-${GITHUB_SHA}.jar" \
               "personal-kb-${GITHUB_SHA}.jar.sha256" \
+              --repo "$GITHUB_REPOSITORY" \
               --title "personal-kb ${GITHUB_SHA}" \
               --notes "Automated build of ${GITHUB_SHA}" \
               --prerelease \
