@@ -9,8 +9,10 @@
 #   $env:MIGRATION_TARGET_S3_ACCESS_KEY = '...'; $env:MIGRATION_TARGET_S3_SECRET_KEY = '...'
 #   源/目标可分别用 MIGRATION_SOURCE_S3_* / MIGRATION_TARGET_S3_*，回退 STORAGE_S3_*。
 #
-# 模式：dry-run | copy | verify | rollback | reverse-sync | export-references | verify-bucket
-# 其它参数原样传给 Java CLI（--manifest/--out/--include-unreferenced/--db-references 等）。
+# 模式：dry-run | copy | verify | rollback | reverse-sync | export-references |
+#       reconcile-references | verify-bucket
+# 其它参数原样传给 Java CLI（--manifest/--out/--details/--integrity/--reference-details/
+# --include-unreferenced/--db-references 等）。
 param(
   [Parameter(Mandatory = $true, Position = 0)][string]$Mode,
   [switch]$Offline,

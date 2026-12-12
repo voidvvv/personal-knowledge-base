@@ -76,7 +76,7 @@ final class StorageLocationFactory {
 
     static Set<String> supportedModes() {
         return Set.of("dry-run", "copy", "verify", "rollback", "reverse-sync",
-                "export-references", "verify-bucket");
+                "export-references", "reconcile-references", "verify-bucket");
     }
 
     private static String env(String side, String suffix) {

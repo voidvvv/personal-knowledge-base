@@ -67,6 +67,7 @@ public final class StorageMigrationCli {
         }
         return switch (mode) {
             case "export-references" -> exportReferences(options);
+            case "reconcile-references" -> reconcileReferences(options);
             case "verify-bucket" -> verifyBucket(options);
             case "rollback" -> rollback(options);
             default -> migrate(mode, options);
@@ -76,8 +77,34 @@ public final class StorageMigrationCli {
     private static int exportReferences(Map<String, String> options) {
         Path out = Path.of(firstNonBlank(options.get("out"),
                 "storage-references-" + timestamp() + ".txt"));
+        if (flag(options, "integrity")) {
+            Path details = Path.of(firstNonBlank(options.get("details"), out + ".details.tsv"));
+            var references = ReferenceExporter.exportDetails(out, details);
+            System.out.println("已只读导出数据库引用与完整性明细: count=" + references.size()
+                    + " keys=" + out + " details=" + details);
+            return 0;
+        }
         Set<String> references = ReferenceExporter.export(out);
         System.out.println("已只读导出数据库引用: count=" + references.size() + " file=" + out);
+        return 0;
+    }
+
+    private static int reconcileReferences(Map<String, String> options) {
+        Path detailsPath = Path.of(required(options, "reference-details"));
+        FileStorage source = StorageLocationFactory.build("source", options);
+        var details = ReferenceReconciler.readDetails(detailsPath);
+        Path out = Path.of(firstNonBlank(options.get("out"),
+                "storage-reference-reconcile-" + timestamp() + ".tsv"));
+        ReferenceReconciler.Report report = ReferenceReconciler.reconcile(source, details, out);
+        System.out.println(report.summary());
+        System.out.println("核对报告: " + out + "（同目录 .json 为机器可读报告）");
+        if (report.hasFailures()) {
+            report.items().stream()
+                    .filter(item -> item.status() != ReferenceReconciler.Status.OK)
+                    .forEach(item -> System.out.println(item.status() + " " + item.key()
+                            + " expected=" + item.expectedSize() + " actual=" + item.actualSize()));
+            return 2;
+        }
         return 0;
     }
 
@@ -230,12 +257,16 @@ public final class StorageMigrationCli {
 
     private static void printUsage() {
         System.out.println("""
-                用法: StorageMigrationCli --mode <dry-run|copy|verify|rollback|reverse-sync|export-references|verify-bucket> [选项]
+                用法: StorageMigrationCli --mode
+                      <dry-run|copy|verify|rollback|reverse-sync|export-references|reconcile-references|verify-bucket>
+                      [选项]
                 源/目标: --source-type local|s3 --source-local-dir <目录> --target-type local|s3
                          --source-endpoint/--source-region/--source-bucket/--source-prefix/--source-path-style
                          --target-endpoint/--target-region/--target-bucket/--target-prefix/--target-path-style
                 引用:   --reference-file <键清单> | --db-references（只读 SELECT 生产库引用）
-                其它:   --manifest <清单路径> --out <输出路径> --include-unreferenced --fail-on-conflict
+                        --integrity（导出时附带 size/sha256 明细） --reference-details <明细文件>
+                其它:   --manifest <清单路径> --out <输出路径> --details <明细路径>
+                        --include-unreferenced --fail-on-conflict
                 凭据:   只从 MIGRATION_SOURCE_S3_* / MIGRATION_TARGET_S3_* 或 STORAGE_S3_* 环境变量读取
                 """);
     }
