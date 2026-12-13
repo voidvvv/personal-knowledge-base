@@ -9,6 +9,7 @@ import {
   GlobalOutlined,
   MessageOutlined,
   ReloadOutlined,
+  ReadOutlined,
 } from '@/shared/icons';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -241,6 +242,9 @@ export default function OverviewPage() {
               aria-label={MESSAGES.overview.quickWeb}
             >
               <span className="hidden sm:inline">{MESSAGES.overview.quickWeb}</span>
+            </GlassButton>
+            <GlassButton tint={0.4} icon={<ReadOutlined />} onClick={() => navigate('/wiki')} aria-label="知识 Wiki">
+              <span className="hidden sm:inline">知识 Wiki</span>
             </GlassButton>
           </section>
         </div>

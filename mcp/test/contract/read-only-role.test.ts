@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import { createDbClient, type DbClient } from '../../src/db';
 import { searchChunksInCategories } from '../../src/retrieval';
+import { searchWiki, wikiSources } from '../../src/wiki';
 import {
   assertLocalhostGuard,
   createFixtureDatabase,
@@ -59,6 +60,8 @@ beforeAll(async () => {
   // 125 推荐方案：只数图片张数，只授 document_id 列；不授整表、不暴露 storage_key/识别文字。
   await fixtureAdmin.query(`GRANT SELECT (document_id) ON kb_memo_image TO ${ROLE}`);
   await fixtureAdmin.query(`GRANT INSERT, SELECT ON kb_mcp_call_log TO ${ROLE}`);
+  await fixtureAdmin.query(`GRANT SELECT ON wiki_visible_page, wiki_visible_evidence, wiki_visible_link,
+    wiki_visible_change, wiki_visible_issue TO ${ROLE}`);
 
   const roleUrl = new URL(fixtureDbUrl(DB_NAME));
   roleUrl.username = ROLE;
@@ -81,6 +84,43 @@ afterAll(async () => {
 });
 
 describe('MCP 最小权限只读角色', () => {
+  it('通过发布视图读取 Wiki，屏蔽待审、已关闭页面和内部数据', async () => {
+    const category = fixture.categories[0].id;
+    const evidence = await fixtureAdmin.query<{ id: string; document_id: string; chunk_index: number;
+      heading_path: string | null; content: string; ingest_revision: number }>(`
+        SELECT id, document_id, chunk_index, heading_path, content, ingest_revision FROM kb_chunk
+        WHERE category_id = $1 ORDER BY chunk_index LIMIT 1
+    `, [category]);
+    const source = evidence.rows[0];
+    expect(source).toBeDefined();
+    await fixtureAdmin.query('INSERT INTO wiki_policy(category_id, enabled) VALUES ($1, true)', [category]);
+    const result = await fixtureAdmin.query<{ id: string }>(`
+      INSERT INTO wiki_page (category_id, slug, current_version, last_version)
+      VALUES ($1, 'published-wiki', 1, 2) RETURNING id
+    `, [category]);
+    const page = result.rows[0].id;
+    await fixtureAdmin.query(`
+      INSERT INTO wiki_version (page_id, version, state, origin, page_type, title, markdown, blocks, published_at)
+      VALUES ($1, 1, 'PUBLISHED', 'MANUAL', 'GUIDE', '发布版', '唯一 Wiki 编号', '["唯一 Wiki 编号"]', now()),
+             ($1, 2, 'REVIEW', 'MANUAL', 'GUIDE', '待审秘密', '待审秘密', '["待审秘密"]', NULL)
+    `, [page]);
+    await fixtureAdmin.query(`
+      INSERT INTO wiki_evidence (page_id, version, block_number, position, document_id, ingest_revision,
+        chunk_id, heading_path, chunk_index, content_hash, quote, quote_start)
+      VALUES ($1, 1, 0, 0, $2, $3, $4, $5, $6, encode(sha256(convert_to($7, 'UTF8')), 'hex'), $7, 0)
+    `, [page, source.document_id, source.ingest_revision, source.id, source.heading_path, source.chunk_index, source.content]);
+    const context = { client: roleClient, embed: { embed: async () => [] }, embeddingModel: 'fixture' };
+    expect(await searchWiki(context, category, 'Wiki 编号', 5)).toMatchObject([{ id: page, title: '发布版' }]);
+    expect(await wikiSources(roleClient, page)).toMatchObject([{ chunkId: source.id }]);
+    expect(await searchWiki(context, category, '待审秘密', 5)).toEqual([]);
+    await expect(roleClient.query('SELECT * FROM wiki_version')).rejects.toMatchObject({ code: '42501' });
+    const permissions = await roleClient.query<{ can_update: boolean }>(
+      "SELECT has_table_privilege('wiki_visible_page', 'UPDATE') AS can_update");
+    expect(permissions).toEqual([{ can_update: false }]);
+    await fixtureAdmin.query('UPDATE wiki_policy SET enabled = false WHERE category_id = $1', [category]);
+    expect(await wikiSources(roleClient, page)).toEqual([]);
+  });
+
   it('授权清单只给 SELECT（+ 日志 INSERT），没有任何 UPDATE', async () => {
     const privilegeResult = await fixtureAdmin.query<{ table_name: string; can_select: boolean; can_update: boolean }>(
       `SELECT t.table_name,

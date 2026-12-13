@@ -5,6 +5,7 @@ import { Children, cloneElement, isValidElement } from 'react'
 import type { ReactNode } from 'react'
 import { MESSAGES } from '@/i18n/zh-CN'
 import { CitationPanel } from './CitationPanel'
+import { WikiCaptureAction } from '@/features/wiki/WikiCaptureAction'
 import type { ChatMessageView } from '../chatStore'
 
 /**
@@ -64,11 +65,13 @@ export function MessageList({
   messages,
   onRetry,
   selectedCount = 0,
+  wikiCategoryIds,
 }: {
   messages: readonly ChatMessageView[]
   onRetry: (question: string) => void
   /** 当前会话选中的知识库数（助手名称行「检索了 N 个知识库」用，裁决 2）。 */
   selectedCount?: number
+  wikiCategoryIds?: readonly string[]
 }) {
   const lastUserQuestion = () => {
     const lastUser = [...messages].reverse().find((m) => m.role === 'USER')
@@ -121,6 +124,8 @@ export function MessageList({
               </Button>
             )}
             <CitationPanel citations={message.citations} timeFilter={message.timeFilter} />
+            {wikiCategoryIds && message.status === 'COMPLETE' && message.citations.some(item => item.sourceType !== 'MEMO') &&
+              <WikiCaptureAction message={message} categoryIds={wikiCategoryIds} />}
           </div>
         )
       })}

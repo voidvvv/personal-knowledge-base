@@ -8,6 +8,7 @@ import com.zhaokx.personalkb.document.domain.ChunkRepository.RetrievalQuery;
 import com.zhaokx.personalkb.document.domain.ContextFact;
 import com.zhaokx.personalkb.document.domain.SourceType;
 import com.zhaokx.personalkb.llm.EmbeddingGateway;
+import com.zhaokx.personalkb.wiki.WikiChatSearch;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -16,6 +17,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
@@ -30,12 +34,19 @@ public class ChatRetrievalService {
 
     /** 16.11：跨库候选数上限 50。 */
     static final int CANDIDATE_CAP = 50;
+    private static final Logger log = LoggerFactory.getLogger(ChatRetrievalService.class);
 
     private final QueryRewriteService queryRewrite;
     private final TimeParseService timeParse;
     private final EmbeddingGateway embeddingGateway;
     private final RetrievalReadService retrievalReadService;
     private final RagProperties ragProperties;
+    private WikiChatSearch wikiSearch;
+
+    @Autowired
+    void setWikiSearch(WikiChatSearch wikiSearch) {
+        this.wikiSearch = wikiSearch;
+    }
 
     public ChatRetrievalService(QueryRewriteService queryRewrite, TimeParseService timeParse,
             EmbeddingGateway embeddingGateway, RetrievalReadService retrievalReadService,
@@ -87,7 +98,21 @@ public class ChatRetrievalService {
         boolean hasDocuments = !rows.isEmpty() && rows.getFirst().hasDocuments();
         List<RetrievedChunk> ranked = rank(dedupForTopK(rows, factsByDocument, ragProperties.topK(),
                 effectiveMemoMax(), hasDocuments));
+        if (wikiSearch != null && "NONE".equals(time.status()) && wikiSearch.supports(question)) {
+            ranked = withWikiEvidence(categoryIds, question, searchQuery, embedding, ranked);
+        }
         return new RetrievalResult(ranked, searchQuery, time.toTimeFilter(), now);
+    }
+
+    private List<RetrievedChunk> withWikiEvidence(List<UUID> categories, String original, String rewritten,
+            com.zhaokx.personalkb.llm.EmbeddingBatch embedding, List<RetrievedChunk> ranked) {
+        try {
+            return rank(wikiSearch.rerank(categories, original, rewritten, embedding.vectors().getFirst(), embedding.model(),
+                    ranked, ragProperties.topK()));
+        } catch (org.springframework.dao.DataAccessException ex) {
+            log.warn("Wiki 召回暂不可用，本次使用文档检索");
+            return ranked;
+        }
     }
 
     /**

@@ -35,6 +35,7 @@ import {
 import { writeCallLog, type CallLogEntry } from './call-log';
 import { DEFAULT_MEMO_TIMEZONE, type McpConfig } from './env';
 import type { DbClient } from './db';
+import { registerWikiTools } from './wiki';
 
 export interface ToolRequestContext {
   client: DbClient;
@@ -482,6 +483,12 @@ export function createKbMcpServer(context: ToolRequestContext): McpServer {
     description: LIST_DESCRIPTION,
     inputSchema: listSchema,
   }, () => runTool(context, TOOL_LIST, null, () => listAll(context)));
+  if (context.config.wikiEnabled) {
+    registerWikiTools(server, {
+      client: context.client, embed: context.embed, embeddingModel: context.config.embeddingModel,
+    }, (name, question, work) => runTool(context, name, question, work),
+    (args, embed) => searchInCategories({ ...context, embed }, args));
+  }
   return server;
 }
 

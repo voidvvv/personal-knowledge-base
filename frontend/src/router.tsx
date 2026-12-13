@@ -11,6 +11,7 @@ const MemosPage = lazy(() => import('./pages/MemosPage'))
 const MemoDetailPage = lazy(() => import('./pages/MemoDetailPage'))
 const ChatPage = lazy(() => import('./pages/ChatPage'))
 const McpPage = lazy(() => import('./pages/McpPage'))
+const WikiPage = lazy(() => import('./pages/WikiPage'))
 const LoginPage = lazy(() => import('./pages/LoginPage'))
 const StylesPage = lazy(() => import('./pages/dev/StylesPage'))
 
@@ -46,6 +47,7 @@ export const router = createBrowserRouter([
       { path: 'memos/:id', element: <LazyPage><MemoDetailPage /></LazyPage> },
       { path: 'chat', element: <LazyPage><ChatPage /></LazyPage> },
       { path: 'mcp', element: <LazyPage><McpPage /></LazyPage> },
+      { path: 'wiki', element: <LazyPage><WikiPage /></LazyPage> },
       ...(import.meta.env.DEV ? [{ path: 'dev/styles', element: <LazyPage><StylesPage /></LazyPage> }] : []),
       { path: '*', element: <NotFoundPage /> },
     ],

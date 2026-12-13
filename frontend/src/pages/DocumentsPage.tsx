@@ -200,6 +200,7 @@ export default function DocumentsPage() {
       <DocumentDetailDrawer
         documentId={detailId}
         initialChunkId={deepLinkChunkId}
+        initialChunkIndex={searchParams.get('chunkIndex')?.match(/^\d{1,6}$/) ? Number(searchParams.get('chunkIndex')) : undefined}
         onClose={() => {
           setDetailId(null)
           if (searchParams.get('documentId') !== null) {

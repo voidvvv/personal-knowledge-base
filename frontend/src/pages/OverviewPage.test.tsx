@@ -223,7 +223,7 @@ describe('OverviewPage', () => {
     mockFetchDocumentsByParams({ recent: [] });
     renderOverview();
     await screen.findByText(MESSAGES.overview.quickUpload);
-    expect(document.querySelectorAll('.launch button')).toHaveLength(3);
+    expect(document.querySelectorAll('.launch button')).toHaveLength(4);
     expect(screen.getByLabelText('搜索文档标题', { selector: 'input' })).toBeInTheDocument();
     expect(await screen.findByText(kb.name, { selector: '.planet span' })).toBeInTheDocument();
     expect(screen.getByText(MESSAGES.overview.recentSubHead)).toBeInTheDocument();
@@ -239,8 +239,8 @@ describe('OverviewPage M5B 流萤结构（16.13.6 总览页）', () => {
     expect(cards.length).toBeGreaterThanOrEqual(4);
     // 数值 28px/700 tabular-nums（16.13.3 字号阶）；备忘数卡加入后共 5 张
     expect(document.querySelectorAll('.kb-stat-value')).toHaveLength(5);
-    // 常用入口：三张 quick 卡片（图标块 + 标题 + 副文案）
-    expect(document.querySelectorAll('.launch button')).toHaveLength(3);
+    // 常用入口包含 Wiki
+    expect(document.querySelectorAll('.launch button')).toHaveLength(4);
     // 最近上传：列表行（标题 + 所属库 + 状态徽标 + 相对时间）
     expect(document.querySelectorAll('.kb-recent-row').length).toBeGreaterThanOrEqual(0);
     // 页头刷新按钮（效果图 top-right）；antd 会对两字文案插空格，用正则匹配

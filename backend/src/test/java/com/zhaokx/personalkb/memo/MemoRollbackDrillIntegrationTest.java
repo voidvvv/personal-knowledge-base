@@ -122,6 +122,7 @@ class MemoRollbackDrillIntegrationTest {
     }
 
     /** 17.2.5 第三步的回退块（示意脚本原样），guard 开关可换。 */
+    @SuppressWarnings("checkstyle:MethodLength")
     private static String rollbackScript(boolean confirmed) {
         return """
                 BEGIN;
@@ -129,7 +130,13 @@ class MemoRollbackDrillIntegrationTest {
                 DECLARE
                     memo_count bigint;
                     v_confirmed boolean := %s;
+                    v_wiki_confirmed boolean := false;
                 BEGIN
+                    IF to_regclass('wiki_policy') IS NOT NULL THEN
+                        IF NOT v_wiki_confirmed AND EXISTS (SELECT 1 FROM wiki_policy) THEN
+                            RAISE EXCEPTION '存在 Wiki 数据。请先备份并确认 Wiki 回退';
+                        END IF;
+                    END IF;
                     IF to_regclass('kb_memo') IS NOT NULL THEN
                         SELECT COUNT(*) INTO memo_count FROM kb_memo;
                         IF memo_count > 0 AND NOT v_confirmed THEN
@@ -138,6 +145,24 @@ class MemoRollbackDrillIntegrationTest {
                     END IF;
                 END
                 $guard$;
+                DROP TRIGGER IF EXISTS wiki_document_update ON kb_document;
+                DROP TRIGGER IF EXISTS wiki_document_delete ON kb_document;
+                DROP VIEW IF EXISTS wiki_visible_issue;
+                DROP VIEW IF EXISTS wiki_visible_change;
+                DROP VIEW IF EXISTS wiki_visible_link;
+                DROP VIEW IF EXISTS wiki_visible_evidence;
+                DROP VIEW IF EXISTS wiki_visible_page;
+                DROP TABLE IF EXISTS wiki_chat_capture;
+                DROP TABLE IF EXISTS wiki_link;
+                DROP TABLE IF EXISTS wiki_evidence;
+                DROP TABLE IF EXISTS wiki_version;
+                DROP TABLE IF EXISTS wiki_task;
+                DROP TABLE IF EXISTS wiki_page;
+                DROP TABLE IF EXISTS wiki_lint_run;
+                DROP TABLE IF EXISTS wiki_policy;
+                DROP FUNCTION IF EXISTS wiki_document_changed();
+                DROP FUNCTION IF EXISTS wiki_rebase_document(uuid, integer);
+                DROP FUNCTION IF EXISTS wiki_purge_document(uuid);
                 DELETE FROM kb_category WHERE id = '%s';
                 DELETE FROM kb_document WHERE source_type = 'MEMO';
                 DROP FUNCTION IF EXISTS delete_memo_document(uuid);
@@ -165,7 +190,7 @@ class MemoRollbackDrillIntegrationTest {
                 DROP TABLE IF EXISTS kb_memo;
                 DROP TABLE IF EXISTS kb_memo_image;
                 DELETE FROM flyway_schema_history WHERE version IN
-                    ('7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19');
+                    ('7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20');
                 COMMIT;
                 """.formatted(confirmed, PRESET_ID);
     }
@@ -206,8 +231,8 @@ class MemoRollbackDrillIntegrationTest {
         assertThat(countSql("SELECT count(*) FROM kb_memo")).isEqualTo(memoCount);
         assertThat(countSql("SELECT count(*) FROM kb_category WHERE id = '" + PRESET_ID + "'")).isEqualTo(1);
         assertThat(countSql("SELECT count(*) FROM flyway_schema_history"
-                + " WHERE version IN ('7','8','9','10','11','12','13','14','15','16','17','18','19')"))
-                .isEqualTo(13);
+                + " WHERE version IN ('7','8','9','10','11','12','13','14','15','16','17','18','19','20')"))
+                .isEqualTo(14);
         assertThat(countSql("SELECT count(*) FROM information_schema.columns"
                 + " WHERE table_name = 'chat_citation' AND column_name = 'source_type'")).isEqualTo(1);
         assertThat(countSql("SELECT count(*) FROM information_schema.columns"
@@ -242,6 +267,7 @@ class MemoRollbackDrillIntegrationTest {
             st.execute(rollbackScript(true));
         }
 
+        assertThat(countSql("SELECT count(*) FROM information_schema.tables WHERE table_name = 'wiki_page'")).isZero();
         // 备忘侧拆干净
         assertThat(countSql("SELECT count(*) FROM information_schema.tables"
                 + " WHERE table_name = 'kb_memo'")).isZero();
@@ -261,7 +287,7 @@ class MemoRollbackDrillIntegrationTest {
         assertThat(countSql("SELECT count(*) FROM information_schema.columns"
                 + " WHERE table_name = 'chat_message' AND column_name = 'reply_to_message_id'")).isZero();
         assertThat(countSql("SELECT count(*) FROM flyway_schema_history"
-                + " WHERE version IN ('7','8','9','10','11','12','13','14','15','16','17','18','19')")).isZero();
+                + " WHERE version IN ('7','8','9','10','11','12','13','14','15','16','17','18','19','20')")).isZero();
         // 约束收回到 UPLOAD/WEB
         try (Connection conn = dataSource.getConnection(); Statement st = conn.createStatement()) {
             var rs = st.executeQuery("SELECT pg_get_constraintdef(oid) FROM pg_constraint"

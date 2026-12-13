@@ -93,6 +93,12 @@ app:
     target-chars: ${CHUNK_TARGET_CHARS:600}
     max-chars: ${CHUNK_MAX_CHARS:1000}
     overlap-chars: ${CHUNK_OVERLAP_CHARS:80}
+  wiki:
+    enabled: ${APP_WIKI_ENABLED:false}
+    auto-compile-enabled: ${APP_WIKI_AUTO_COMPILE_ENABLED:false}
+    chat-enabled: ${APP_WIKI_CHAT_ENABLED:false}
+    poll-interval-ms: ${APP_WIKI_POLL_INTERVAL_MS:2000}
+    lint-interval-ms: ${APP_WIKI_LINT_INTERVAL_MS:900000}
   rag:
     query-rewrite-enabled: ${RAG_QUERY_REWRITE_ENABLED:true}
     candidate-limit: ${RAG_CANDIDATE_LIMIT:10}

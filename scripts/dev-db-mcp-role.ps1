@@ -51,5 +51,6 @@ Invoke-Psql $Db "GRANT CONNECT ON DATABASE $Db TO $ROLE;
 GRANT USAGE ON SCHEMA public TO $ROLE;
 GRANT SELECT ON kb_category, kb_document, kb_chunk, kb_category_embedding, kb_mcp_token, kb_memo, kb_memo_fact, kb_memo_fact_revision, kb_deleted_memo_fact TO $ROLE;
 GRANT SELECT (document_id) ON kb_memo_image TO $ROLE;
+GRANT SELECT ON wiki_visible_page, wiki_visible_evidence, wiki_visible_link, wiki_visible_change, wiki_visible_issue TO $ROLE;
 GRANT INSERT, SELECT ON kb_mcp_call_log TO $ROLE;"
 Write-Output "角色 $ROLE 已就绪（$Db：九表 SELECT + kb_memo_image.document_id 列 SELECT + 日志表 INSERT/SELECT）。"

@@ -1,5 +1,5 @@
 import { App, Button, Collapse, Descriptions, Drawer, Empty, Input, Listy, Typography } from 'antd'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { MESSAGES } from '@/i18n/zh-CN'
 import { copyText } from '@/shared/clipboard/copyText'
 import { formatBytes } from '@/shared/format/formatBytes'
@@ -15,20 +15,29 @@ const VECTOR_PREVIEW_COUNT = 8
 export function DocumentDetailDrawer({
   documentId,
   initialChunkId,
+  initialChunkIndex,
   onClose,
 }: {
   documentId: string | null
   initialChunkId?: string | null
+  initialChunkIndex?: number
   onClose: () => void
 }) {
   const { message } = App.useApp()
   const documentQuery = useDocument(documentId)
   const [chunkKeyword, setChunkKeyword] = useState('')
-  const chunksQuery = useDocumentChunks(documentId, chunkKeyword || undefined)
+  const sourcePage = !chunkKeyword && initialChunkIndex !== undefined ? Math.floor(initialChunkIndex / 100) + 1 : 1
+  const chunksQuery = useDocumentChunks(documentId, chunkKeyword || undefined, sourcePage)
   const [expandedChunkId, setExpandedChunkId] = useState<string | null>(initialChunkId ?? null)
   const vectorQuery = useChunkVector(expandedChunkId)
   const chunkList = chunksQuery.data?.items ?? []
   const documentData = documentQuery.data
+
+  useEffect(() => {
+    if (initialChunkId && chunksQuery.isSuccess) {
+      document.getElementById(`document-chunk-${initialChunkId}`)?.scrollIntoView?.({ block: 'nearest' })
+    }
+  }, [initialChunkId, chunksQuery.isSuccess])
 
   const copyVector = useCallback(async () => {
     const vector = vectorQuery.data
@@ -95,6 +104,11 @@ export function DocumentDetailDrawer({
             )}
             <Descriptions.Item label={MESSAGES.documents.drawerFieldCreated}>{formatDateTime(documentData.createdAt)}</Descriptions.Item>
           </Descriptions>
+          {documentData.status === 'READY' && (
+            <Button size="small" href={`/wiki?category=${documentData.categoryId}&tab=tasks&document=${documentData.id}`}>
+              在 Wiki 中编译此文档
+            </Button>
+          )}
 
           <Input.Search
             placeholder={MESSAGES.documents.searchPlaceholder}
@@ -115,7 +129,8 @@ export function DocumentDetailDrawer({
               rowHoverable={false}
               styles={{ item: { padding: '12px 0' } }}
               itemRender={(chunk: ChunkItem) => (
-                <Collapse size='small' style={{ width: '100%' }} items={[{
+                <div id={`document-chunk-${chunk.id}`} style={{ width: '100%' }}>
+                  <Collapse size='small' activeKey={expandedChunkId === chunk.id ? [chunk.id] : []} items={[{
                   key: chunk.id,
                   label: `#${chunk.chunkIndex} ${chunk.content.slice(0, 60)} (${chunk.charCount})`,
                   children: (
@@ -127,7 +142,8 @@ export function DocumentDetailDrawer({
                       {renderVector(chunk.id)}
                     </div>
                   ),
-                }]} onChange={(keys) => setExpandedChunkId(keys.length > 0 ? String(keys[0]) : null)} />
+                  }]} onChange={(keys) => setExpandedChunkId(keys.length > 0 ? String(keys[0]) : null)} />
+                </div>
               )}
             />
           )}

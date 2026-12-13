@@ -17,6 +17,7 @@ export interface Env {
   RAG_MEMO_MIN_SIMILARITY: string;
   RAG_MEMO_MAX_IN_CONTEXT: string;
   MCP_RATE_LIMIT_PER_MIN: string;
+  MCP_WIKI_ENABLED?: string;
   /** 18.4：预置备忘知识库编号；缺省用 17.2.3 的固定值。 */
   MEMO_CATEGORY_ID?: string;
   /** 18.3/D52：日期型时间参数的换算基准；缺省 Asia/Shanghai。 */
@@ -36,6 +37,7 @@ export interface McpConfig {
   ragMemoMaxInContext: number;
   ragCandidateLimit: number;
   rateLimitPerMin: number;
+  wikiEnabled?: boolean;
   memoCategoryId: string;
   memoTimezone: string;
   embeddingModel: string;
@@ -96,6 +98,7 @@ export function parseConfig(env: Env): McpConfig {
     ragMemoMinSimilarity: requireRange(parseNumberVar(env.RAG_MEMO_MIN_SIMILARITY, 'RAG_MEMO_MIN_SIMILARITY', 0.5), 0, 1, 'RAG_MEMO_MIN_SIMILARITY'),
     ragMemoMaxInContext: requireNonNegativeInt(parseNumberVar(env.RAG_MEMO_MAX_IN_CONTEXT, 'RAG_MEMO_MAX_IN_CONTEXT', 0), 'RAG_MEMO_MAX_IN_CONTEXT'),
     ragCandidateLimit: requireRange(parseNumberVar(env.RAG_CANDIDATE_LIMIT, 'RAG_CANDIDATE_LIMIT', 10), 1, 50, 'RAG_CANDIDATE_LIMIT'),
+    ...(env.MCP_WIKI_ENABLED === 'true' ? { wikiEnabled: true } : {}),
     rateLimitPerMin: requireRange(parseNumberVar(env.MCP_RATE_LIMIT_PER_MIN, 'MCP_RATE_LIMIT_PER_MIN', 60), 1, 100000, 'MCP_RATE_LIMIT_PER_MIN'),
     memoCategoryId: parseUuidVar(env.MEMO_CATEGORY_ID, 'MEMO_CATEGORY_ID', DEFAULT_MEMO_CATEGORY_ID),
     memoTimezone: parseTimeZoneVar(env.MCP_MEMO_TIMEZONE, 'MCP_MEMO_TIMEZONE', DEFAULT_MEMO_TIMEZONE),

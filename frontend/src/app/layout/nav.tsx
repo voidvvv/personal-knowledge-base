@@ -1,4 +1,4 @@
-import { ApiOutlined, DatabaseOutlined, FolderOutlined, HomeOutlined, MessageOutlined, PushpinOutlined } from '@/shared/icons'
+import { ApiOutlined, DatabaseOutlined, FolderOutlined, HomeOutlined, MessageOutlined, PushpinOutlined, ReadOutlined } from '@/shared/icons'
 import type React from 'react'
 import { MESSAGES } from '@/i18n/zh-CN'
 
@@ -18,6 +18,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { key: '/chat', label: MESSAGES.nav.chat, icon: <MessageOutlined aria-hidden="true" /> },
   { key: '/kb', label: MESSAGES.nav.kb, icon: <DatabaseOutlined aria-hidden="true" /> },
   { key: '/mcp', label: MESSAGES.nav.mcp, icon: <ApiOutlined aria-hidden="true" /> },
+  { key: '/wiki', label: '知识 Wiki', icon: <ReadOutlined aria-hidden="true" /> },
 ]
 
 /** 由路径求顶栏页名（16.13 效果图 topbar：页名在折叠按钮右侧）。 */

@@ -77,10 +77,10 @@ export function useDocument(id: string | null) {
   })
 }
 
-export function useDocumentChunks(documentId: string | null, keyword?: string) {
+export function useDocumentChunks(documentId: string | null, keyword?: string, page = 1) {
   return useQuery({
-    queryKey: ['chunks', documentId, keyword ?? null],
-    queryFn: () => fetchDocumentChunks(documentId as string, keyword, 1, 100),
+    queryKey: page === 1 ? ['chunks', documentId, keyword ?? null] : ['chunks', documentId, keyword ?? null, page],
+    queryFn: () => fetchDocumentChunks(documentId as string, keyword, page, 100),
     enabled: documentId !== null,
   })
 }

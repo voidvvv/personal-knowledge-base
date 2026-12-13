@@ -142,7 +142,8 @@ export default function ChatPage() {
                 : MESSAGES.chat.selectGuide}
             />
           )}
-          <MessageList messages={chat.messages} onRetry={send} selectedCount={selectedCategoryIds.length} />
+          <MessageList messages={chat.messages} onRetry={send} selectedCount={selectedCategoryIds.length}
+            wikiCategoryIds={selectedCategoryIds} />
         </div>
         <div
           className={isNarrow ? 'kb-chat-input-zone kb-chat-input-zone-mobile' : 'kb-chat-input-zone'}

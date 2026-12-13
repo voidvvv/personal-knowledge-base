@@ -27,6 +27,7 @@ class ErrorCodeTest {
         m.put("CATEGORY_NOT_EMPTY", 409);
         m.put("DOCUMENT_STATE_CONFLICT", 409);
         m.put("CATEGORY_VERSION_CONFLICT", 409);
+        m.put("WIKI_CONFLICT", 409);
         m.put("MEMO_VERSION_CONFLICT", 409);
         m.put("MEMO_SUPERSEDE_CONFLICT", 409);
         m.put("MEMO_SUGGESTION_CONFLICT", 409);
