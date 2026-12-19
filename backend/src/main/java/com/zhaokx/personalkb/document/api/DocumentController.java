@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import com.zhaokx.personalkb.document.application.ImpactService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -52,12 +53,14 @@ public class DocumentController {
     /** B6：multipart 内容读取失败的逐文件拒收文案（存储类错误）。 */
     static final String FILE_READ_FAILED_MESSAGE = "文件读取失败，请重新上传";
 
+    private final ImpactService impactService;
     private final DocumentUploadService uploadService;
     private final DocumentQueryService queryService;
     private final DocumentLifecycleService lifecycleService;
 
     public DocumentController(DocumentUploadService uploadService, DocumentQueryService queryService,
-            DocumentLifecycleService lifecycleService) {
+            DocumentLifecycleService lifecycleService, ImpactService impactService) {
+        this.impactService = impactService;
         this.uploadService = uploadService;
         this.queryService = queryService;
         this.lifecycleService = lifecycleService;
@@ -68,9 +71,14 @@ public class DocumentController {
     public ResponseEntity<ApiResponse<UploadResultsResponse>> upload(
             @RequestParam("categoryId") UUID categoryId,
             @RequestParam("file") List<MultipartFile> files,
+            @RequestParam(required = false) List<UUID> requestIds,
             @RequestParam(required = false) UUID copyRequestId,
             @RequestParam(required = false) String copyBaseline,
             HttpServletRequest request) {
+        if (requestIds != null && (copyRequestId != null || requestIds.size() != files.size()
+                || requestIds.contains(null) || requestIds.stream().distinct().count() != files.size())) {
+            throw new ApiException(ErrorCode.BAD_REQUEST, "请为每个上传项提供独立请求 ID");
+        }
         if ((copyRequestId == null) != (copyBaseline == null)
                 || (copyBaseline != null && (files.size() != 1 || !copyBaseline.matches("[a-f0-9]{64}")))) {
             throw new ApiException(ErrorCode.BAD_REQUEST, "独立保留需单个文件、请求 ID 和冲突基线");
@@ -83,7 +91,7 @@ public class DocumentController {
             MultipartFile file = files.get(i);
             String name = file.getOriginalFilename() == null ? "unnamed" : file.getOriginalFilename();
             try {
-                readable.add(new UploadFile(name, file.getBytes(), copyRequestId, copyBaseline));
+                readable.add(new UploadFile(name, file.getBytes(), requestIds == null ? copyRequestId : requestIds.get(i), copyBaseline));
             } catch (IOException ex) {
                 readFailures.put(i, UploadOutcome.rejected(name, ErrorCode.STORAGE_ERROR, FILE_READ_FAILED_MESSAGE));
             }
@@ -155,9 +163,17 @@ public class DocumentController {
                 .body(content);
     }
 
+    @GetMapping("/{id}/delete-impact")
+    public ApiResponse<ImpactService.Impact> impact(@PathVariable UUID id,
+            @RequestParam(required = false) UUID destination,
+            HttpServletRequest request) {
+        return ApiResponse.ok(impactService.preview(id, false, destination), requestId(request));
+    }
+
     @DeleteMapping("/{id}")
-    public ApiResponse<Void> delete(@PathVariable UUID id, HttpServletRequest request) {
-        lifecycleService.delete(id);
+    public ApiResponse<Void> delete(@PathVariable UUID id,
+            @RequestParam(required = false) String confirmation, HttpServletRequest request) {
+        impactService.delete(id, false, true, confirmation);
         return ApiResponse.ok(null, requestId(request));
     }
 

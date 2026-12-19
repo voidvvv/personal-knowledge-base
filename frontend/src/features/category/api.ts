@@ -62,8 +62,9 @@ export async function updateCategory(id: string, input: CategoryUpdateInput): Pr
   })
 }
 
-export async function deleteCategory(id: string, force = false): Promise<void> {
-  await request(z.unknown(), `${API_PREFIX}/${id}${force ? '?force=true' : ''}`, {
+export async function deleteCategory(id: string, force = false, confirmation?: string): Promise<void> {
+  const token = force && confirmation ? '&confirmation=' + encodeURIComponent(confirmation) : ''
+  await request(z.unknown(), `${API_PREFIX}/${id}${force ? '?force=true' : ''}${token}`, {
     method: 'DELETE',
   })
 }

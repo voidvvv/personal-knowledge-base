@@ -84,7 +84,7 @@ class ChatMultiCategoryIntegrationTest extends ChatIntegrationBase {
         assertThat(readJson(utf8(first), "$.data.citations.length()")).isEqualTo("1");
         String nameBeforeDelete = nameOf(UUID.fromString(categoryId));
 
-        mockMvc.perform(delete("/api/v1/categories/" + categoryId + "?force=true").with(nextIp()))
+        mockMvc.perform(delete("/api/v1/categories/" + categoryId + "?force=true").param("confirmation", impactToken("/api/v1/categories/" + categoryId)).with(nextIp()))
                 .andExpect(status().isOk());
 
         MvcResult sessionAfter = mockMvc.perform(get("/api/v1/chat/sessions/" + sessionId).with(nextIp()))

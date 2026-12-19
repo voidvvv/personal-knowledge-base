@@ -71,10 +71,12 @@ export async function fetchChunkVector(chunkId: string) {
 }
 
 /** 8.1 上传：multipart 提交（分类必选；一次最多 5 个文件，超出分批提交）。 */
-export async function uploadDocuments(categoryId: string, files: File[], copy?: { requestId: string; baseline: string }) {
+export async function uploadDocuments(categoryId: string, files: File[], copy?: { requestId: string; baseline: string } | string[]) {
   const form = new FormData()
   form.append('categoryId', categoryId)
-  if (copy) {
+  if (Array.isArray(copy)) {
+    copy.forEach((id) => form.append('requestIds', id))
+  } else if (copy) {
     form.append('copyRequestId', copy.requestId)
     form.append('copyBaseline', copy.baseline)
   }
@@ -82,8 +84,9 @@ export async function uploadDocuments(categoryId: string, files: File[], copy?: 
   return request(uploadResultsSchema, API_PREFIX, { method: 'POST', body: form })
 }
 
-export async function deleteDocument(id: string): Promise<void> {
-  await request(z.unknown(), `${API_PREFIX}/${id}`, { method: 'DELETE' })
+export async function deleteDocument(id: string, confirmation?: string): Promise<void> {
+  const query = confirmation ? '?confirmation=' + encodeURIComponent(confirmation) : ''
+  await request(z.unknown(), `${API_PREFIX}/${id}${query}`, { method: 'DELETE' })
 }
 
 export async function retryDocument(id: string): Promise<void> {

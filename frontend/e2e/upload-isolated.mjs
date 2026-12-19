@@ -1,0 +1,68 @@
+// Executed only by UploadBrowserIntegrationTest against its disposable database.
+import { createServer } from 'vite'
+import { chromium, expect } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
+import { Buffer } from 'node:buffer'
+import process from 'node:process'
+
+process.env.KB_PROXY_TARGET = 'http://127.0.0.1:8087'
+process.env.VITE_API_BASE_URL = ''
+const server = await createServer({ server: { host: '127.0.0.1', port: 5179, strictPort: true } })
+const baseURL = 'http://127.0.0.1:5179'
+let browser
+try {
+  await server.listen()
+  browser = await chromium.launch()
+  for (const width of [1440, 390]) {
+    const page = await browser.newPage({ baseURL, viewport: { width, height: 844 }, isMobile: width === 390, hasTouch: width === 390 })
+    page.setDefaultTimeout(12000)
+    const name = '回归-' + randomUUID()
+    const response = await page.request.post('/api/v1/categories', { data: { name, description: '合成测试' } })
+    expect(response.status()).toBe(201)
+    const category = (await response.json()).data.id
+    await page.goto('/documents?category=' + category)
+    const dialog = page.getByRole('dialog')
+    async function upload(content) {
+      await page.getByRole('button', { name: '上传文档' }).click()
+      await dialog.locator('input[type=file]').setInputFiles({ name: 'manual.txt', mimeType: 'text/plain', buffer: Buffer.from(content) })
+      const result = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/documents'))
+      await dialog.getByText('开始上传').click()
+      return (await (await result).json()).data.results[0]
+    }
+    const initial = await upload('OLD-2048')
+    expect(initial.accepted).toBe(true)
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByText('完成', { exact: true })).toBeVisible()
+    const same = await upload('OLD-2048')
+    expect(same.documentId).toBe(initial.documentId)
+    expect(same.unchanged).toBe(true)
+    await expect(dialog.getByText(/关联 Wiki/)).toBeVisible()
+    await dialog.locator('.ant-modal-close').click()
+    await expect(dialog).toHaveCount(0)
+    const different = await upload('NEW-8192')
+    expect(different.accepted).toBe(false)
+    await expect(dialog.getByText('同名文件内容不同')).toBeVisible()
+    await dialog.getByText('保留为独立文档').click()
+    await expect(dialog.getByText('已受理')).toBeVisible()
+    await dialog.locator('.ant-modal-close').click()
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByText('完成', { exact: true })).toHaveCount(2)
+    await page.getByRole('button', { name: /删\s*除/ }).first().click()
+    await expect(dialog.getByText(/1 份资料/)).toBeVisible()
+    const removed = page.waitForResponse(r => r.request().method() === 'DELETE')
+    await dialog.getByRole('button', { name: /删\s*除/ }).click()
+    expect((await removed).status()).toBe(200)
+    await page.goto('/kb')
+    await page.getByRole('row').filter({ hasText: name }).getByRole('button', { name: /删\s*除/ }).click()
+    await page.getByText('确认删除', { exact: true }).click()
+    await expect(page.getByText(/1 份资料/)).toBeVisible()
+    const forced = page.waitForResponse(r => r.request().method() === 'DELETE')
+    await page.getByText('确认删除全部内容').click()
+    expect((await forced).status()).toBe(200)
+    console.log('PKB browser passed', width)
+    await page.close()
+  }
+} finally {
+  await browser?.close()
+  await server.close()
+}

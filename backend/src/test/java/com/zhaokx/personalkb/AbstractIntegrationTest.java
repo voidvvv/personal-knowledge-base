@@ -25,4 +25,13 @@ public abstract class AbstractIntegrationTest {
 
     @Autowired
     protected MockMvc mockMvc;
+
+    protected String impactToken(String path) throws Exception {
+        var response = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get(path + "/delete-impact"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andReturn().getResponse();
+        return tools.jackson.databind.json.JsonMapper.builder().build().readTree(response.getContentAsByteArray())
+                .path("data").path("confirmation").asString();
+    }
 }

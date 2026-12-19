@@ -9,6 +9,8 @@ import java.util.UUID;
  */
 public interface DocumentRepository {
 
+    java.util.Map<UUID, Long> wikiPageCounts(UUID categoryId, List<UUID> ids);
+
     record CopyReceipt(String fingerprint, UUID documentId) {}
 
     List<Document> uploadMatches(UUID categoryId, String name, String digest);

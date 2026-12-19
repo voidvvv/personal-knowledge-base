@@ -1,3 +1,5 @@
+import { fetchImpact } from '@/shared/api/impact'
+import { ImpactSummary } from '@/shared/components/ImpactSummary'
 import {GlassButton} from '@/components/liquid-glass'
 import { App, Button, Card, Input } from 'antd'
 import { SearchOutlined } from '@/shared/icons'
@@ -45,16 +47,23 @@ export default function KbPage() {
     setLimit(nextLimit)
   }, [])
 
-  const confirmForceDelete = useCallback((category: Category, reason: string) => {
+  const confirmForceDelete = useCallback(async (category: Category, reason: string) => {
+    let impact
+    try {
+      impact = await fetchImpact('categories', category.id)
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : MESSAGES.kb.deleteFailed)
+      return
+    }
     modal.confirm({
       title: MESSAGES.kb.forceDeleteTitle,
-      content: reason + '。' + MESSAGES.kb.forceDeleteContent,
+      content: <>{reason}。{MESSAGES.kb.forceDeleteContent}<ImpactSummary impact={impact} /></>,
       okText: MESSAGES.kb.forceDeleteOk,
       okButtonProps: { danger: true },
       cancelText: MESSAGES.common.cancel,
       onOk: async () => {
         try {
-          await deleteMutation.mutateAsync({ id: category.id, force: true })
+          await deleteMutation.mutateAsync({ id: category.id, force: true, confirmation: impact.confirmation })
           message.success(MESSAGES.kb.deletedMessage)
         } catch (error) {
           message.error(error instanceof Error && error.message ? error.message : MESSAGES.kb.deleteFailed)
@@ -76,7 +85,7 @@ export default function KbPage() {
           message.success(MESSAGES.kb.deletedMessage)
         } catch (error) {
           if (error instanceof ApiError && error.code === 'CATEGORY_NOT_EMPTY') {
-            confirmForceDelete(category, error.message)
+            await confirmForceDelete(category, error.message)
           } else {
             message.error(error instanceof Error ? error.message : MESSAGES.kb.deleteFailed)
           }

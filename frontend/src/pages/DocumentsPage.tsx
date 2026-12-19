@@ -1,3 +1,5 @@
+import { fetchImpact } from '@/shared/api/impact'
+import { ImpactSummary } from '@/shared/components/ImpactSummary'
 import {GlassButton} from '@/components/liquid-glass'
 import { App, Button, Input, Select, Space, Table, Typography } from 'antd'
 import { FileTextOutlined, ReloadOutlined } from '@/shared/icons'
@@ -54,16 +56,23 @@ export default function DocumentsPage() {
   const polling = query.data ? hasActiveDocuments(query.data.items) : false
   const pollTimedOut = usePollingTimeout(polling)
 
-  const handleDelete = useCallback((doc: DocumentItem) => {
+  const handleDelete = useCallback(async (doc: DocumentItem) => {
+    let impact
+    try {
+      impact = await fetchImpact('documents', doc.id)
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : MESSAGES.documents.deleteFailed)
+      return
+    }
     modal.confirm({
       title: MESSAGES.documents.deleteAction,
-      content: MESSAGES.documents.deleteConfirm,
+      content: <>{MESSAGES.documents.deleteConfirm}<ImpactSummary impact={impact} /></>,
       okText: MESSAGES.documents.deleteAction,
       okButtonProps: { danger: true },
       cancelText: MESSAGES.common.cancel,
       onOk: async () => {
         try {
-          await deleteMutation.mutateAsync(doc.id)
+          await deleteMutation.mutateAsync({ id: doc.id, confirmation: impact.confirmation })
           message.success(MESSAGES.documents.deletedMessage)
         } catch (error) {
           message.error(error instanceof ApiError ? error.message : MESSAGES.documents.deleteFailed)

@@ -370,7 +370,7 @@ class MemoImageApiIntegrationTest extends AbstractIntegrationTest {
         String storageKey = storageKeyOf(memoId, imageId);
         assertThat(fileStorage.exists(storageKey)).isTrue();
 
-        perform(delete("/api/v1/categories/" + categoryId).param("force", "true"), 200);
+        perform(delete("/api/v1/categories/" + categoryId).param("force", "true").param("confirmation", impactToken("/api/v1/categories/" + categoryId)), 200);
         assertThat(fileStorage.exists(storageKey)).isFalse();
         perform(get(BASE + "/" + memoId), 404);
     }

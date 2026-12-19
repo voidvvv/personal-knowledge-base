@@ -44,7 +44,8 @@ export function useUpdateCategory() {
 export function useDeleteCategory() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (args: { id: string; force: boolean }) => deleteCategory(args.id, args.force),
+    mutationFn: (args: { id: string; force: boolean; confirmation?: string }) =>
+      args.force ? deleteCategory(args.id, true, args.confirmation) : deleteCategory(args.id, false),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [CATEGORIES_KEY] }),
   })
 }

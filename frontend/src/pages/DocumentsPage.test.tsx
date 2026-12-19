@@ -17,6 +17,13 @@ import {
 } from '@/features/document/api'
 import { fetchCategories } from '@/features/category/api'
 
+vi.mock('@/shared/api/impact', () => ({
+  fetchImpact: vi.fn().mockResolvedValue({
+    confirmation: 'document-proof', documents: [], versions: [{ id: 'v', title: '受影响页面', version: 2, state: 'REVIEW', mixed: true }],
+    sessions: 0, citations: 1, categoryName: '技术文档',
+  }),
+}))
+
 vi.mock('@/features/document/api', () => ({
   deleteDocument: vi.fn(),
   uploadDocuments: vi.fn(),
@@ -111,9 +118,10 @@ describe('DocumentsPage', () => {
     await userEvent.click(screen.getAllByRole('button', { name: /删\s*除/ })[0])
     const dialog = await screen.findByRole('dialog')
     const { within } = await import('@testing-library/react')
+    expect(dialog).toHaveTextContent('受影响页面 V2 · 待审 · 混合来源')
     await userEvent.click(within(dialog).getByRole('button', { name: /删\s*除/ }))
     await waitFor(() => {
-      expect(deleteDocument).toHaveBeenCalledWith('a1b2c3d4-0000-4000-8000-000000000001')
+      expect(deleteDocument).toHaveBeenCalledWith('a1b2c3d4-0000-4000-8000-000000000001', 'document-proof')
     })
   })
 

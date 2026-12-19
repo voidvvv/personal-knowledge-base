@@ -15,6 +15,12 @@ vi.mock('@/features/category/api', () => ({
   fetchCategory: vi.fn(),
 }))
 
+vi.mock('@/shared/api/impact', () => ({
+  fetchImpact: vi.fn().mockResolvedValue({
+    confirmation: 'test-confirmation', documents: [], versions: [], sessions: 1, citations: 0, categoryName: '技术文档',
+  }),
+}))
+
 const sample: Category = {
   id: 'aaaaaaa1-0000-4000-8000-000000000001',
   name: '技术文档',
@@ -76,7 +82,7 @@ describe('KbPage', () => {
     await userEvent.click(await screen.findByRole('button', { name: '确认删除' }))
     await userEvent.click(await screen.findByRole('button', { name: '确认删除全部内容' }))
     await waitFor(() => {
-      expect(deleteCategory).toHaveBeenNthCalledWith(2, sample.id, true)
+      expect(deleteCategory).toHaveBeenNthCalledWith(2, sample.id, true, 'test-confirmation')
     })
   })
 

@@ -136,8 +136,8 @@ public class DocumentUploadService {
                     (long) file.content().length, storageKey, digest,
                     null, null, 0, 0, null, null, 0, 0, null, null, null);
             documentRepository.insert(document);
-            if (file.copyRequestId() != null) {
-                documentRepository.recordCopy(categoryId, file.copyRequestId(),
+            if (file.requestId() != null) {
+                documentRepository.recordCopy(categoryId, file.requestId(),
                         copyFingerprint(copyInput(categoryId, digest, validated.fileName()), file.copyBaseline()), document.id());
             }
             return UploadOutcome.accepted(validated.fileName(), document.id());
@@ -170,8 +170,8 @@ public class DocumentUploadService {
 
     private UploadOutcome checkConflict(UUID categoryId, String name, String digest, UploadFile file) {
         String input = copyInput(categoryId, digest, name);
-        if (file.copyRequestId() != null) {
-            var receipt = documentRepository.copyReceipt(categoryId, file.copyRequestId());
+        if (file.requestId() != null) {
+            var receipt = documentRepository.copyReceipt(categoryId, file.requestId());
             if (receipt.isPresent()) {
                 var prior = receipt.get();
                 if (prior.documentId() != null && prior.fingerprint().equals(copyFingerprint(input, file.copyBaseline()))) {
@@ -187,7 +187,7 @@ public class DocumentUploadService {
                     .append(':').append(match.fileName());
         }
         String baseline = sha256Hex(scope.toString().getBytes(StandardCharsets.UTF_8));
-        if (file.copyRequestId() != null) {
+        if (file.copyBaseline() != null) {
             if (matches.isEmpty() || !baseline.equals(file.copyBaseline())) {
                 return UploadOutcome.rejected(name, ErrorCode.DOCUMENT_STATE_CONFLICT, "匹配已变化，请重新上传确认");
             }
@@ -196,15 +196,20 @@ public class DocumentUploadService {
         if (matches.isEmpty()) {
             return null;
         }
+        var counts = documentRepository.wikiPageCounts(categoryId, matches.stream().map(Document::id).toList());
+        List<Match> details = matches.stream().map(d -> Match.from(d, counts.getOrDefault(d.id(), 0L))).toList();
         Document first = matches.getFirst();
         if (matches.size() == 1 && name.equals(first.fileName()) && digest.equals(first.contentSha256())) {
+            if (file.requestId() != null) {
+                documentRepository.recordCopy(categoryId, file.requestId(), copyFingerprint(input, null), first.id());
+            }
             return new UploadOutcome(name, true, first.id(), null, "已存在，未重复入队", true, baseline,
-                    List.of(Match.from(first)));
+                    details);
         }
         String reason = matches.size() > 1 ? "存在多个匹配文档" :
                 name.equals(first.fileName()) ? "同名文件内容不同" : "内容与已有文件相同";
         return new UploadOutcome(name, false, null, ErrorCode.DOCUMENT_STATE_CONFLICT, reason, false, baseline,
-                matches.stream().map(Match::from).toList());
+                details);
     }
 
     private static String copyInput(UUID categoryId, String digest, String name) {
@@ -212,7 +217,7 @@ public class DocumentUploadService {
     }
 
     private static String copyFingerprint(String input, String baseline) {
-        return sha256Hex((input + ":" + baseline).getBytes(StandardCharsets.UTF_8));
+        return sha256Hex((input + ":" + (baseline == null ? "UPLOAD" : baseline)).getBytes(StandardCharsets.UTF_8));
     }
 
     private static String stripExtension(String fileName) {
@@ -230,16 +235,16 @@ public class DocumentUploadService {
     }
 
     /** 上传入参：文件名与字节（控制器从 multipart 转换）。 */
-    public record UploadFile(String fileName, byte[] content, UUID copyRequestId, String copyBaseline) {
+    public record UploadFile(String fileName, byte[] content, UUID requestId, String copyBaseline) {
         public UploadFile(String fileName, byte[] content) {
             this(fileName, content, null, null);
         }
     }
 
     public record Match(UUID id, String fileName, Long fileSize, DocumentStatus status,
-            String digest, java.time.Instant createdAt) {
-        static Match from(Document doc) {
-            return new Match(doc.id(), doc.fileName(), doc.fileSize(), doc.status(), doc.contentSha256(), doc.createdAt());
+            String digest, java.time.Instant createdAt, long wikiPages) {
+        static Match from(Document doc, long pages) {
+            return new Match(doc.id(), doc.fileName(), doc.fileSize(), doc.status(), doc.contentSha256(), doc.createdAt(), pages);
         }
     }
 

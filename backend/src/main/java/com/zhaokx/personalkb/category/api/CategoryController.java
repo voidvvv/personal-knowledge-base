@@ -12,6 +12,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import com.zhaokx.personalkb.document.application.ImpactService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -38,9 +39,11 @@ public class CategoryController {
     public static final int DEFAULT_LIMIT = 20;
     private static final String VALIDATION_MESSAGE = "请求参数不合法";
 
+    private final ImpactService impactService;
     private final CategoryService service;
 
-    public CategoryController(CategoryService service) {
+    public CategoryController(CategoryService service, ImpactService impactService) {
+        this.impactService = impactService;
         this.service = service;
     }
 
@@ -78,12 +81,19 @@ public class CategoryController {
         return ApiResponse.ok(CategoryResponse.from(updated), requestId(request));
     }
 
+    @GetMapping("/{id}/delete-impact")
+    public ApiResponse<ImpactService.Impact> impact(@PathVariable UUID id,
+            HttpServletRequest request) {
+        return ApiResponse.ok(impactService.preview(id, true, null), requestId(request));
+    }
+
     @DeleteMapping("/{id}")
     public ApiResponse<Void> delete(
             @PathVariable UUID id,
             @RequestParam(defaultValue = "false") boolean force,
+            @RequestParam(required = false) String confirmation,
             HttpServletRequest request) {
-        service.delete(id, force);
+        impactService.delete(id, true, force, confirmation);
         return ApiResponse.ok(null, requestId(request));
     }
 

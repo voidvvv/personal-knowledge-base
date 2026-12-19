@@ -19,6 +19,7 @@ export interface FileEntry {
   id: string
   file: File
   result?: Awaited<ReturnType<typeof uploadDocuments>>['results'][number]
+  uploadId: string
   requestId?: string
   state: FileState
 }
@@ -69,7 +70,7 @@ export function UploadModal({ open, defaultCategoryId, onClose, onUploaded }: {
   const addFiles = useCallback((incoming: File[]) => {
     const additions = incoming.map((file) => {
       idRef.current += 1
-      return { id: String(idRef.current), file, state: checkFile(file.name, file.size) }
+      return { id: String(idRef.current), uploadId: generateId(), file, state: checkFile(file.name, file.size) }
     })
     setEntries((current) => [...current, ...additions])
   }, [])
@@ -96,7 +97,7 @@ export function UploadModal({ open, defaultCategoryId, onClose, onUploaded }: {
       let review = entries.some((entry) => entry.result?.copyBaseline)
       for (let start = 0; start < acceptedFiles.length; start += MAX_FILES_PER_REQUEST) {
         const batch = acceptedFiles.slice(start, start + MAX_FILES_PER_REQUEST)
-        const results = await uploadDocuments(categoryId, batch)
+        const results = await uploadDocuments(categoryId, batch, okEntries.slice(start, start + batch.length).map((entry) => entry.uploadId))
         const updates = new Map(okEntries.slice(start, start + batch.length).map((entry, i) => [
           entry.id, { result: results.results[i], requestId: generateId() },
         ]))
@@ -170,6 +171,7 @@ export function UploadModal({ open, defaultCategoryId, onClose, onUploaded }: {
                   <div key={match.id}>
                     <a href={`/documents?documentId=${match.id}`} target="_blank" rel="noreferrer">{match.fileName}</a>
                     <div>{match.fileSize} 字节 · {match.status} · {match.createdAt && new Date(match.createdAt).toLocaleString()}</div>
+                    <div>关联 Wiki 页面（含历史） {match.wikiPages ?? '未知'}</div>
                     <div>ID {match.id}</div>
                     <div>SHA-256 {match.digest ?? '未知'}</div>
                   </div>

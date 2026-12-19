@@ -93,6 +93,7 @@ class MemoFactCrossDocumentBoundaryIntegrationTest extends AbstractIntegrationTe
         List<ContextFact> before = facts(docA);
         String path = force ? "/api/v1/categories/" + successorCategory + "?force=true" : "/api/v1/memos/" + docB;
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(path)
+                        .param("confirmation", force ? impactToken("/api/v1/categories/" + successorCategory) : "")
                         .with(request -> {
                             request.setRemoteAddr("10.42.1.81");
                             return request;

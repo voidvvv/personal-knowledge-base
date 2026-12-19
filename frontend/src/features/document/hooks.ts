@@ -106,7 +106,7 @@ export function useUploadDocuments() {
 export function useDeleteDocument() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (id: string) => deleteDocument(id),
+    mutationFn: ({ id, confirmation }: { id: string; confirmation: string }) => deleteDocument(id, confirmation),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [DOCUMENTS_KEY] })
       queryClient.invalidateQueries({ queryKey: ['document'] })

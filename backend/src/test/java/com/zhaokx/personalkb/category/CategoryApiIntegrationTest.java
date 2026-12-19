@@ -336,7 +336,7 @@ class CategoryApiIntegrationTest extends AbstractIntegrationTest {
         UUID sessionId = UUID.randomUUID();
         insertDocument(id, UUID.randomUUID(), "文档甲");
         insertSession(id, sessionId);
-        perform(delete(BASE + "/" + id + "?force=true"), 200);
+        perform(delete(BASE + "/" + id + "?force=true").param("confirmation", impactToken(BASE + "/" + id)), 200);
         perform(get(BASE + "/" + id), 404);
         assertThat(countRows("kb_document", id)).isEqualTo(0);
         assertThat(countBindings(id)).isZero();

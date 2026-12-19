@@ -185,6 +185,28 @@ class DocumentApiIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void requestKeyAndDestructiveConfirmationAreScoped() throws Exception {
+        String category = createCategory("保护-" + UUID.randomUUID());
+        String key = UUID.randomUUID().toString();
+        var request = multipart(BASE).file(new MockMultipartFile("file", "a.txt", "text/plain", SampleFiles.txt()));
+        request.param("categoryId", category).param("requestIds", key);
+        String id = perform(request, 202).path("data").path("results").get(0).path("documentId").asString();
+        assertThat(awaitStatus(id, "READY")).isEqualTo("READY");
+        assertThat(perform(request, 202).path("data").path("results").get(0).path("documentId").asString()).isEqualTo(id);
+        var changed = multipart(BASE).file(new MockMultipartFile("file", "b.txt", "text/plain", SampleFiles.md()));
+        changed.param("categoryId", category).param("requestIds", key);
+        assertThat(perform(changed, 202).path("data").path("results").get(0).path("accepted").asBoolean()).isFalse();
+        String path = "/api/v1/categories/" + category;
+        String old = impactToken(path);
+        perform(delete(path + "?force=true"), 409);
+        upload(category, "new.md", SampleFiles.md());
+        perform(delete(path + "?force=true").param("confirmation", old), 409);
+        perform(delete(BASE + "/" + id).param("confirmation", old), 409);
+        perform(delete(BASE + "/" + id).param("confirmation", impactToken(BASE + "/" + id)), 200);
+        assertThat(perform(request, 202).path("data").path("results").get(0).path("accepted").asBoolean()).isFalse();
+    }
+
+    @Test
     void mixedBatchPreservesOrderAndDoesNotDuplicateWork() throws Exception {
         String category = createCategory("混合-" + UUID.randomUUID());
         String id = upload(category, "a.txt", SampleFiles.txt());
@@ -290,7 +312,8 @@ class DocumentApiIntegrationTest extends AbstractIntegrationTest {
         assertThat(awaitStatus(documentId, "READY")).isEqualTo("READY");
         String storageKey = jdbcClient.sql("SELECT storage_key FROM kb_document WHERE id = :id")
                 .param("id", UUID.fromString(documentId)).query(String.class).single();
-        perform(delete(BASE + "/" + documentId), 200);
+        perform(delete(BASE + "/" + documentId), 409);
+        perform(delete(BASE + "/" + documentId).param("confirmation", impactToken(BASE + "/" + documentId)), 200);
         perform(get(BASE + "/" + documentId), 404);
         assertThat(fileStorage.exists(storageKey)).isFalse();
         perform(delete(BASE + "/" + UUID.randomUUID()), 404);
@@ -403,7 +426,7 @@ class DocumentApiIntegrationTest extends AbstractIntegrationTest {
         String storageKey = jdbcClient.sql("SELECT storage_key FROM kb_document WHERE id = :id")
                 .param("id", UUID.fromString(documentId)).query(String.class).single();
         assertThat(fileStorage.exists(storageKey)).isTrue();
-        perform(delete("/api/v1/categories/" + categoryId + "?force=true"), 200);
+        perform(delete("/api/v1/categories/" + categoryId + "?force=true").param("confirmation", impactToken("/api/v1/categories/" + categoryId)), 200);
         assertThat(fileStorage.exists(storageKey)).isFalse();
     }
 

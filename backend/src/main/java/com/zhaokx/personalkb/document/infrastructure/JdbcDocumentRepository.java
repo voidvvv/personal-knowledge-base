@@ -67,6 +67,25 @@ public class JdbcDocumentRepository implements DocumentRepository {
     }
 
     @Override
+    public java.util.Map<UUID, Long> wikiPageCounts(UUID categoryId, List<UUID> ids) {
+        if (ids.isEmpty()) {
+            return java.util.Map.of();
+        }
+        var counts = new java.util.HashMap<UUID, Long>();
+        jdbcClient.sql("""
+                SELECT e.document_id, count(DISTINCT e.page_id) AS pages
+                FROM wiki_evidence e JOIN wiki_page p ON p.id = e.page_id
+                WHERE p.category_id = :category AND e.document_id IN (:ids)
+                GROUP BY e.document_id
+                """).param("category", categoryId).param("ids", ids)
+                .query((rs, row) -> {
+                    counts.put(rs.getObject(1, UUID.class), rs.getLong(2));
+                    return true;
+                }).list();
+        return counts;
+    }
+
+    @Override
     public List<Document> uploadMatches(UUID categoryId, String name, String digest) {
         return jdbcClient.sql(SELECT_BASE + """
                  WHERE category_id = :category AND source_type = 'UPLOAD'

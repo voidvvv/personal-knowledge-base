@@ -74,7 +74,7 @@ export const uploadItemSchema = z.object({
   copyBaseline: z.string().nullable().optional(),
   matches: z.array(z.object({
     id: z.uuid(), fileName: z.string().nullable(), fileSize: z.number().nullable(), status: z.string(),
-    digest: z.string().nullable().optional(), createdAt: z.string().nullable().optional(),
+    wikiPages: z.number().optional(), digest: z.string().nullable().optional(), createdAt: z.string().nullable().optional(),
   })).optional(),
   documentId: z.uuid().nullable().optional(),
   code: z.string().nullable().optional(),
