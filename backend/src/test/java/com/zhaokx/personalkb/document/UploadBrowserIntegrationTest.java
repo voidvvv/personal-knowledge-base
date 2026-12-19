@@ -24,9 +24,12 @@ class UploadBrowserIntegrationTest {
     @Test
     void desktopAndMobile() throws Exception {
         Process browser = new ProcessBuilder("node", "e2e/upload-isolated.mjs")
-                .directory(new File("../frontend")).inheritIO().start();
+                .directory(new File("../frontend")).redirectErrorStream(true).start();
+        Thread output = Thread.startVirtualThread(() -> browser.inputReader(java.nio.charset.StandardCharsets.UTF_8)
+                .lines().forEach(System.out::println));
         try {
             assertThat(browser.waitFor(150, TimeUnit.SECONDS)).isTrue();
+            output.join(5000);
             assertThat(browser.exitValue()).isZero();
         } finally {
             if (browser.isAlive()) {

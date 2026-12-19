@@ -419,6 +419,28 @@ class DocumentApiIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void disabledAndOutOfScopeRolloutsKeepReadAccessButRejectWrites() throws Exception {
+        String category = createCategory("停写-" + UUID.randomUUID());
+        String id = upload(category, "manual.txt", SampleFiles.txt());
+        assertThat(awaitStatus(id, "READY")).isEqualTo("READY");
+        UUID owner = UUID.fromString(category);
+        UUID doc = UUID.fromString(id);
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        var file = new MockMultipartFile("file", "manual.txt", "text/plain", SampleFiles.txt());
+        for (boolean enabled : List.of(true, false)) {
+            var controller = new com.zhaokx.personalkb.document.api.FileRevisionController(
+                    revisions, aliases, enabled, enabled ? List.of(UUID.randomUUID()) : List.of());
+            assertThat(controller.file(doc, 1, owner).getBody()).isEqualTo(SampleFiles.txt());
+            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                    controller.update(doc, owner, 1, 0, UUID.randomUUID(), file, request))
+                    .isInstanceOf(com.zhaokx.personalkb.common.api.ApiException.class)
+                    .hasMessageContaining("暂未开启");
+        }
+    }
+
+    @Autowired private com.zhaokx.personalkb.document.application.FileAliasService aliases;
+
+    @Test
     void competingUpdatesPublishOneGeneration() throws Exception {
         String category = createCategory("并发修订-" + UUID.randomUUID());
         String id = upload(category, "manual.txt", SampleFiles.txt());

@@ -11,7 +11,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.beans.factory.annotation.Value;
+import com.zhaokx.personalkb.common.api.ApiException;
+import com.zhaokx.personalkb.common.api.ErrorCode;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -25,15 +27,27 @@ import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api/v1/documents/{id}/revisions")
-@ConditionalOnProperty(name = "app.revisions.enabled", havingValue = "true")
 public class FileRevisionController {
     private final FileRevisionService revisions;
 
     private final FileAliasService aliases;
 
-    public FileRevisionController(FileRevisionService revisions, FileAliasService aliases) {
+    private final boolean enabled;
+    private final List<UUID> categories;
+
+    public FileRevisionController(FileRevisionService revisions, FileAliasService aliases,
+            @Value("${app.revisions.enabled:false}") boolean enabled,
+            @Value("${app.revisions.categories:}") List<UUID> categories) {
+        this.enabled = enabled;
+        this.categories = categories;
         this.aliases = aliases;
         this.revisions = revisions;
+    }
+
+    private void requireWrite(UUID category) {
+        if (!enabled || (!categories.isEmpty() && !categories.contains(category))) {
+            throw new ApiException(ErrorCode.DOCUMENT_STATE_CONFLICT, "此知识库暂未开启修订写入");
+        }
     }
 
     @GetMapping("/copies")
@@ -46,6 +60,7 @@ public class FileRevisionController {
     public ApiResponse<Void> confirm(@PathVariable UUID id, @PathVariable UUID secondary,
             @RequestParam UUID categoryId, @RequestParam boolean merge, @RequestParam String confirmation,
             HttpServletRequest request) {
+        requireWrite(categoryId);
         aliases.confirm(id, secondary, categoryId, merge, confirmation);
         return ApiResponse.ok(null, requestId(request));
     }
@@ -60,6 +75,7 @@ public class FileRevisionController {
     public ApiResponse<Result> update(@PathVariable UUID id, @RequestParam UUID categoryId,
             @RequestParam int baseline, @RequestParam int generation, @RequestParam UUID operation,
             @RequestParam MultipartFile file, HttpServletRequest request) throws IOException {
+        requireWrite(categoryId);
         return ApiResponse.ok(revisions.replace(new Base(id, categoryId, baseline, generation, operation),
                 file.getOriginalFilename(), file.getBytes()), requestId(request));
     }
@@ -81,6 +97,7 @@ public class FileRevisionController {
     public ApiResponse<Result> restore(@PathVariable UUID id, @PathVariable int revision, @RequestParam UUID categoryId,
             @RequestParam int baseline, @RequestParam int generation, @RequestParam UUID operation,
             HttpServletRequest request) {
+        requireWrite(categoryId);
         return ApiResponse.ok(revisions.restore(new Base(id, categoryId, baseline, generation, operation), revision),
                 requestId(request));
     }

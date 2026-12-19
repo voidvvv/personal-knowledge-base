@@ -51,12 +51,17 @@ export async function apiRaw(
   return { status: response.status(), body: (await response.json()) as Envelope<unknown> }
 }
 
-/** 删除知识库（force 级联，清理测试数据不抛异常，已删除视同成功）。 */
+/** 删除知识库（force 级联，仅清理已核对范围的测试数据，已删除视同成功）。 */
 export async function cleanupCategory(request: APIRequestContext, id: string): Promise<void> {
   if (!id) {
     return
   }
-  await apiRaw(request, 'DELETE', `/categories/${id}?force=true`)
+  const preview = await apiRaw(request, 'GET', `/categories/${id}/delete-impact`)
+  if (preview.status === 404) return
+  const proof = preview.body.data as { confirmation?: string } | undefined
+  if (preview.status !== 200 || !proof?.confirmation) throw new Error('测试库删除预览失败')
+  const removed = await apiRaw(request, 'DELETE', `/categories/${id}?force=true&confirmation=${proof.confirmation}`)
+  if (removed.status !== 200 && removed.status !== 404) throw new Error('测试库清理失败，请重新检查影响范围')
 }
 
 /** 创建知识库。 */
