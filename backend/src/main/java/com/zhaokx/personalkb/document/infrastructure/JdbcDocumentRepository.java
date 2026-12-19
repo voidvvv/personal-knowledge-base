@@ -67,6 +67,32 @@ public class JdbcDocumentRepository implements DocumentRepository {
     }
 
     @Override
+    public List<Document> uploadMatches(UUID categoryId, String name, String digest) {
+        return jdbcClient.sql(SELECT_BASE + """
+                 WHERE category_id = :category AND source_type = 'UPLOAD'
+                   AND (file_name = :name OR content_sha256 = :digest)
+                 ORDER BY id FOR SHARE
+                """).param("category", categoryId).param("name", name).param("digest", digest)
+                .query(rowMapper).list();
+    }
+
+    @Override
+    public Optional<CopyReceipt> copyReceipt(UUID categoryId, UUID requestId) {
+        return jdbcClient.sql("""
+                SELECT r.fingerprint, d.id FROM kb_upload_copy_receipt r
+                LEFT JOIN kb_document d ON d.id = r.document_id AND d.category_id = r.category_id
+                WHERE r.category_id = ? AND r.request_id = ?
+                """).params(categoryId, requestId)
+                .query((rs, row) -> new CopyReceipt(rs.getString(1), rs.getObject(2, UUID.class))).optional();
+    }
+
+    @Override
+    public void recordCopy(UUID categoryId, UUID requestId, String fingerprint, UUID documentId) {
+        jdbcClient.sql("INSERT INTO kb_upload_copy_receipt(category_id, request_id, fingerprint, document_id) VALUES (?, ?, ?, ?)")
+                .params(categoryId, requestId, fingerprint, documentId).update();
+    }
+
+    @Override
     public boolean categoryExists(UUID categoryId) {
         Boolean exists = jdbcClient.sql("SELECT EXISTS(SELECT 1 FROM kb_category WHERE id = :id)")
                 .param("id", categoryId)

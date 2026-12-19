@@ -185,10 +185,87 @@ class DocumentApiIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void upload_sameNameSameContent_twiceBothReady() throws Exception {
+    void mixedBatchPreservesOrderAndDoesNotDuplicateWork() throws Exception {
+        String category = createCategory("混合-" + UUID.randomUUID());
+        String id = upload(category, "a.txt", SampleFiles.txt());
+        var request = multipart(BASE)
+                .file(new MockMultipartFile("file", "new.txt", "text/plain", "NEW-8192".getBytes(StandardCharsets.UTF_8)))
+                .file(new MockMultipartFile("file", "bad.txt", "text/plain", SampleFiles.txt()) {
+                    @Override
+                    public byte[] getBytes() throws java.io.IOException {
+                        throw new java.io.IOException("synthetic read failure");
+                    }
+                })
+                .file(new MockMultipartFile("file", "a.txt", "text/plain", "changed".getBytes(StandardCharsets.UTF_8)))
+                .file(new MockMultipartFile("file", "a.txt", "text/plain", SampleFiles.txt()))
+                .file(new MockMultipartFile("file", "bad.exe", "text/plain", SampleFiles.txt()));
+        request.param("categoryId", category);
+        JsonNode rows = perform(request, 202).path("data").path("results");
+        assertThat(rows.size()).isEqualTo(5);
+        assertThat(rows.get(0).path("accepted").asBoolean()).isTrue();
+        assertThat(rows.get(1).path("code").asString()).isEqualTo("STORAGE_ERROR");
+        assertThat(rows.get(2).path("code").asString()).isEqualTo("DOCUMENT_STATE_CONFLICT");
+        assertThat(rows.get(3).path("documentId").asString()).isEqualTo(id);
+        assertThat(rows.get(3).path("unchanged").asBoolean()).isTrue();
+        assertThat(rows.get(4).path("accepted").asBoolean()).isFalse();
+        assertThat(jdbcClient.sql("SELECT count(*) FROM kb_document WHERE category_id = ?")
+                .param(UUID.fromString(category)).query(Integer.class).single()).isEqualTo(2);
+    }
+
+    @Test
+    void concurrentFirstUploadAndCategoryIsolation() throws Exception {
+        String category = createCategory("并发-" + UUID.randomUUID());
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var gate = new java.util.concurrent.CyclicBarrier(2);
+            java.util.concurrent.Callable<String> request = () -> {
+                gate.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                return upload(category, "a.txt", SampleFiles.txt());
+            };
+            var a = pool.submit(request);
+            var b = pool.submit(request);
+            String id = a.get();
+            assertThat(b.get()).isEqualTo(id);
+            assertThat(upload(createCategory("隔离-" + UUID.randomUUID()), "a.txt", SampleFiles.txt()))
+                    .isNotEqualTo(id);
+            JsonNode changed = submitFile(category, "a.txt", "NEW-8192".getBytes(StandardCharsets.UTF_8), null, null);
+            assertThat(changed.path("accepted").asBoolean()).isFalse();
+            assertThat(changed.path("matches").size()).isOne();
+            assertThat(changed.path("matches").get(0).path("id").asString()).isEqualTo(id);
+        }
+    }
+
+    private JsonNode submitFile(String category, String name, byte[] bytes, String key, String baseline) throws Exception {
+        var request = multipart(BASE).file(new MockMultipartFile("file", name, "text/plain", bytes));
+        request.param("categoryId", category);
+        if (key != null) {
+            request.param("copyRequestId", key).param("copyBaseline", baseline);
+        }
+        return perform(request, 202).path("data").path("results").get(0);
+    }
+
+    @Test
+    void upload_duplicateSkippedAndExplicitCopyBothReady() throws Exception {
         String categoryId = createCategory("同名-" + UUID.randomUUID().toString().substring(0, 8));
         String first = upload(categoryId, "同名文件.txt", SampleFiles.txt());
-        String second = upload(categoryId, "同名文件.txt", SampleFiles.txt());
+        JsonNode duplicate = submitFile(categoryId, "同名文件.txt", SampleFiles.txt(), null, null);
+        assertThat(duplicate.path("unchanged").asBoolean()).isTrue();
+        assertThat(duplicate.path("documentId").asString()).isEqualTo(first);
+        JsonNode conflict = submitFile(categoryId, "副本.txt", SampleFiles.txt(), null, null);
+        assertThat(conflict.path("accepted").asBoolean()).isFalse();
+        assertThat(conflict.path("matches").size()).isOne();
+        String baseline = duplicate.path("copyBaseline").asString();
+        String key = UUID.randomUUID().toString();
+        JsonNode copy = submitFile(categoryId, "同名文件.txt", SampleFiles.txt(), key, baseline);
+        assertThat(copy.path("accepted").asBoolean()).isTrue();
+        String second = copy.path("documentId").asString();
+        assertThat(submitFile(categoryId, "同名文件.txt", SampleFiles.txt(), key, baseline)
+                .path("documentId").asString()).isEqualTo(second);
+        assertThat(submitFile(categoryId, "变更.txt", SampleFiles.txt(), key, baseline)
+                .path("accepted").asBoolean()).isFalse();
+        assertThat(submitFile(categoryId, "同名文件.txt", SampleFiles.txt(), UUID.randomUUID().toString(), baseline)
+                .path("accepted").asBoolean()).isFalse();
+        assertThat(submitFile(categoryId, "同名文件.txt", SampleFiles.txt(), null, null)
+                .path("matches").size()).isEqualTo(2);
         assertThat(first).isNotEqualTo(second);
         assertThat(awaitStatus(first, "READY")).isEqualTo("READY");
         assertThat(awaitStatus(second, "READY")).isEqualTo("READY");

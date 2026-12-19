@@ -9,6 +9,14 @@ import java.util.UUID;
  */
 public interface DocumentRepository {
 
+    record CopyReceipt(String fingerprint, UUID documentId) {}
+
+    List<Document> uploadMatches(UUID categoryId, String name, String digest);
+
+    Optional<CopyReceipt> copyReceipt(UUID categoryId, UUID requestId);
+
+    void recordCopy(UUID categoryId, UUID requestId, String fingerprint, UUID documentId);
+
     void insert(Document document);
 
     Optional<Document> findById(UUID id);

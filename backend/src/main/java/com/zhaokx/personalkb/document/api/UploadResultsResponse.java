@@ -1,6 +1,7 @@
 package com.zhaokx.personalkb.document.api;
 
 import com.zhaokx.personalkb.document.application.DocumentUploadService.UploadOutcome;
+import com.zhaokx.personalkb.document.application.DocumentUploadService.Match;
 import java.util.List;
 import java.util.UUID;
 
@@ -16,12 +17,13 @@ public record UploadResultsResponse(List<Item> results) {
                         outcome.accepted(),
                         outcome.documentId(),
                         outcome.accepted() ? null : outcome.code().name(),
-                        outcome.message()))
+                        outcome.message(), outcome.unchanged(), outcome.copyBaseline(), outcome.matches()))
                 .toList();
         return new UploadResultsResponse(List.copyOf(items));
     }
 
     /** 单个文件的受理结果。 */
-    public record Item(String fileName, boolean accepted, UUID documentId, String code, String message) {
+    public record Item(String fileName, boolean accepted, UUID documentId, String code, String message,
+            boolean unchanged, String copyBaseline, List<Match> matches) {
     }
 }

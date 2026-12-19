@@ -68,7 +68,13 @@ public class DocumentController {
     public ResponseEntity<ApiResponse<UploadResultsResponse>> upload(
             @RequestParam("categoryId") UUID categoryId,
             @RequestParam("file") List<MultipartFile> files,
+            @RequestParam(required = false) UUID copyRequestId,
+            @RequestParam(required = false) String copyBaseline,
             HttpServletRequest request) {
+        if ((copyRequestId == null) != (copyBaseline == null)
+                || (copyBaseline != null && (files.size() != 1 || !copyBaseline.matches("[a-f0-9]{64}")))) {
+            throw new ApiException(ErrorCode.BAD_REQUEST, "独立保留需单个文件、请求 ID 和冲突基线");
+        }
         List<UploadOutcome> outcomes = new ArrayList<>();
         List<UploadFile> readable = new ArrayList<>();
         // B6：multipart 读取失败的文件单独返回存储类错误，不再兜底成 0 字节文件误报"空文件无法处理"
@@ -77,7 +83,7 @@ public class DocumentController {
             MultipartFile file = files.get(i);
             String name = file.getOriginalFilename() == null ? "unnamed" : file.getOriginalFilename();
             try {
-                readable.add(new UploadFile(name, file.getBytes()));
+                readable.add(new UploadFile(name, file.getBytes(), copyRequestId, copyBaseline));
             } catch (IOException ex) {
                 readFailures.put(i, UploadOutcome.rejected(name, ErrorCode.STORAGE_ERROR, FILE_READ_FAILED_MESSAGE));
             }
