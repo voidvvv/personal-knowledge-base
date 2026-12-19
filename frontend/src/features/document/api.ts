@@ -71,9 +71,13 @@ export async function fetchChunkVector(chunkId: string) {
 }
 
 /** 8.1 上传：multipart 提交（分类必选；一次最多 5 个文件，超出分批提交）。 */
-export async function uploadDocuments(categoryId: string, files: File[]) {
+export async function uploadDocuments(categoryId: string, files: File[], copy?: { requestId: string; baseline: string }) {
   const form = new FormData()
   form.append('categoryId', categoryId)
+  if (copy) {
+    form.append('copyRequestId', copy.requestId)
+    form.append('copyBaseline', copy.baseline)
+  }
   files.forEach((file) => form.append('file', file))
   return request(uploadResultsSchema, API_PREFIX, { method: 'POST', body: form })
 }

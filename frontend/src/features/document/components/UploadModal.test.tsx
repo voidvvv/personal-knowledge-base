@@ -44,6 +44,29 @@ describe('UploadModal', () => {
     })
   })
 
+  it('keeps conflicts visible and confirms only the chosen file', async () => {
+    const user = (await import('@testing-library/user-event')).default.setup()
+    const { screen, within } = await import('@testing-library/react')
+    const conflict = { fileName: 'a.txt', accepted: false, message: '同名文件内容不同', copyBaseline: 'a'.repeat(64) }
+    vi.mocked(uploadDocuments).mockResolvedValueOnce({
+      results: [conflict, { fileName: 'b.txt', accepted: true }],
+    }).mockResolvedValueOnce({ results: [{ fileName: 'a.txt', accepted: true }] })
+    renderWithProviders(<UploadModal open defaultCategoryId='cat' onClose={vi.fn()} />)
+    const dialog = screen.getByRole('dialog')
+    const files = [new File(['a'], 'a.txt'), new File(['b'], 'b.txt')]
+    const input = dialog.querySelector('input[type="file"]')
+    if (!(input instanceof HTMLInputElement)) throw new Error('未找到文件上传控件')
+    await user.upload(input, files)
+    await user.click(within(dialog).getByRole('button', { name: new RegExp(MESSAGES.documents.uploadSubmit) }))
+    await screen.findByText('同名文件内容不同')
+    expect(uploadDocuments).toHaveBeenCalledTimes(1)
+    await user.click(screen.getByText('保留为独立文档'))
+    expect(uploadDocuments).toHaveBeenLastCalledWith('cat', [files[0]], {
+      requestId: expect.any(String), baseline: conflict.copyBaseline,
+    })
+    await vi.waitFor(() => expect(screen.queryByText('同名文件内容不同')).toBeNull())
+  })
+
   it('uploadFlow_splitsBatchesOfFive', async () => {
     const userEvent = (await import('@testing-library/user-event')).default
     const { screen } = await import('@testing-library/react')

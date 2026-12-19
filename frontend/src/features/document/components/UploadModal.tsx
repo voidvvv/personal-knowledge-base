@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from 'react'
 import { CategorySingleSelect } from '@/features/category/components/CategorySingleSelect'
 import { MESSAGES } from '@/i18n/zh-CN'
 import { SoftBadge } from '@/shared/components/SoftBadge'
+import { generateId } from '@/shared/id/generateId'
 import { uploadDocuments } from '../api'
 
 /** 上传白名单与上限（8.1 与需求文档 FR-B1/B3）。 */
@@ -17,6 +18,8 @@ export interface FileEntry {
   /** 弹窗内的唯一序号：同名同大小文件选两次也有稳定且不同的 React key（B4）。 */
   id: string
   file: File
+  result?: Awaited<ReturnType<typeof uploadDocuments>>['results'][number]
+  requestId?: string
   state: FileState
 }
 
@@ -60,7 +63,7 @@ export function UploadModal({ open, defaultCategoryId, onClose, onUploaded }: {
   const [entries, setEntries] = useState<FileEntry[]>([])
   const [uploading, setUploading] = useState(false)
   const idRef = useRef(0)
-  const okEntries = entries.filter((entry) => entry.state === 'ok')
+  const okEntries = entries.filter((entry) => entry.state === 'ok' && !entry.result?.accepted && !entry.result?.copyBaseline)
   const acceptedFiles = okEntries.map((entry) => entry.file)
 
   const addFiles = useCallback((incoming: File[]) => {
@@ -90,37 +93,60 @@ export function UploadModal({ open, defaultCategoryId, onClose, onUploaded }: {
     }
     setUploading(true)
     try {
-      let rejected = 0
+      let review = entries.some((entry) => entry.result?.copyBaseline)
       for (let start = 0; start < acceptedFiles.length; start += MAX_FILES_PER_REQUEST) {
         const batch = acceptedFiles.slice(start, start + MAX_FILES_PER_REQUEST)
         const results = await uploadDocuments(categoryId, batch)
-        rejected += results.results.filter((item) => !item.accepted).length
+        const updates = new Map(okEntries.slice(start, start + batch.length).map((entry, i) => [
+          entry.id, { result: results.results[i], requestId: generateId() },
+        ]))
+        setEntries((current) => current.map((entry) => ({ ...entry, ...updates.get(entry.id) })))
+        review ||= results.results.some((item) => !item.accepted || item.unchanged)
       }
-      if (rejected > 0) {
-        message.warning(MESSAGES.documents.uploadPartialMessage)
+      if (review) {
+        message.info('请查看每个文件的处理结果')
       } else {
         message.success(MESSAGES.documents.uploadQueuedMessage)
       }
       onUploaded?.()
-      close()
+      if (!review) close()
     } catch (error) {
       message.error(error instanceof Error ? error.message : '上传失败')
     } finally {
       setUploading(false)
     }
-  }, [categoryId, acceptedFiles, message, close, onUploaded])
+  }, [categoryId, acceptedFiles, entries, okEntries, message, close, onUploaded])
+
+  const keepCopy = async (entry: FileEntry) => {
+    if (!categoryId || !entry.requestId || !entry.result?.copyBaseline) return
+    setUploading(true)
+    try {
+      const { results } = await uploadDocuments(categoryId, [entry.file], {
+        requestId: entry.requestId, baseline: entry.result.copyBaseline,
+      })
+      setEntries((current) => current.map((item) => item.id === entry.id ? { ...item, result: results[0] } : item))
+      if (results[0]?.accepted) onUploaded?.()
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '上传失败，请重试')
+    } finally {
+      setUploading(false)
+    }
+  }
 
   return (
     <Modal
       title={MESSAGES.documents.uploadModalTitle}
       open={open}
-      onCancel={close}
+      onCancel={uploading ? undefined : close}
+      closable={!uploading}
       footer={null}
       destroyOnHidden
     >
       <Space orientation='vertical' style={{ width: '100%' }} size='middle'>
-        <CategorySingleSelect value={categoryId} onChange={(next) => setCategoryId(next)} />
+        <CategorySingleSelect value={categoryId} disabled={uploading || entries.some((entry) => entry.result)}
+          onChange={setCategoryId} />
         <Upload.Dragger
+          disabled={uploading}
           multiple
           showUploadList={false}
           beforeUpload={(file) => {
@@ -135,10 +161,30 @@ export function UploadModal({ open, defaultCategoryId, onClose, onUploaded }: {
           <p className='ant-upload-text-hint'>{MESSAGES.documents.uploadFormatHint}</p>
         </Upload.Dragger>
         {entries.map((entry) => (
-          <Space key={entry.id} align='center'>
+          <Space key={entry.id} wrap style={{ maxWidth: '100%', overflowWrap: 'anywhere' }}>
             <Typography.Text>{entry.file.name}</Typography.Text>
-            <SoftBadge tone={entry.state === 'ok' ? 'success' : 'danger'} text={stateText(entry.state)} />
-            <Button size='small' onClick={() => removeEntry(entry)}>{MESSAGES.common.cancel}</Button>
+            {entry.result ? (
+              <Space orientation="vertical">
+                <Typography.Text>{entry.result.message ?? (entry.result.accepted ? '已受理' : '上传失败')}</Typography.Text>
+                {entry.result.matches?.map((match) => (
+                  <div key={match.id}>
+                    <a href={`/documents?documentId=${match.id}`} target="_blank" rel="noreferrer">{match.fileName}</a>
+                    <div>{match.fileSize} 字节 · {match.status} · {match.createdAt && new Date(match.createdAt).toLocaleString()}</div>
+                    <div>ID {match.id}</div>
+                    <div>SHA-256 {match.digest ?? '未知'}</div>
+                  </div>
+                ))}
+                {entry.result.copyBaseline && (
+                  <>
+                    <Typography.Text>独立保留后，两份文件均可被检索。</Typography.Text>
+                    <Button disabled={uploading} onClick={() => void keepCopy(entry)}>保留为独立文档</Button>
+                  </>
+                )}
+              </Space>
+            ) : <SoftBadge tone={entry.state === 'ok' ? 'success' : 'danger'} text={stateText(entry.state)} />}
+            <Button size='small' disabled={uploading} onClick={() => removeEntry(entry)}>
+              {entry.result?.copyBaseline ? '跳过' : entry.result?.accepted ? '完成' : MESSAGES.common.cancel}
+            </Button>
           </Space>
         ))}
         <Button type='primary' loading={uploading} disabled={acceptedFiles.length === 0} onClick={() => void submit()}>

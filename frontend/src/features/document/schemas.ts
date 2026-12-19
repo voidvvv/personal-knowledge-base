@@ -70,6 +70,12 @@ export type ChunkVector = z.infer<typeof chunkVectorSchema>
 export const uploadItemSchema = z.object({
   fileName: z.string(),
   accepted: z.boolean(),
+  unchanged: z.boolean().optional(),
+  copyBaseline: z.string().nullable().optional(),
+  matches: z.array(z.object({
+    id: z.uuid(), fileName: z.string().nullable(), fileSize: z.number().nullable(), status: z.string(),
+    digest: z.string().nullable().optional(), createdAt: z.string().nullable().optional(),
+  })).optional(),
   documentId: z.uuid().nullable().optional(),
   code: z.string().nullable().optional(),
   message: z.string().nullable().optional(),
