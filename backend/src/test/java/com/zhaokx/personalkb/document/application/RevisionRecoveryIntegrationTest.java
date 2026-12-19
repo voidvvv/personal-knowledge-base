@@ -51,6 +51,37 @@ class RevisionRecoveryIntegrationTest extends AbstractIntegrationTest {
     @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
     private com.zhaokx.personalkb.llm.EmbeddingGateway model;
 
+    @Autowired private DocumentUploadService uploads;
+
+    @Test
+    void concurrentLegacyRetransmissionStoresAndEmbedsExactlyOnce() throws Exception {
+        var file = new DocumentUploadService.UploadFile("first.txt", "one synthetic block".getBytes());
+        var gate = new java.util.concurrent.CyclicBarrier(2);
+        org.mockito.Mockito.clearInvocations(storage, model);
+        try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            java.util.concurrent.Callable<UUID> submit = () -> {
+                gate.await(5, TimeUnit.SECONDS);
+                return uploads.upload(library, List.of(file)).getFirst().documentId();
+            };
+            var first = pool.submit(submit);
+            var other = pool.submit(submit);
+            UUID id = first.get(10, TimeUnit.SECONDS);
+            assertThat(id).isNotNull().isEqualTo(other.get(10, TimeUnit.SECONDS));
+            org.awaitility.Awaitility.await().atMost(15, TimeUnit.SECONDS).until(() -> "READY".equals(
+                    jdbc.queryForObject("SELECT status FROM kb_document WHERE id=?", String.class, id)));
+            assertThat(uploads.upload(library, List.of(file)).getFirst().unchanged()).isTrue();
+            org.mockito.Mockito.verify(storage).store(anyString(), any(byte[].class));
+            org.mockito.Mockito.verify(model).embed(org.mockito.ArgumentMatchers.anyList());
+        }
+    }
+
+    @Test
+    void emptyCandidateRetainsPreviousSnapshot() {
+        assertThatThrownBy(() -> service.replace(base, "empty.txt", "    ".getBytes())).isInstanceOf(ApiException.class);
+        assertThat(service.download(doc, library, 1)).isEqualTo("Original manual".getBytes());
+        assertThat(service.history(doc, library)).hasSize(1);
+    }
+
     @Test
     void invalidCandidateVectorsNeverPublish() throws Exception {
         var current = service.history(doc, library).getFirst();
