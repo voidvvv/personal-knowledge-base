@@ -21,5 +21,15 @@ public record ChatCitation(
         String content,
         float similarity,
         String sourceType,
-        Instant recordedAt) {
+        Instant recordedAt,
+        String fileState,
+        Integer fileRevision,
+        UUID fileCategory) {
+
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    public ChatCitation(UUID messageId, int rank, UUID chunkId, UUID documentId, String documentTitle,
+            String categoryName, int chunkIndex, String content, float similarity, String sourceType, Instant recordedAt) {
+        this(messageId, rank, chunkId, documentId, documentTitle, categoryName, chunkIndex, content, similarity,
+                sourceType, recordedAt, null, null, null);
+    }
 }

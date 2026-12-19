@@ -16,6 +16,9 @@ export interface ChatCitation {
   content: string
   similarity: number
   documentExists?: boolean
+  fileState?: string | null
+  fileRevision?: number | null
+  fileCategory?: string | null
   sourceType?: string | null
   recordedAt?: string | null
   /** docs/05 §8：事件发生时间；老数据为空。 */

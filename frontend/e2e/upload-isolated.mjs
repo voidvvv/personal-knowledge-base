@@ -7,6 +7,7 @@ import process from 'node:process'
 
 process.env.KB_PROXY_TARGET = 'http://127.0.0.1:8087'
 process.env.VITE_API_BASE_URL = ''
+process.env.VITE_FILE_REVISIONS = 'true'
 const server = await createServer({ server: { host: '127.0.0.1', port: 5179, strictPort: true } })
 const baseURL = 'http://127.0.0.1:5179'
 let browser
@@ -63,6 +64,19 @@ try {
     const moved = page.waitForResponse(r => r.url().includes('/move?'))
     await page.getByText('确认移库', { exact: true }).click()
     expect((await moved).status()).toBe(200)
+    const movedCategory = (await target.json()).data.id
+    await page.goto('/documents?category=' + movedCategory)
+    await page.getByRole('button', { name: /查\s*看/ }).click()
+    await expect(page.getByText('当前生效 V1')).toBeVisible()
+    await page.getByLabel('上传新版本', { exact: true }).setInputFiles({
+      name: 'fresh.txt', mimeType: 'text/plain', buffer: Buffer.from('REPLACED-777'),
+    })
+    await page.getByText('确认更新', { exact: true }).click()
+    await expect(page.getByText('当前生效 V2')).toBeVisible()
+    await page.getByText('查看历史与文件差异').click()
+    await page.getByText('恢复 V1', { exact: true }).click()
+    await page.getByText('确认更新', { exact: true }).click()
+    await expect(page.getByText('当前生效 V3')).toBeVisible()
     await page.goto('/kb')
     await page.getByRole('row').filter({ hasText: destination }).getByRole('button', { name: /删\s*除/ }).click()
     await page.getByText('确认删除', { exact: true }).click()

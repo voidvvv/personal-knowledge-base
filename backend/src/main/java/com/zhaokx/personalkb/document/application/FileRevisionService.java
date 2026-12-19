@@ -1,0 +1,261 @@
+package com.zhaokx.personalkb.document.application;
+
+import static com.zhaokx.personalkb.document.application.DocumentUploadService.sha256Hex;
+
+import com.zhaokx.personalkb.common.api.ApiException;
+import com.zhaokx.personalkb.common.api.ErrorCode;
+import com.zhaokx.personalkb.document.application.DocumentProcessingService.Prepared;
+import com.zhaokx.personalkb.document.application.FileValidator.ValidatedFile;
+import com.zhaokx.personalkb.document.domain.ChunkRepository;
+import com.zhaokx.personalkb.document.domain.Document;
+import com.zhaokx.personalkb.document.domain.DocumentRepository;
+import com.zhaokx.personalkb.document.domain.DocumentTextRepository;
+import com.zhaokx.personalkb.document.domain.FileStorage;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** No candidate bytes, metadata or chunks are exposed through the current document before commit. */
+@Service
+public class FileRevisionService {
+    public record Base(UUID document, UUID category, int revision, int generation, UUID request) {}
+    public record Result(UUID documentId, int revision, String state) {}
+    public record Snapshot(int revision, int generation, String fileName, long size, String digest, boolean current) {}
+    private record Job(Base base, ValidatedFile file, String digest, String key, int size) {}
+    private record Owner(int revision, int generation, String digest, String status) {}
+    private record Stored(String name, String key, String digest) {}
+
+    private final JdbcTemplate jdbc;
+    private final TransactionTemplate tx;
+    private final DocumentRepository documents;
+    private final DocumentTextRepository texts;
+    private final ChunkRepository chunks;
+    private final FileStorage storage;
+    private final FileValidator validator;
+    private final DocumentProcessingService processing;
+
+    public FileRevisionService(JdbcTemplate jdbc, TransactionTemplate tx, DocumentRepository documents,
+            DocumentTextRepository texts, ChunkRepository chunks, FileStorage storage, FileValidator validator,
+            DocumentProcessingService processing) {
+        this.jdbc = jdbc;
+        this.tx = tx;
+        this.documents = documents;
+        this.texts = texts;
+        this.chunks = chunks;
+        this.storage = storage;
+        this.validator = validator;
+        this.processing = processing;
+    }
+
+    public List<Snapshot> history(UUID id, UUID category) {
+        var history = jdbc.query("""
+                SELECT r.revision, CASE WHEN r.revision = d.current_revision THEN d.published_ingest_revision
+                    ELSE r.ingest_revision END, r.file_name, r.file_size, r.content_sha256, d.current_revision = r.revision
+                FROM kb_file_revision r JOIN kb_document d ON r.document_id = d.id
+                WHERE d.id = ? AND d.category_id = ? AND d.source_type = 'UPLOAD' AND d.status = 'READY'
+                ORDER BY r.revision DESC
+                """, (rs, n) -> new Snapshot(rs.getInt(1), rs.getInt(2), rs.getString(3), rs.getLong(4),
+                rs.getString(5), rs.getBoolean(6)), id, category);
+        if (history.isEmpty()) {
+            throw missing();
+        }
+        return history;
+    }
+
+    public Result replace(Base base, String name, byte[] bytes) {
+        var file = validator.validate(name, bytes);
+        var job = new Job(base, file, sha256Hex(bytes), UUID.randomUUID() + "." + file.extension(), bytes.length);
+        Result prior = tx.execute(status -> reserve(job));
+        if (prior != null) {
+            return prior;
+        }
+        try {
+            Document doc = documents.findById(base.document()).orElseThrow(FileRevisionService::missing);
+            checkedRead(stored(base.document(), base.category(), base.revision()));
+            if (storage.store(job.key(), bytes) != bytes.length) {
+                throw conflict();
+            }
+            byte[] stored = storage.read(job.key());
+            if (!job.digest().equals(sha256Hex(stored))) {
+                throw conflict();
+            }
+            var prepared = processing.prepareRevision(doc, stored, file.extension(), Math.addExact(base.generation(), 1),
+                    () -> renew(job));
+            return tx.execute(status -> publish(job, prepared));
+        } catch (RuntimeException failure) {
+            org.slf4j.LoggerFactory.getLogger(FileRevisionService.class).warn("修订处理失败 document={} request={} type={}",
+                    base.document(), base.request(), failure.getClass().getSimpleName());
+            tx.executeWithoutResult(status -> fail(job));
+            throw new ApiException(ErrorCode.DOCUMENT_STATE_CONFLICT, "更新未确认，请刷新当前版本后重试");
+        }
+    }
+
+    private Owner lock(Base base) {
+        documents.lockCategory(base.category());
+        return jdbc.query("""
+                SELECT current_revision, published_ingest_revision, content_sha256, status FROM kb_document
+                WHERE id = ? AND category_id = ? AND source_type = 'UPLOAD' AND ingest_revision = published_ingest_revision
+                FOR UPDATE
+                """, (rs, n) -> new Owner(rs.getInt(1), rs.getInt(2), rs.getString(3), rs.getString(4)),
+                base.document(), base.category()).stream().findFirst().orElseThrow(FileRevisionService::missing);
+    }
+
+    private Result reserve(Job job) {
+        Base b = job.base();
+        Owner owner = lock(b);
+        var replay = jdbc.query("""
+                SELECT * FROM kb_file_attempt WHERE document_id = ? AND request_id = ?
+                """, (rs, n) -> {
+            if (rs.getInt("baseline") != b.revision() || rs.getInt("generation") != b.generation()
+                    || !rs.getObject("category_id").equals(b.category()) || !rs.getString("file_name").equals(job.file().fileName())
+                    || !rs.getString("content_sha256").equals(job.digest())) {
+                throw conflict();
+            }
+            return new Result(b.document(), rs.getInt("result_revision"), rs.getString("state"));
+        }, b.document(), b.request());
+        if (!replay.isEmpty()) {
+            return replay.getFirst();
+        }
+        verifyBase(b, owner);
+        boolean same = job.digest().equals(owner.digest());
+        if (jdbc.update("""
+                INSERT INTO kb_file_attempt(document_id, request_id, category_id, baseline, generation, file_name,
+                    content_sha256, storage_key, state, result_revision)
+                VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING
+                """, b.document(), b.request(), b.category(), b.revision(), b.generation(), job.file().fileName(),
+                job.digest(), job.key(), same ? "UNCHANGED" : "BUILDING", b.revision()) != 1) {
+            throw conflict();
+        }
+        return same ? new Result(b.document(), b.revision(), "UNCHANGED") : null;
+    }
+
+    private void verifyBase(Base base, Owner owner) {
+        if (base.revision() != owner.revision() || base.generation() != owner.generation() || !"READY".equals(owner.status())) {
+            throw conflict();
+        }
+    }
+
+    private void renew(Job job) {
+        if (jdbc.update("""
+                UPDATE kb_file_attempt SET expires_at = now() + interval '15 minutes'
+                WHERE document_id = ? AND request_id = ? AND state = 'BUILDING' AND expires_at > now()
+                """, job.base().document(), job.base().request()) != 1) {
+            throw conflict();
+        }
+    }
+
+    private Result publish(Job job, Prepared data) {
+        Base b = job.base();
+        verifyBase(b, lock(b));
+        renew(job);
+        var first = data.chunks().getFirst();
+        int next = Math.addExact(b.revision(), 1);
+        int generation = Math.addExact(b.generation(), 1);
+        jdbc.update("""
+                INSERT INTO kb_file_chunk_archive(id,document_id,revision,ingest_revision,chunk_index,heading_path,content)
+                SELECT id, document_id, ?, ingest_revision, chunk_index, heading_path, content
+                FROM kb_chunk WHERE document_id = ? AND ingest_revision = ?
+                """, b.revision(), b.document(), b.generation());
+        jdbc.update("""
+                INSERT INTO kb_file_revision(document_id, revision, parent, storage_key, file_name, file_size,
+                    content_sha256, mime_type, ingest_revision, initial_status) VALUES (?,?,?,?,?,?,?,?,?,'READY')
+                """, b.document(), next, b.revision(), job.key(), job.file().fileName(), job.size(), job.digest(),
+                job.file().detectedMimeType(), generation);
+        texts.upsert(b.document(), data.text());
+        chunks.deleteByDocument(b.document());
+        chunks.insertAll(data.chunks());
+        String name = job.file().fileName();
+        String title = name.lastIndexOf('.') > 0 ? name.substring(0, name.lastIndexOf('.')) : name;
+        if (jdbc.update("""
+                UPDATE kb_document SET current_revision = ?, storage_key = ?, file_name = ?, file_extension = ?,
+                    file_size = ?, content_sha256 = ?, mime_type = ?, title = ?, published_title = ?,
+                    char_count = ?, chunk_count = ?, embedding_model = ?, embedding_dimensions = ?,
+                    version = version + 1, published_version = version + 1, updated_at = now(), processed_at = now(),
+                    ingest_revision = ?, published_ingest_revision = ?
+                WHERE id = ? AND current_revision = ? AND published_ingest_revision = ?
+                """, next, job.key(), name, job.file().extension(), job.size(), job.digest(), job.file().detectedMimeType(),
+                title, title, data.text().length(), data.chunks().size(), first.embeddingModel(), first.embedding().length,
+                generation, generation, b.document(), b.revision(), b.generation()) != 1) {
+            throw conflict();
+        }
+        jdbc.update("UPDATE kb_file_attempt SET state = 'PUBLISHED', result_revision = ? WHERE document_id = ? AND request_id = ?",
+                next, b.document(), b.request());
+        return new Result(b.document(), next, "PUBLISHED");
+    }
+
+    public Result restore(Base base, int revision) {
+        Stored stored = stored(base.document(), base.category(), revision);
+        return replace(base, stored.name(), checkedRead(stored));
+    }
+
+    public byte[] download(UUID id, UUID category, int revision) {
+        Stored source = stored(id, category, revision);
+        byte[] bytes = checkedRead(source);
+        if (!source.equals(stored(id, category, revision))) {
+            throw missing();
+        }
+        return bytes;
+    }
+
+    private Stored stored(UUID id, UUID category, int revision) {
+        return jdbc.query("""
+                SELECT r.file_name, r.storage_key, r.content_sha256 FROM kb_file_revision r
+                JOIN kb_document d ON r.document_id = d.id WHERE d.id = ? AND d.category_id = ?
+                  AND d.status = 'READY' AND d.source_type = 'UPLOAD' AND r.revision = ? AND r.storage_key IS NOT NULL
+                """, (rs, n) -> new Stored(rs.getString(1), rs.getString(2), rs.getString(3)),
+                id, category, revision).stream().findFirst().orElseThrow(FileRevisionService::missing);
+    }
+
+    private byte[] checkedRead(Stored source) {
+        byte[] bytes = storage.read(source.key());
+        if (!sha256Hex(bytes).equals(source.digest())) {
+            throw conflict();
+        }
+        return bytes;
+    }
+
+    private void fail(Job job) {
+        jdbc.update("""
+                WITH failed AS (
+                    UPDATE kb_file_attempt SET state = 'FAILED' WHERE document_id = ? AND request_id = ?
+                    AND state = 'BUILDING' RETURNING storage_key
+                ) INSERT INTO kb_file_cleanup(storage_key) SELECT storage_key FROM failed ON CONFLICT DO NOTHING
+                """, job.base().document(), job.base().request());
+    }
+
+    @Scheduled(fixedDelay = 60000, initialDelay = 60000)
+    public void recover() {
+        jdbc.update("""
+                WITH failed AS (
+                    UPDATE kb_file_attempt SET state = 'FAILED' WHERE state = 'BUILDING' AND expires_at <= now()
+                    RETURNING storage_key
+                ) INSERT INTO kb_file_cleanup(storage_key) SELECT storage_key FROM failed ON CONFLICT DO NOTHING
+                """);
+        for (String key : jdbc.queryForList("""
+                SELECT storage_key FROM kb_file_cleanup c WHERE not_before <= now()
+                AND NOT EXISTS (SELECT 1 FROM kb_document d WHERE d.storage_key = c.storage_key)
+                AND NOT EXISTS (SELECT 1 FROM kb_file_revision r WHERE r.storage_key = c.storage_key)
+                AND NOT EXISTS (SELECT 1 FROM kb_memo_image i WHERE i.storage_key = c.storage_key)
+                AND NOT EXISTS (SELECT 1 FROM kb_file_attempt a WHERE a.storage_key = c.storage_key AND a.state = 'BUILDING')
+                LIMIT 100
+                """, String.class)) {
+            try {
+                storage.delete(key);
+                jdbc.update("DELETE FROM kb_file_cleanup WHERE storage_key = ?", key);
+            } catch (RuntimeException ex) {
+                jdbc.update("UPDATE kb_file_cleanup SET not_before = now() + interval '1 hour' WHERE storage_key = ?", key);
+            }
+        }
+    }
+
+    private static ApiException conflict() {
+        return new ApiException(ErrorCode.DOCUMENT_STATE_CONFLICT, "更新基线已变化或存在其他更新，请刷新");
+    }
+
+    private static ApiException missing() {
+        return new ApiException(ErrorCode.NOT_FOUND, "当前知识库内没有可用修订");
+    }
+}

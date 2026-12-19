@@ -1,0 +1,67 @@
+package com.zhaokx.personalkb.document.api;
+
+import com.zhaokx.personalkb.common.api.ApiResponse;
+import com.zhaokx.personalkb.common.web.RequestIdFilter;
+import com.zhaokx.personalkb.document.application.FileRevisionService;
+import com.zhaokx.personalkb.document.application.FileRevisionService.Base;
+import com.zhaokx.personalkb.document.application.FileRevisionService.Result;
+import com.zhaokx.personalkb.document.application.FileRevisionService.Snapshot;
+import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+@RestController
+@RequestMapping("/api/v1/documents/{id}/revisions")
+@ConditionalOnProperty(name = "app.revisions.enabled", havingValue = "true")
+public class FileRevisionController {
+    private final FileRevisionService revisions;
+
+    public FileRevisionController(FileRevisionService revisions) {
+        this.revisions = revisions;
+    }
+
+    @GetMapping
+    public ApiResponse<List<Snapshot>> list(@PathVariable UUID id, @RequestParam UUID categoryId,
+            HttpServletRequest request) {
+        return ApiResponse.ok(revisions.history(id, categoryId), requestId(request));
+    }
+
+    @PostMapping
+    public ApiResponse<Result> update(@PathVariable UUID id, @RequestParam UUID categoryId,
+            @RequestParam int baseline, @RequestParam int generation, @RequestParam UUID operation,
+            @RequestParam MultipartFile file, HttpServletRequest request) throws IOException {
+        return ApiResponse.ok(revisions.replace(new Base(id, categoryId, baseline, generation, operation),
+                file.getOriginalFilename(), file.getBytes()), requestId(request));
+    }
+
+    @GetMapping("/{revision}/file")
+    public ResponseEntity<byte[]> file(@PathVariable UUID id, @PathVariable int revision, @RequestParam UUID categoryId) {
+        return ResponseEntity.ok().header(HttpHeaders.CONTENT_DISPOSITION, "attachment")
+                .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
+                .contentType(MediaType.APPLICATION_OCTET_STREAM).body(revisions.download(id, categoryId, revision));
+    }
+
+    @PostMapping("/{revision}/restore")
+    public ApiResponse<Result> restore(@PathVariable UUID id, @PathVariable int revision, @RequestParam UUID categoryId,
+            @RequestParam int baseline, @RequestParam int generation, @RequestParam UUID operation,
+            HttpServletRequest request) {
+        return ApiResponse.ok(revisions.restore(new Base(id, categoryId, baseline, generation, operation), revision),
+                requestId(request));
+    }
+
+    private static String requestId(HttpServletRequest request) {
+        return String.valueOf(request.getAttribute(RequestIdFilter.REQUEST_ID_ATTRIBUTE));
+    }
+}

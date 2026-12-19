@@ -194,7 +194,9 @@ class MemoLifecycleRetrievalIntegrationTest extends ChatIntegrationBase {
     private void removeMemo(String memoId, boolean force) {
         String path = force ? "/api/v1/categories/" + categoryId + "?force=true" : "/api/v1/memos/" + memoId;
         try {
-            mockMvc.perform(delete(path).param("confirmation", force ? impactToken("/api/v1/categories/" + categoryId) : "").with(nextIp())).andExpect(status().isOk());
+            mockMvc.perform(delete(path)
+                .param("confirmation", force ? impactToken("/api/v1/categories/" + categoryId) : "")
+                .with(nextIp())).andExpect(status().isOk());
         } catch (Exception ex) {
             throw new IllegalStateException(ex);
         }

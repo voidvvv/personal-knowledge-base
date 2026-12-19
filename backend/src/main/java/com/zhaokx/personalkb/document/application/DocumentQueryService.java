@@ -100,13 +100,19 @@ public class DocumentQueryService {
 
     /** 原始文件字节（7.5 下载端点，排障与测试用）。 */
     @Transactional(readOnly = true)
-    public byte[] fileOf(UUID documentId) {
-        Document document = requireDocument(documentId);
+    public byte[] fileOf(Document document) {
         if (document.storageKey() == null) {
             throw new ApiException(ErrorCode.NOT_FOUND, "该文档没有原始文件");
         }
         try {
-            return fileStorage.read(document.storageKey());
+            byte[] bytes = fileStorage.read(document.storageKey());
+            Document current = requireDocument(document.id());
+            if (!document.storageKey().equals(current.storageKey()) || !current.categoryId().equals(document.categoryId())) {
+                throw new ApiException(ErrorCode.DOCUMENT_STATE_CONFLICT, "下载期间文档发生变化，请重新下载");
+            }
+            return bytes;
+        } catch (ApiException ex) {
+            throw ex;
         } catch (RuntimeException ex) {
             throw new ApiException(ErrorCode.STORAGE_ERROR, "文件存储读写失败，请检查存储目录");
         }

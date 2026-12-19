@@ -101,7 +101,7 @@ WITH nearest AS MATERIALIZED (
            (SELECT COUNT(*) FROM kb_memo_image i WHERE i.document_id = d.id) AS memo_image_count,
            1 - (k.embedding <=> CAST($1 AS vector)) AS similarity
     FROM kb_chunk k
-    JOIN kb_document d ON d.id = k.document_id
+    JOIN kb_document d ON d.id = k.document_id AND d.category_id = k.category_id
     JOIN kb_category c ON c.id = k.category_id
     LEFT JOIN kb_memo m ON m.document_id = d.id
     WHERE k.category_id = ANY(CAST($2 AS uuid[]))

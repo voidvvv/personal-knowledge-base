@@ -12,6 +12,8 @@ public interface ChatCitationRepository {
 
     void insertAll(List<ChatCitation> citations);
 
+    boolean canReadFiles(UUID sessionId, Set<UUID> chunks);
+
     List<ChatCitation> findByMessage(UUID messageId);
 
     /** 一批消息的全部引用（消息分页时一次取出，避免逐条查询）。 */

@@ -24,6 +24,9 @@ export const chatCitationSchema = z.object({
   content: z.string(),
   similarity: z.number(),
   documentExists: z.boolean(),
+  fileState: z.string().nullable().optional(),
+  fileRevision: z.number().nullable().optional(),
+  fileCategory: z.uuid().nullable().optional(),
   /** 17.2.4：新引用带来源类型与记录时间；老引用（两列为空）为 null，界面按文档处理。 */
   sourceType: z.string().nullable(),
   recordedAt: z.string().nullable(),

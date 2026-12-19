@@ -35,6 +35,35 @@ class FlywayBaselineMigrationTest {
     static final PostgreSQLContainer POSTGRES =
             new PostgreSQLContainer(DockerImageName.parse("pgvector/pgvector:pg17"));
 
+    @Test
+    void nonEmptyBaselinePreservesFailedAndNonFirstGeneration() throws Exception {
+        String url = createEmptyDatabase("revision_backfill");
+        var config = org.flywaydb.core.Flyway.configure().dataSource(url, POSTGRES.getUsername(), POSTGRES.getPassword());
+        config.target("21").load().migrate();
+        try (Connection conn = DriverManager.getConnection(url, POSTGRES.getUsername(), POSTGRES.getPassword());
+                Statement st = conn.createStatement()) {
+            st.execute("""
+                    INSERT INTO kb_document(id,category_id,source_type,status,title,file_name,storage_key,content_sha256,
+                            ingest_revision,published_ingest_revision)
+                    SELECT gen_random_uuid(), (SELECT id FROM kb_category LIMIT 1), 'UPLOAD', state, state, 'a.txt',
+                            'fixture-' || state, repeat('a',64), 7, 7
+                    FROM (VALUES ('READY'), ('FAILED'), ('PROCESSING')) fixture(state)
+                    """);
+            var flyway = org.flywaydb.core.Flyway.configure().dataSource(url, POSTGRES.getUsername(), POSTGRES.getPassword())
+                    .load();
+            flyway.migrate();
+            assertThat(flyway.migrate().migrationsExecuted).isZero();
+            try (var rows = st.executeQuery("""
+                    SELECT count(*) FROM kb_document d JOIN kb_file_revision r ON r.document_id = d.id
+                    WHERE d.current_revision = 1 AND r.revision = 1 AND r.storage_key = d.storage_key
+                    AND r.ingest_revision = 7 AND d.status = r.initial_status AND d.published_ingest_revision = 7
+                    """)) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getInt(1)).isEqualTo(3);
+            }
+        }
+    }
+
     @BeforeAll
     static void startContainer() {
         POSTGRES.start();
@@ -131,7 +160,7 @@ class FlywayBaselineMigrationTest {
                 startApp(url, "--FLYWAY_BASELINE_ON_MIGRATE=true", "--FLYWAY_BASELINE_VERSION=3");
         try {
             List<String[]> history = readHistory(url);
-            assertThat(history).hasSize(19);
+            assertThat(history).hasSize(20);
             assertThat(history.get(1)[0]).isEqualTo("4");
             assertThat(history.get(1)[1]).isEqualTo("SQL");
             assertThat(history.get(2)[0]).isEqualTo("5");
@@ -162,6 +191,7 @@ class FlywayBaselineMigrationTest {
             assertThat(history.get(16)).containsExactly("19", "SQL", "t");
             assertThat(history.get(17)).containsExactly("20", "SQL", "t");
             assertThat(history.get(18)).containsExactly("21", "SQL", "t");
+            assertThat(history.get(19)).containsExactly("22", "SQL", "t");
             assertThat(history.get(0)).containsExactly("3", "BASELINE", "t");
             // 基线之后只追加比基线新的迁移（v2 起含 V5/V6，v3 起含 V7/V8），绝不重放 V1-V3
             // （kb_category 只有 V2、V7 两个种子的 2 行，V2 的种子没有被重放成 3 行）
@@ -204,7 +234,7 @@ class FlywayBaselineMigrationTest {
         ConfigurableApplicationContext ctx = startApp(url);
         try {
             List<String[]> history = readHistory(url);
-            assertThat(history).hasSize(22);
+            assertThat(history).hasSize(23);
             assertThat(history.get(0)[1]).isEqualTo("SCHEMA");
             assertThat(history.get(1)[0]).isEqualTo("1");
             assertThat(history.get(2)[0]).isEqualTo("2");
@@ -227,6 +257,7 @@ class FlywayBaselineMigrationTest {
             assertThat(history.get(19)).containsExactly("19", "SQL", "t");
             assertThat(history.get(20)).containsExactly("20", "SQL", "t");
             assertThat(history.get(21)).containsExactly("21", "SQL", "t");
+            assertThat(history.get(22)).containsExactly("22", "SQL", "t");
             assertThat(countRows(url, "public.kb_mcp_token")).isZero();
             assertThat(countRows(url, "public.kb_mcp_call_log")).isZero();
             assertThat(countRows(url, "public.kb_category")).isEqualTo(2);

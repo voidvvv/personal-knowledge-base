@@ -429,7 +429,11 @@ public class JdbcDocumentRepository implements DocumentRepository {
 
     @Override
     public List<String> findAllStorageKeys() {
-        return jdbcClient.sql("SELECT storage_key FROM kb_document WHERE storage_key IS NOT NULL")
+        return jdbcClient.sql("""
+                SELECT storage_key FROM kb_document WHERE storage_key IS NOT NULL
+                UNION SELECT storage_key FROM kb_file_revision WHERE storage_key IS NOT NULL
+                UNION SELECT storage_key FROM kb_file_attempt WHERE state = 'BUILDING'
+                """)
                 .query(String.class)
                 .list();
     }

@@ -5,6 +5,7 @@ import { copyText } from '@/shared/clipboard/copyText'
 import { formatBytes } from '@/shared/format/formatBytes'
 import { formatDateTime } from '@/shared/format/time'
 import { useChunkVector, useDocument, useDocumentChunks } from '../hooks'
+import { RevisionPanel } from './RevisionPanel'
 import { StatusBadge } from './StatusBadge'
 import type { ChunkItem } from '../schemas'
 
@@ -110,6 +111,9 @@ export function DocumentDetailDrawer({
             </Button>
           )}
 
+          {import.meta.env.VITE_FILE_REVISIONS === 'true' && documentData.sourceType === 'UPLOAD' && documentData.status === 'READY' && (
+            <RevisionPanel key={documentData.id} doc={documentData} />
+          )}
           <Input.Search
             placeholder={MESSAGES.documents.searchPlaceholder}
             allowClear

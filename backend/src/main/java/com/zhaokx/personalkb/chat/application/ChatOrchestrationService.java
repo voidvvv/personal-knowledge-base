@@ -82,17 +82,13 @@ public class ChatOrchestrationService {
         try {
             List<PromptAssembler.HistoryPair> history = loadHistory(sessionId);
             userMessageId = messageStore.recordUserMessage(sessionId, question);
-            sink.onAbort(() -> {
-                ChatStreamHandle handle = upstreamHandle.get();
-                if (handle != null) {
-                    handle.cancel();
-                }
-            });
+            sink.onAbort(() -> cancel(upstreamHandle));
             // 17.3 末尾/17.6.1：“现在”在一次请求里只取一次，时间解析、检索条件、
             // 提示词里的当前时间（17.7，第三批）都用这一个值
             Instant now = Instant.now();
             ChatRetrievalService.RetrievalResult retrieval =
                     retrievalService.retrieve(session.categoryIds(), question, history, now);
+            messageStore.verifySources(sessionId, retrieval.sources());
             sink.sendSources(retrieval.sources(), retrieval.timeFilter());
             // docs/05 §3：零命中由服务端结束并保存，不调用生成模型（也不产生模型用量）。
             if (retrieval.sources().isEmpty()) {
@@ -112,11 +108,21 @@ public class ChatOrchestrationService {
             finishFailure(assistantId, sessionId, userMessageId, partialContent.toString(),
                     ex.getErrorCode(), ex.getMessage(), sink, requestId);
         } catch (RuntimeException ex) {
+            if (ex instanceof ApiException) {
+                partialContent.setLength(0);
+            }
             log.error("会话处理异常 sessionId={}", sessionId, ex);
             finishFailure(assistantId, sessionId, userMessageId, partialContent.toString(),
                     ErrorCode.INTERNAL_ERROR, "服务内部错误，请稍后重试", sink, requestId);
         } finally {
             sink.complete();
+        }
+    }
+
+    private static void cancel(AtomicReference<ChatStreamHandle> upstreamHandle) {
+        ChatStreamHandle handle = upstreamHandle.get();
+        if (handle != null) {
+            handle.cancel();
         }
     }
 
@@ -168,6 +174,13 @@ public class ChatOrchestrationService {
 
             @Override
             public void onDelta(String text) {
+                try {
+                    messageStore.verifySources(sessionId, sources);
+                } catch (RuntimeException revoked) {
+                    partialContent.setLength(0);
+                    cancel(upstreamHandle);
+                    throw revoked;
+                }
                 partialContent.append(text);
                 if (!sink.isActive()) {
                     return;

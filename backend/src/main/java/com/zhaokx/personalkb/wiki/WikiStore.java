@@ -131,6 +131,12 @@ class WikiStore {
                 String.class, id, version);
     }
 
+    boolean requiresRepair(UUID id) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM wiki_version WHERE page_id = ? AND state = 'STALE')
+                """, Boolean.class, id));
+    }
+
     Page page(UUID id, boolean lock) {
         return first(jdbc.query("SELECT * FROM wiki_page WHERE id = ?" + (lock ? " FOR UPDATE" : ""), PAGE, id));
     }

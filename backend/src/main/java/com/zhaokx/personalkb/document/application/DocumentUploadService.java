@@ -225,7 +225,7 @@ public class DocumentUploadService {
         return dot <= 0 ? fileName : fileName.substring(0, dot);
     }
 
-    private static String sha256Hex(byte[] content) {
+    static String sha256Hex(byte[] content) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             return HexFormat.of().formatHex(digest.digest(content));

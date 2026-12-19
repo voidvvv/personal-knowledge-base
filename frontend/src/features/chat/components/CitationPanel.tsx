@@ -166,7 +166,12 @@ export function CitationPanel({ citations, timeFilter }: {
               </div>
             )}
           </div>
-          {citation.documentExists !== false && (
+          {citation.fileState === 'HISTORICAL' && citation.fileRevision && citation.fileCategory && (
+            <a href={`${import.meta.env.VITE_API_BASE_URL ?? ''}/api/v1/documents/${citation.documentId}/revisions/${citation.fileRevision}/file?categoryId=${citation.fileCategory}`}>
+              历史版本 V{citation.fileRevision}
+            </a>
+          )}
+          {citation.documentExists !== false && citation.fileState !== 'HISTORICAL' && (
             <div className="kb-cite-actions">
               {/* FR-N8：引用里的备忘可点进详情（/memos/:id）；文档引用仍跳文档页的切片深链接。 */}
               <Button

@@ -79,7 +79,9 @@ public class ChatMessageQueryService {
                 message.id(),
                 message.sessionId(),
                 message.role().name(),
-                message.content(),
+                citations.stream().anyMatch(c -> "UNAVAILABLE".equals(c.fileState())
+                        || (c.fileState() != null && !existingDocs.contains(c.documentId())))
+                        ? "来源文件已失效，该回答已隐藏" : message.content(),
                 message.status().name(),
                 message.errorMessage(),
                 message.model(),

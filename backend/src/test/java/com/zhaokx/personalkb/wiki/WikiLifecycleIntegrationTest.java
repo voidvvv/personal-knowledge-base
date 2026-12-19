@@ -117,6 +117,37 @@ class WikiLifecycleIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void duplicateBlockIsQuarantinedAndOldReviewNeverRevives() {
+        UUID source = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO kb_document(id, category_id, source_type, title, status, file_name, storage_key, content_sha256)
+                VALUES (?, ?, 'UPLOAD', '接入规范', 'PENDING', 'manual.txt', ?, repeat('a', 64))
+                """, source, category, source.toString());
+        UUID original = chunk(source, 0, 0, SOURCE);
+        ready(source, 0);
+        var approved = writes.edit(category, new Edit(null, draft(original, "已发布", "接入基准")), WikiVectors.Vector.MISSING);
+        writes.decide(approved.page().id(), approved.version().version(), true);
+        var pending = writes.edit(category, new Edit(null, draft(original, "待审核", "接入基准")), WikiVectors.Vector.MISSING);
+        jdbc.update("DELETE FROM kb_chunk WHERE document_id = ?", source);
+        UUID next = chunk(source, 1, 0, SOURCE);
+        ready(source, 1);
+        assertThat(wiki.detail(approved.page().id()).sources().getFirst().chunkId()).isEqualTo(next);
+        assertThat(jdbc.queryForObject("SELECT old_chunk FROM wiki_file_mapping WHERE document_id = ?", UUID.class, source))
+                .isEqualTo(original);
+        assertThatThrownBy(() -> writes.decide(pending.page().id(), pending.version().version(), true))
+                .isInstanceOf(ApiException.class);
+        jdbc.update("DELETE FROM kb_chunk WHERE document_id = ?", source);
+        chunk(source, 2, 0, SOURCE);
+        chunk(source, 2, 1, SOURCE);
+        ready(source, 2);
+        assertThat(wiki.index(category)).isEmpty();
+        jdbc.update("DELETE FROM kb_chunk WHERE document_id = ?", source);
+        chunk(source, 3, 0, SOURCE);
+        ready(source, 3);
+        assertThat(wiki.index(category)).isEmpty();
+    }
+
+    @Test
     void reviewAndApprovalInvalidateEarlierConfirmation() {
         UUID document = document("WEB");
         UUID chunk = chunk(document, 0, 0, SOURCE);

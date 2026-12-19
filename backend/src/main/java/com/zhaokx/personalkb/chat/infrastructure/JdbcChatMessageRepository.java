@@ -85,6 +85,8 @@ public class JdbcChatMessageRepository implements ChatMessageRepository {
                     SELECT id, session_id, role, content, status, error_message, model,
                         prompt_tokens, completion_tokens, created_at, reply_to_message_id
                     FROM chat_message WHERE session_id = :sessionId
+                    AND NOT EXISTS (SELECT 1 FROM kb_chat_file_source s
+                        WHERE s.message_id = chat_message.id AND s.file_state <> 'CURRENT')
                     ORDER BY created_at DESC, id DESC LIMIT :limit
                 ) recent ORDER BY created_at ASC, id ASC
                 """)

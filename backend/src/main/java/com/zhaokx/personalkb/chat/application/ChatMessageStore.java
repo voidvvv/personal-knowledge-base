@@ -49,6 +49,7 @@ public class ChatMessageStore {
     @Transactional
     public void saveCompleteAnswer(UUID messageId, UUID sessionId, UUID replyToMessageId, String content,
             String model, ChatUsage usage, List<RetrievedChunk> sources) {
+        verifySources(sessionId, sources);
         ChatMessage answer = new ChatMessage(messageId, sessionId, MessageRole.ASSISTANT, content,
                 MessageStatus.COMPLETE, null, model,
                 usage == null ? null : usage.promptTokens(),
@@ -64,6 +65,16 @@ public class ChatMessageStore {
         messageRepository.insert(new ChatMessage(messageId, sessionId, MessageRole.ASSISTANT,
                 partialContent == null ? "" : partialContent, status, errorMessage, null, null, null,
                 null, replyToMessageId));
+    }
+
+    public void verifySources(UUID sessionId, List<RetrievedChunk> sources) {
+        var files = sources.stream()
+                .filter(source -> source.sourceType() == com.zhaokx.personalkb.document.domain.SourceType.UPLOAD)
+                .map(RetrievedChunk::chunkId).collect(java.util.stream.Collectors.toSet());
+        if (!files.isEmpty() && !citationRepository.canReadFiles(sessionId, files)) {
+            throw new com.zhaokx.personalkb.common.api.ApiException(
+                    com.zhaokx.personalkb.common.api.ErrorCode.NOT_FOUND, "文件引用已失效");
+        }
     }
 
     private static List<ChatCitation> toCitations(UUID messageId, List<RetrievedChunk> sources) {

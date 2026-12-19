@@ -18,8 +18,8 @@ public class JdbcChatCitationRepository implements ChatCitationRepository {
 
     private static final String SELECT_BASE = """
             SELECT message_id, rank, chunk_id, document_id, document_title, category_name,
-                chunk_index, content, similarity, source_type, recorded_at
-            FROM chat_citation
+                chunk_index, content, similarity, source_type, recorded_at, file_state, file_revision, file_category
+            FROM chat_citation LEFT JOIN kb_chat_file_source USING (message_id, rank)
             """;
 
     private static final String DELETED_DOCUMENT_TITLE = "已删除的备忘";
@@ -28,6 +28,25 @@ public class JdbcChatCitationRepository implements ChatCitationRepository {
 
     public JdbcChatCitationRepository(JdbcClient jdbcClient) {
         this.jdbcClient = jdbcClient;
+    }
+
+    @Override
+    public boolean canReadFiles(UUID sessionId, Set<UUID> chunks) {
+        if (chunks.isEmpty()) {
+            return true;
+        }
+        return jdbcClient.sql("""
+                WITH requested AS (
+                    SELECT k.id, k.document_id FROM kb_chunk k JOIN kb_document d ON d.id = k.document_id
+                    WHERE k.id IN (:ids) AND k.category_id = d.category_id AND k.ingest_revision = d.published_ingest_revision
+                    UNION ALL
+                    SELECT a.id, a.document_id FROM kb_file_chunk_archive a WHERE a.id IN (:ids)
+                )
+                SELECT r.id FROM requested r JOIN kb_document d ON d.id = r.document_id
+                JOIN chat_session_category b ON b.category_id = d.category_id
+                WHERE b.session_id = :session AND d.source_type = 'UPLOAD'
+                ORDER BY d.id FOR SHARE OF d,b
+                """).param("ids", chunks).param("session", sessionId).query(UUID.class).list().size() == chunks.size();
     }
 
     @Override
@@ -112,7 +131,9 @@ public class JdbcChatCitationRepository implements ChatCitationRepository {
                 rs.getString("content"),
                 rs.getFloat("similarity"),
                 rs.getString("source_type"),
-                rs.getTimestamp("recorded_at") == null ? null : rs.getTimestamp("recorded_at").toInstant());
+                rs.getTimestamp("recorded_at") == null ? null : rs.getTimestamp("recorded_at").toInstant(),
+                rs.getString("file_state"), rs.getObject("file_revision", Integer.class),
+                rs.getObject("file_category", UUID.class));
     }
 
     @Override

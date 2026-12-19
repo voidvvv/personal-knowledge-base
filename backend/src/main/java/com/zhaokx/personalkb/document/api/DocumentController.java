@@ -151,11 +151,12 @@ public class DocumentController {
     @GetMapping("/{id}/file")
     public ResponseEntity<byte[]> file(@PathVariable UUID id) {
         Document document = queryService.requireDocument(id);
-        byte[] content = queryService.fileOf(id);
+        byte[] content = queryService.fileOf(document);
         String downloadName = document.fileName() == null ? "file" : document.fileName();
         String encoded = URLEncoder.encode(downloadName, StandardCharsets.UTF_8).replace("+", "%20");
         String asciiFallback = "download." + (document.fileExtension() == null ? "bin" : document.fileExtension());
         return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         "attachment; filename=\"" + asciiFallback + "\"; filename*=UTF-8''" + encoded)
                 .contentType(document.mimeType() == null ? MediaType.APPLICATION_OCTET_STREAM

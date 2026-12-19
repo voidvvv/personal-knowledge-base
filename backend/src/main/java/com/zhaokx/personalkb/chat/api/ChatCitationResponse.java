@@ -20,25 +20,31 @@ public record ChatCitationResponse(
         boolean documentExists,
         String sourceType,
         java.time.Instant recordedAt,
-        boolean referenced) {
+        boolean referenced,
+        String fileState,
+        Integer fileRevision,
+        UUID fileCategory) {
 
     /** 消息引用：documentExists 按 kb_document 当前行是否还存在计算（F2）。 */
     public static ChatCitationResponse from(
             com.zhaokx.personalkb.chat.domain.ChatCitation citation,
             boolean documentExists, boolean referenced) {
+        boolean hidden = "UNAVAILABLE".equals(citation.fileState())
+                || (!documentExists && citation.fileState() != null);
         return new ChatCitationResponse(
                 citation.rank(),
                 citation.chunkId(),
                 citation.documentId(),
-                citation.documentTitle(),
-                citation.categoryName(),
+                hidden ? "文件引用已失效" : citation.documentTitle(),
+                hidden ? null : citation.categoryName(),
                 citation.chunkIndex(),
-                citation.content(),
+                hidden ? "" : citation.content(),
                 citation.similarity(),
-                documentExists,
+                documentExists && !hidden,
                 citation.sourceType(),
                 citation.recordedAt(),
-                referenced);
+                referenced, hidden ? "UNAVAILABLE" : citation.fileState(),
+                hidden ? null : citation.fileRevision(), hidden ? null : citation.fileCategory());
     }
 
     /** 兼容旧调用：默认按已引用（流式 sources 事件本身就是召回资料，不在这里判定）。 */

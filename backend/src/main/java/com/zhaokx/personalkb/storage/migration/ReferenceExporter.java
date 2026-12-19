@@ -31,6 +31,10 @@ public final class ReferenceExporter {
             SELECT storage_key, 'DOCUMENT' AS kind, file_size, content_sha256
             FROM kb_document WHERE storage_key IS NOT NULL
             UNION ALL
+            SELECT r.storage_key, 'DOCUMENT', r.file_size, r.content_sha256
+            FROM kb_file_revision r JOIN kb_document d ON d.id = r.document_id
+            WHERE r.storage_key IS NOT NULL AND r.revision <> d.current_revision
+            UNION ALL
             SELECT storage_key, 'MEMO_IMAGE' AS kind, byte_size, NULL::text
             FROM kb_memo_image WHERE storage_key IS NOT NULL
             ORDER BY storage_key

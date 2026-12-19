@@ -17,7 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** Rebuild the complete impact set inside the transaction that performs the destructive operation. */
 @Service
 public class ImpactService {
-    public record Item(UUID id, String title, int generation, String status) {}
+    public record Item(UUID id, String title, int generation, String status, int revisions) {}
     public record Version(UUID id, String title, int version, String state, boolean mixed, boolean current) {}
     public record Impact(String confirmation, String categoryName, List<Item> documents, List<Version> versions,
             int sessions, int citations, boolean allowed) {}
@@ -53,12 +53,18 @@ public class ImpactService {
             throw new ApiException(ErrorCode.BAD_REQUEST, "请选择其他有效知识库");
         }
         var items = jdbc.query("""
-                SELECT id, title, published_ingest_revision, status, version, content_sha256
+                SELECT id, title, published_ingest_revision, status, current_revision
                 FROM kb_document WHERE category_id = ? AND (? OR id = ?) ORDER BY id FOR UPDATE
                 """, (rs, n) -> new Item(rs.getObject(1, UUID.class), rs.getString(2),
-                rs.getInt(3), rs.getString(4)), library, category, id);
+                rs.getInt(3), rs.getString(4), rs.getInt(5)), library, category, id);
         if (!category && items.isEmpty()) {
             throw new ApiException(ErrorCode.DOCUMENT_STATE_CONFLICT, "文档已移动，请刷新");
+        }
+        if (Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM kb_file_attempt a JOIN kb_document d ON d.id = a.document_id
+                  WHERE d.category_id = ? AND (? OR d.id = ?) AND a.state = 'BUILDING')
+                """, Boolean.class, library, category, id))) {
+            throw new ApiException(ErrorCode.DOCUMENT_STATE_CONFLICT, "版本更新中，请稍后重试");
         }
         var versions = versions(library, category, id);
         var sessions = category ? jdbc.queryForList("""
@@ -69,7 +75,7 @@ public class ImpactService {
                 WHERE d.category_id = ? AND (? OR d.id = ?) ORDER BY c.message_id, c.rank FOR UPDATE OF c
                 """, library, category, id);
         var identities = jdbc.queryForList("""
-                SELECT id, version, content_sha256 FROM kb_document WHERE category_id = ? AND (? OR id = ?) ORDER BY id
+                SELECT id, version, content_sha256, current_revision FROM kb_document WHERE category_id = ? AND (? OR id = ?) ORDER BY id
                 """, library, category, id);
         boolean allowed = destination == null || (versions.isEmpty() && citations.isEmpty() && movable(id, destination));
         String confirmation = fingerprint(List.of(category, id, library, categoryName, String.valueOf(destination), target, allowed,
@@ -80,7 +86,9 @@ public class ImpactService {
     private boolean movable(UUID id, UUID destination) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM kb_document d WHERE d.id = ? AND d.source_type = 'UPLOAD'
-                  AND d.status = 'READY' AND NOT EXISTS (SELECT 1 FROM wiki_task t WHERE t.document_id = d.id)
+                  AND d.status = 'READY' AND d.current_revision = 1
+                  AND NOT EXISTS (SELECT 1 FROM kb_file_attempt a WHERE a.document_id = d.id)
+                  AND NOT EXISTS (SELECT 1 FROM wiki_task t WHERE t.document_id = d.id)
                   AND NOT EXISTS (SELECT 1 FROM wiki_evidence e WHERE e.document_id = d.id)
                   AND NOT EXISTS (SELECT 1 FROM kb_document target WHERE target.category_id = ?
                     AND target.source_type = 'UPLOAD' AND (target.file_name = d.file_name
@@ -97,7 +105,7 @@ public class ImpactService {
         // Only detached, ready files are movable. Existing vectors belong to the same model and bytes.
         jdbc.update("UPDATE kb_document SET category_id = ?, version = version + 1, updated_at = now() WHERE id = ?",
                 destination, id);
-        jdbc.update("UPDATE kb_chunk SET category_id = ? WHERE document_id = ?", destination, id);
+        jdbc.update("UPDATE kb_chunk SET category_id = ?, id = gen_random_uuid() WHERE document_id = ?", destination, id);
         jdbc.update("UPDATE kb_upload_copy_receipt SET document_id = NULL WHERE document_id = ?", id);
     }
 

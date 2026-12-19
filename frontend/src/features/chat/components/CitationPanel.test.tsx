@@ -32,6 +32,16 @@ describe('CitationPanel', () => {
     similarity: 0.82,
   }
 
+  it('keeps a historical citation off the current chunk route', async () => {
+    renderWithProviders(<CitationPanel citations={[{
+      ...citation, fileState: 'HISTORICAL', fileRevision: 1, fileCategory: 'fixture',
+    }]} />)
+    await userEvent.click(screen.getByText(/入职指南/))
+    expect(screen.getByRole('link', { name: '历史版本 V1' })).toHaveAttribute('href',
+      `/api/v1/documents/${citation.documentId}/revisions/1/file?categoryId=fixture`)
+    expect(screen.queryByTestId('citation-doc-link')).toBeNull()
+  })
+
   it("rendersNothing_withoutCitations", () => {
     renderWithProviders(<CitationPanel citations={[]} />)
     expect(screen.queryByTestId("citation-panel")).toBeNull()

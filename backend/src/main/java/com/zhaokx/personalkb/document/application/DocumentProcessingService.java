@@ -195,7 +195,7 @@ public class DocumentProcessingService {
         if (document.sourceType() != SourceType.MEMO) {
             documentTextRepository.upsert(document.id(), fullText);
         }
-        List<ChunkInsert> inserts = vectorize(document, drafts, claim);
+        List<ChunkInsert> inserts = vectorize(document, drafts, claim.ingestRevision(), () -> heartbeat(document.id(), claim));
         writeAtomically(document, claim, fullText.length(), inserts, fullText);
         log.info("文档 {} 处理完成：{} 字符，{} 切片", document.id(), fullText.length(), inserts.size());
     }
@@ -231,7 +231,7 @@ public class DocumentProcessingService {
             case WEB -> webPageContentStore.find(document.id()).orElseThrow(
                     () -> new DocumentParsingException(ErrorCode.INTERNAL_ERROR, "网页正文数据缺失，请重新采集"));
             case MEMO -> loadMemoParsed(document);
-            case UPLOAD -> parseWithTimeout(document, fileStorage.read(document.storageKey()));
+            case UPLOAD -> parseWithTimeout(document.fileExtension(), fileStorage.read(document.storageKey()));
         };
     }
 
@@ -246,10 +246,10 @@ public class DocumentProcessingService {
                 List.of(new ParsedBlock(BlockType.PARAGRAPH, text, 0)));
     }
 
-    private ParsedDocument parseWithTimeout(Document document, byte[] content) {
-        DocumentFileType fileType = DocumentFileType.fromExtension(document.fileExtension())
+    private ParsedDocument parseWithTimeout(String extension, byte[] content) {
+        DocumentFileType fileType = DocumentFileType.fromExtension(extension)
                 .orElseThrow(() -> new DocumentParsingException(ErrorCode.PARSE_UNSUPPORTED_FORMAT,
-                        "暂不支持的文件类型: " + document.fileExtension()));
+                        "暂不支持的文件类型: " + extension));
         Future<ParsedDocument> future = parseExecutor.submit(() -> parserRegistry.parse(fileType, content));
         try {
             return future.get(PARSE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
@@ -278,8 +278,23 @@ public class DocumentProcessingService {
         return text.toString();
     }
 
-    /** 批次向量：同一文档最多 EMBEDDING_CONCURRENCY 个批次并发；返回与 drafts 等长的写入载荷。 */
-    private List<ChunkInsert> vectorize(Document document, List<ChunkDraft> drafts, DocumentRepository.Claim claim) {
+    record Prepared(String text, List<ChunkInsert> chunks) {}
+
+    Prepared prepareRevision(Document document, byte[] content, String extension, int generation, Runnable renew) {
+        ParsedDocument parsed = parseWithTimeout(extension, content);
+        renew.run();
+        String text = renderFullText(parsed);
+        if (text.length() > PARSE_MAX_TOTAL_CHARS) {
+            throw new DocumentParsingException(ErrorCode.PARSE_TOO_LARGE, TOO_LARGE_MESSAGE);
+        }
+        List<ChunkDraft> drafts = splitter.split(parsed);
+        if (drafts.isEmpty()) {
+            throw new DocumentParsingException(ErrorCode.PARSE_NO_TEXT, NO_TEXT_MESSAGE);
+        }
+        return new Prepared(text, vectorize(document, drafts, generation, renew));
+    }
+
+    private List<ChunkInsert> vectorize(Document document, List<ChunkDraft> drafts, int generation, Runnable renew) {
         List<String> texts = drafts.stream().map(ChunkDraft::vectorizeText).toList();
         List<List<String>> batches = batchPlanner.plan(texts);
         ExecutorService batchExecutor = Executors.newFixedThreadPool(
@@ -297,13 +312,13 @@ public class DocumentProcessingService {
             int draftIndex = 0;
             for (int b = 0; b < batches.size(); b++) {
                 BatchResult result = awaitBatch(b, futures.get(b));
-                heartbeat(document.id(), claim);
+                renew.run();
                 List<String> batch = batches.get(b);
                 for (int j = 0; j < batch.size(); j++) {
                     ChunkDraft draft = drafts.get(draftIndex);
                     inserts.add(new ChunkInsert(UUID.randomUUID(), document.id(), document.categoryId(),
                             draftIndex, draft.headingPath(), draft.content(), draft.content().length(),
-                            result.model(), claim.ingestRevision(), result.vectors().get(j)));
+                            result.model(), generation, result.vectors().get(j)));
                     draftIndex++;
                 }
             }
@@ -350,12 +365,12 @@ public class DocumentProcessingService {
             }
             double sumSquares = 0.0;
             for (double value : vector) {
-                if (Double.isNaN(value)) {
+                if (!Double.isFinite(value)) {
                     throw new LlmException(ErrorCode.EMBEDDING_UPSTREAM_ERROR, RESPONSE_INVALID_MESSAGE);
                 }
                 sumSquares += value * value;
             }
-            if (sumSquares <= 0.0) {
+            if (!Double.isFinite(sumSquares) || sumSquares <= 0.0) {
                 throw new LlmException(ErrorCode.EMBEDDING_UPSTREAM_ERROR, RESPONSE_INVALID_MESSAGE);
             }
         }

@@ -143,7 +143,8 @@ class WikiWrites {
             Page page = store.getOrCreate(category, draft.slug());
             Vector vector = WikiValidation.markdown(draft).equals(WikiValidation.markdown(incoming.get(index)))
                     ? vectors.getOrDefault(incoming.get(index).slug(), Vector.MISSING) : Vector.MISSING;
-            Version resultVersion = insert(page, draft, "COMPILE", vector, sources, names, policy.autoPublish());
+            Version resultVersion = insert(page, draft, "COMPILE", vector, sources, names,
+                    policy.autoPublish() && !page.protectedPage() && !store.requiresRepair(page.id()));
             if ("PUBLISHED".equals(resultVersion.state())) {
                 names.add(draft.slug());
             }

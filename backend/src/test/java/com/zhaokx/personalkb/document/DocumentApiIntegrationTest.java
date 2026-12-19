@@ -12,6 +12,7 @@ import com.zhaokx.personalkb.document.application.IngestionWorker;
 import com.zhaokx.personalkb.document.domain.FileStorage;
 import com.zhaokx.personalkb.document.support.SampleFiles;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
@@ -27,6 +28,7 @@ import tools.jackson.databind.json.JsonMapper;
  * 覆盖：六种格式上传到 READY、切片与向量、失败场景拒收、同名重复上传、
  * 状态机约束、巡检恢复不重复切片、force 删除清理原始文件。
  */
+@org.springframework.test.context.TestPropertySource(properties = "app.revisions.enabled=true")
 class DocumentApiIntegrationTest extends AbstractIntegrationTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -182,6 +184,182 @@ class DocumentApiIntegrationTest extends AbstractIntegrationTest {
                         .file(new MockMultipartFile("file", "a.txt", "text/plain", SampleFiles.txt()))
                         .with(nextIp()))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void revisionFailurePublicationHistoryAndRecovery() throws Exception {
+        String category = createCategory("修订-" + UUID.randomUUID());
+        byte[] original = "OLD-2048".getBytes(StandardCharsets.UTF_8);
+        String id = upload(category, "manual.txt", original);
+        assertThat(awaitStatus(id, "READY")).isEqualTo("READY");
+        String path = BASE + "/" + id + "/revisions";
+        var v1 = perform(get(path).param("categoryId", category), 200).path("data").get(0);
+        String generation = v1.path("generation").asString();
+        perform(get(path).param("categoryId", UUID.randomUUID().toString()), 404);
+        String oldToken = impactToken(BASE + "/" + id);
+        var bad = revisionRequest(path, category, generation, "broken.pdf", SampleFiles.encryptedPdf());
+        perform(bad, 409);
+        assertThat(perform(get(path).param("categoryId", category), 200).path("data").size()).isOne();
+        assertThat(mockMvc.perform(get(BASE + "/" + id + "/file").with(nextIp())).andReturn()
+                .getResponse().getContentAsByteArray()).isEqualTo(original);
+        var same = revisionRequest(path, category, generation, "renamed.txt", original);
+        assertThat(perform(same, 200).path("data").path("state").asString()).isEqualTo("UNCHANGED");
+        var update = revisionRequest(path, category, generation, "manual.txt", "NEW-8192".getBytes(StandardCharsets.UTF_8));
+        assertThat(perform(update, 200).path("data").path("revision").asInt()).isEqualTo(2);
+        assertThat(perform(update, 200).path("data").path("revision").asInt()).isEqualTo(2);
+        perform(delete(BASE + "/" + id).param("confirmation", oldToken), 409);
+        var history = perform(get(path).param("categoryId", category), 200).path("data");
+        assertThat(history.size()).isEqualTo(2);
+        assertThat(mockMvc.perform(get(path + "/1/file").param("categoryId", category).with(nextIp()))
+                .andReturn().getResponse().getContentAsByteArray()).isEqualTo(original);
+        assertThat(jdbcClient.sql("SELECT content FROM kb_chunk WHERE document_id = ?").param(UUID.fromString(id))
+                .query(String.class).single()).contains("NEW-8192").doesNotContain("OLD-2048");
+        assertThat(jdbcClient.sql("SELECT content FROM kb_file_chunk_archive WHERE document_id = ?")
+                .param(UUID.fromString(id)).query(String.class).single()).contains("OLD-2048");
+        var restore = post(path + "/1/restore").param("categoryId", category).param("baseline", "2")
+                .param("generation", history.get(0).path("generation").asString())
+                .param("operation", UUID.randomUUID().toString());
+        assertThat(perform(restore, 200).path("data").path("revision").asInt()).isEqualTo(3);
+        assertThat(mockMvc.perform(get(BASE + "/" + id + "/file").with(nextIp())).andReturn()
+                .getResponse().getContentAsByteArray()).isEqualTo(original);
+        perform(delete(BASE + "/" + id).param("confirmation", impactToken(BASE + "/" + id)), 200);
+        perform(get(path).param("categoryId", category), 404);
+    }
+
+    private org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder revisionRequest(
+            String path, String category, String generation, String name, byte[] bytes) {
+        var request = multipart(path).file(new MockMultipartFile("file", name, "application/octet-stream", bytes));
+        request.param("categoryId", category).param("baseline", "1").param("generation", generation)
+                .param("operation", UUID.randomUUID().toString());
+        return request;
+    }
+
+    @Test
+    void citationsBindArchivedChunkAndDisappearOnRevocation() throws Exception {
+        String category = createCategory("引用-" + UUID.randomUUID());
+        String id = upload(category, "manual.txt", "OLD-2048".getBytes(StandardCharsets.UTF_8));
+        assertThat(awaitStatus(id, "READY")).isEqualTo("READY");
+        UUID session = UUID.randomUUID();
+        UUID message = UUID.randomUUID();
+        UUID owner = UUID.fromString(category);
+        UUID chunk = jdbcClient.sql("SELECT id FROM kb_chunk WHERE document_id = ?").param(UUID.fromString(id))
+                .query(UUID.class).single();
+        jdbcClient.sql("INSERT INTO chat_session(id,title) VALUES (?, 'test')").param(session).update();
+        jdbcClient.sql("INSERT INTO chat_session_category(session_id,category_id) VALUES (?,?)").params(session, owner).update();
+        jdbcClient.sql("INSERT INTO chat_message(id,session_id,role,content,status) VALUES (?,?,'ASSISTANT','OLD-2048','COMPLETE')")
+                .params(message, session).update();
+        jdbcClient.sql("""
+                INSERT INTO chat_citation(message_id,rank,chunk_id,document_id,document_title,chunk_index,content,similarity,source_type)
+                VALUES (?,1,?,?,'manual',0,'OLD-2048',1,'UPLOAD')
+                """).params(message, chunk, UUID.fromString(id)).update();
+        assertThat(citations.canReadFiles(session, java.util.Set.of(chunk))).isTrue();
+        assertThat(chat.getMessage(message).citations().getFirst().fileState()).isEqualTo("CURRENT");
+        String path = BASE + "/" + id + "/revisions";
+        var v1 = perform(get(path).param("categoryId", category), 200).path("data").get(0);
+        perform(revisionRequest(path, category, v1.path("generation").asString(), "manual.txt",
+                "NEW-8192".getBytes(StandardCharsets.UTF_8)), 200);
+        assertThat(citations.canReadFiles(session, java.util.Set.of(chunk))).isTrue();
+        var old = chat.getMessage(message).citations().getFirst();
+        assertThat(old.fileState()).isEqualTo("HISTORICAL");
+        assertThat(old.fileRevision()).isOne();
+        assertThat(old.content()).isEqualTo("OLD-2048");
+        jdbcClient.sql("DELETE FROM chat_session_category WHERE session_id = ?").param(session).update();
+        assertThat(citations.canReadFiles(session, java.util.Set.of(chunk))).isFalse();
+        assertThat(chat.getMessage(message).citations().getFirst().content()).isEmpty();
+        assertThat(chat.getMessage(message).content()).doesNotContain("OLD-2048");
+    }
+
+    @Autowired private com.zhaokx.personalkb.chat.application.ChatMessageQueryService chat;
+    @Autowired private com.zhaokx.personalkb.chat.domain.ChatCitationRepository citations;
+
+    @Test
+    void workerSqlAndBackendTopOneAgreeAfterSwitch() throws Exception {
+        String category = createCategory("召回-" + UUID.randomUUID());
+        String id = upload(category, "facts.txt", "OLD-2048".getBytes(StandardCharsets.UTF_8));
+        assertThat(awaitStatus(id, "READY")).isEqualTo("READY");
+        UUID doc = UUID.fromString(id);
+        UUID old = jdbcClient.sql("SELECT id FROM kb_chunk WHERE document_id = ?").param(doc).query(UUID.class).single();
+        String path = BASE + "/" + id + "/revisions";
+        var initial = perform(get(path).param("categoryId", category), 200).path("data").get(0);
+        perform(revisionRequest(path, category, initial.path("generation").asString(), "facts.txt",
+                "NEW-8192".getBytes(StandardCharsets.UTF_8)), 200);
+        UUID current = jdbcClient.sql("SELECT id FROM kb_chunk WHERE document_id = ?").param(doc).query(UUID.class).single();
+        assertThat(current).isNotEqualTo(old);
+        assertThat(chunks.findById(old)).isEmpty();
+        assertThat(chunks.loadVector(old)).isEmpty();
+        var now = java.time.Instant.now();
+        var query = new com.zhaokx.personalkb.document.domain.ChunkRepository.RetrievalQuery(
+                List.of(UUID.fromString(category)), chunks.loadVector(current).orElseThrow(), 1, -1, -1, null, now, now, null, null, 1);
+        assertThat(chunks.searchRelevant(query)).singleElement().satisfies(hit -> {
+            assertThat(hit.chunk().id()).isEqualTo(current);
+            assertThat(hit.chunk().content()).contains("NEW-8192");
+        });
+        String worker = java.nio.file.Files.readString(java.nio.file.Path.of("../mcp/src/retrieval.ts"));
+        String marker = "const CHUNK_SEARCH_SQL = `";
+        int start = worker.indexOf(marker) + marker.length();
+        String sql = worker.substring(start, worker.indexOf("`;", start)).replaceAll("[$]([0-9]+)", ":p$1");
+        String vector = jdbcClient.sql("SELECT embedding::text FROM kb_chunk WHERE id = ?").param(current)
+                .query(String.class).single();
+        var result = jdbcClient.sql(sql).param("p1", vector).param("p2", "{" + category + "}").param("p3", 1)
+                .param("p4", -1).param("p5", -1).param("p6", now.toString()).param("p7", null).param("p8", null)
+                .param("p9", now.toString()).param("p10", null).param("p11", null).param("p12", null)
+                .param("p13", false).param("p14", null).param("p15", null).query().singleRow();
+        assertThat(result.get("id")).isEqualTo(current);
+        assertThat(result.get("content")).isEqualTo("NEW-8192");
+    }
+
+    @Autowired private com.zhaokx.personalkb.document.domain.ChunkRepository chunks;
+
+    @Test
+    void abandonedCandidateExpiresAndCleanupPreservesPublishedObject() throws Exception {
+        String category = createCategory("恢复-" + UUID.randomUUID());
+        String id = upload(category, "manual.txt", SampleFiles.txt());
+        assertThat(awaitStatus(id, "READY")).isEqualTo("READY");
+        UUID doc = UUID.fromString(id);
+        String current = jdbcClient.sql("SELECT storage_key FROM kb_document WHERE id = ?").param(doc).query(String.class).single();
+        String orphan = UUID.randomUUID() + ".txt";
+        fileStorage.store(orphan, SampleFiles.txt());
+        jdbcClient.sql("""
+                INSERT INTO kb_file_attempt(document_id,request_id,category_id,baseline,generation,file_name,
+                  content_sha256,storage_key,state,expires_at)
+                VALUES (?,gen_random_uuid(),?,1,0,'manual.txt',repeat('a',64),?,'BUILDING',now()-interval '1 minute')
+                """).params(doc, UUID.fromString(category), orphan).update();
+        perform(get(BASE + "/" + id + "/delete-impact"), 409);
+        revisions.recover();
+        assertThat(jdbcClient.sql("SELECT state FROM kb_file_attempt WHERE document_id = ?").param(doc)
+                .query(String.class).single()).isEqualTo("FAILED");
+        assertThat(fileStorage.exists(orphan)).isTrue();
+        jdbcClient.sql("INSERT INTO kb_file_cleanup(storage_key, not_before) VALUES (?,now())").param(current).update();
+        jdbcClient.sql("UPDATE kb_file_cleanup SET not_before = now() WHERE storage_key = ?").param(orphan).update();
+        revisions.recover();
+        assertThat(fileStorage.exists(orphan)).isFalse();
+        assertThat(fileStorage.exists(current)).isTrue();
+        perform(get(BASE + "/" + id + "/delete-impact"), 200);
+    }
+
+    @Autowired private com.zhaokx.personalkb.document.application.FileRevisionService revisions;
+
+    @Test
+    void competingUpdatesPublishOneGeneration() throws Exception {
+        String category = createCategory("并发修订-" + UUID.randomUUID());
+        String id = upload(category, "manual.txt", SampleFiles.txt());
+        assertThat(awaitStatus(id, "READY")).isEqualTo("READY");
+        String path = BASE + "/" + id + "/revisions";
+        var v1 = perform(get(path).param("categoryId", category), 200).path("data").get(0);
+        String generation = v1.path("generation").asString();
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var gate = new java.util.concurrent.CyclicBarrier(2);
+            java.util.concurrent.Callable<Integer> replace = () -> {
+                var request = revisionRequest(path, category, generation, "manual.txt",
+                        UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8));
+                gate.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                return mockMvc.perform(request.with(nextIp())).andReturn().getResponse().getStatus();
+            };
+            var first = pool.submit(replace);
+            var second = pool.submit(replace);
+            assertThat(List.of(first.get(), second.get())).containsExactlyInAnyOrder(200, 409);
+        }
+        assertThat(perform(get(path).param("categoryId", category), 200).path("data").size()).isEqualTo(2);
     }
 
     @Test
@@ -449,7 +627,8 @@ class DocumentApiIntegrationTest extends AbstractIntegrationTest {
         String storageKey = jdbcClient.sql("SELECT storage_key FROM kb_document WHERE id = :id")
                 .param("id", UUID.fromString(documentId)).query(String.class).single();
         assertThat(fileStorage.exists(storageKey)).isTrue();
-        perform(delete("/api/v1/categories/" + categoryId + "?force=true").param("confirmation", impactToken("/api/v1/categories/" + categoryId)), 200);
+        perform(delete("/api/v1/categories/" + categoryId + "?force=true")
+                .param("confirmation", impactToken("/api/v1/categories/" + categoryId)), 200);
         assertThat(fileStorage.exists(storageKey)).isFalse();
     }
 
