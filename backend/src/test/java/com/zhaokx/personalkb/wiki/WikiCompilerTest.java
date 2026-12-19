@@ -23,6 +23,7 @@ class WikiCompilerTest {
         var oldPage = new CompilerPage("api", PageType.GUIDE, "接入", List.of(), "现用端口为 8080", List.of("需要核对新资料"));
         ChatGateway gateway = (request, listener) -> {
             assertThat(request.turns().getLast().content()).contains("现用端口为 8080", "需要核对新资料", "新端口为 9080");
+            assertThat(request.maxOutputTokens()).isEqualTo(8192);
             listener.onDelta(output(chunk.toString()));
             listener.onComplete(new ChatUsage(12, 18, "stop"));
         };
@@ -47,6 +48,55 @@ class WikiCompilerTest {
         try {
             assertThatThrownBy(() -> compiler.compile(List.of(source(UUID.randomUUID())), List.of(), null, () -> true))
                     .isInstanceOf(ApiException.class);
+        } finally {
+            compiler.stop();
+        }
+    }
+
+    @Test
+    void structuredCompilerReportsTruncatedOutputAsProtocolConflict() {
+        ChatGateway gateway = (request, listener) -> {
+            // Even parseable output must not be accepted after a length stop.
+            listener.onDelta("{\"pages\":[]}");
+            listener.onComplete(new ChatUsage(12, 8192, "length"));
+        };
+        WikiCompiler compiler = compiler(gateway);
+        try {
+            assertThatThrownBy(() -> compiler.compile(List.of(source(UUID.randomUUID())), List.of(), null, () -> true))
+                    .isInstanceOf(ApiException.class)
+                    .hasMessageContaining("长度上限");
+        } finally {
+            compiler.stop();
+        }
+    }
+
+    @Test
+    void structuredCompilerReportsIncompleteJsonWithoutAssumingTokenLimit() {
+        ChatGateway gateway = (request, listener) -> {
+            listener.onDelta("{\"pages\":[");
+            listener.onComplete(new ChatUsage(12, 18, "stop"));
+        };
+        WikiCompiler compiler = compiler(gateway);
+        try {
+            assertThatThrownBy(() -> compiler.compile(List.of(source(UUID.randomUUID())), List.of(), null, () -> true))
+                    .isInstanceOf(ApiException.class)
+                    .hasMessageContaining("JSON 不完整");
+        } finally {
+            compiler.stop();
+        }
+    }
+
+    @Test
+    void structuredCompilerReportsMalformedJsonWithoutIncludingResponse() {
+        WikiCompiler compiler = compiler((request, listener) -> {
+            listener.onDelta("{\"pages\":synthetic_marker}");
+            listener.onComplete(new ChatUsage(12, 18, "stop"));
+        });
+        try {
+            assertThatThrownBy(() -> compiler.compile(List.of(source(UUID.randomUUID())), List.of(), null, () -> true))
+                    .isInstanceOf(ApiException.class)
+                    .hasMessageContaining("未能解析为 JSON")
+                    .hasMessageNotContaining("synthetic_marker");
         } finally {
             compiler.stop();
         }

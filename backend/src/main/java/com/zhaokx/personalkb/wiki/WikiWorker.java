@@ -1,19 +1,21 @@
 package com.zhaokx.personalkb.wiki;
 
 import com.zhaokx.personalkb.common.api.ApiException;
+import com.zhaokx.personalkb.llm.LlmException;
 import com.zhaokx.personalkb.wiki.WikiTypes.Claim;
 import com.zhaokx.personalkb.wiki.WikiTypes.Compilation;
 import com.zhaokx.personalkb.wiki.WikiTypes.Source;
 import com.zhaokx.personalkb.wiki.WikiVectors.Vector;
 import jakarta.annotation.PreDestroy;
-import java.util.Map;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -72,10 +74,27 @@ class WikiWorker {
                     draft -> draft.slug(), draft -> vectors(claim, WikiValidation.markdown(draft))));
             writes.apply(claim, result, vectors);
         } catch (RuntimeException ex) {
-            String error = ex instanceof ApiException ? ex.getMessage() : "编译模型或存储调用失败，可重试";
             log.warn("Wiki 任务 {} 失败，类型 {}", claim.task().id(), ex.getClass().getSimpleName());
-            tasks.fail(claim, error);
+            tasks.fail(claim, failureMessage(ex));
         }
+    }
+
+    static String failureMessage(RuntimeException ex) {
+        if (ex instanceof ApiException) {
+            return ex.getMessage();
+        }
+        if (ex instanceof LlmException llm) {
+            return switch (llm.getErrorCode()) {
+                case LLM_TIMEOUT -> "Wiki 编译模型请求超时，请稍后重试";
+                case LLM_RATE_LIMITED -> "Wiki 编译模型请求过于频繁，请稍后重试";
+                case LLM_CONFIG_ERROR -> "Wiki 编译模型鉴权失败，请检查配置";
+                default -> "Wiki 编译模型调用失败，请稍后重试";
+            };
+        }
+        if (ex instanceof DataAccessException) {
+            return "Wiki 编译存储失败，可重试";
+        }
+        return "编译模型或存储调用失败，可重试";
     }
 
     private Vector vectors(Claim claim, String text) {

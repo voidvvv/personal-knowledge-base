@@ -270,7 +270,8 @@ public class DeepSeekChatAdapter implements ChatGateway {
         thinking.put("type", THINKING_DISABLED);
         payload.put("thinking", thinking);
         payload.put("temperature", properties.temperature());
-        payload.put("max_tokens", properties.maxOutputTokens());
+        payload.put("max_tokens",
+                request.maxOutputTokens() == null ? properties.maxOutputTokens() : request.maxOutputTokens());
         return payload;
     }
 

@@ -143,6 +143,33 @@ class DeepSeekChatAdapterTest {
     }
 
     @Test
+    void requestBody_overrideIsScopedToOneRequest() {
+        var adapter = adapter(mock(HttpClient.class));
+        var normal = request();
+        var wiki = new ChatRequest(normal.systemPrompt(), normal.turns(), 8192);
+        assertThat(adapter.buildPayload(wiki)).containsEntry("max_tokens", 8192);
+        assertThat(adapter.buildPayload(normal)).containsEntry("max_tokens", 2048);
+    }
+
+    @Test
+    void stream_preservesLengthStopAcrossFinalUsageChunk() throws Exception {
+        var client = clientReturning(response(200, """
+                data: {"choices":[{"delta":{"content":"{"}}]}
+
+                data: {"choices":[{"delta":{},"finish_reason":"length"}]}
+
+                data: {"choices":[],"usage":{"prompt_tokens":42,"completion_tokens":2048}}
+
+                data: [DONE]
+
+                """));
+        var listener = new RecordingListener();
+        adapter(client).stream(request(), listener);
+        assertThat(listener.completedUsage).isEqualTo(new ChatUsage(42, 2048, "length"));
+        assertThat(listener.error).isNull();
+    }
+
+    @Test
     void stream_forwardsDeltas_usage_andFinishReason() throws Exception {
         HttpClient client = clientReturning(response(200, sseBody("答案", "stop", 12, 34)));
         RecordingListener listener = new RecordingListener();
