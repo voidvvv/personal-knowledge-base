@@ -170,6 +170,13 @@ public class DocumentController {
         return ApiResponse.ok(impactService.preview(id, false, destination), requestId(request));
     }
 
+    @PostMapping("/{id}/move")
+    public ApiResponse<Void> move(@PathVariable UUID id, @RequestParam UUID destination,
+            @RequestParam(required = false) String confirmation, HttpServletRequest request) {
+        impactService.move(id, destination, confirmation);
+        return ApiResponse.ok(null, requestId(request));
+    }
+
     @DeleteMapping("/{id}")
     public ApiResponse<Void> delete(@PathVariable UUID id,
             @RequestParam(required = false) String confirmation, HttpServletRequest request) {

@@ -36,6 +36,8 @@ class WikiLifecycleIntegrationTest extends AbstractIntegrationTest {
     private static final String SOURCE = "🧭 项目规范：接入基准是 WIKI-CHECK-238。";
 
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private com.zhaokx.personalkb.document.application.ImpactService impacts;
+    @Autowired private com.zhaokx.personalkb.document.domain.DocumentRepository documents;
     @Autowired private WikiService wiki;
     @Autowired private WikiWrites writes;
     @Autowired private WikiTaskStore tasks;
@@ -112,6 +114,23 @@ class WikiLifecycleIntegrationTest extends AbstractIntegrationTest {
         jdbc.update("DELETE FROM kb_document WHERE id = ?", document);
         assertThatThrownBy(() -> wiki.history(page)).isInstanceOf(ApiException.class);
         assertThat(wiki.tasks(category)).isEmpty();
+    }
+
+    @Test
+    void reviewAndApprovalInvalidateEarlierConfirmation() {
+        UUID document = document("WEB");
+        UUID chunk = chunk(document, 0, 0, SOURCE);
+        ready(document, 0);
+        var initial = impacts.preview(document, false, null);
+        var review = writes.edit(category, new Edit(null, draft(chunk, "项目规范", "接入基准")), WikiVectors.Vector.MISSING);
+        assertThat(documents.wikiPageCounts(category, List.of(document))).containsEntry(document, 1L);
+        assertThat(documents.wikiPageCounts(UUID.randomUUID(), List.of(document))).isEmpty();
+        assertThatThrownBy(() -> impacts.delete(document, false, true, initial.confirmation())).isInstanceOf(ApiException.class);
+        var pending = impacts.preview(document, false, null);
+        assertThat(pending.versions()).singleElement().satisfies(v -> assertThat(v.state()).isEqualTo("REVIEW"));
+        writes.decide(review.page().id(), review.version().version(), true);
+        assertThatThrownBy(() -> impacts.delete(document, false, true, pending.confirmation())).isInstanceOf(ApiException.class);
+        assertThat(wiki.detail(review.page().id()).sources()).hasSize(1);
     }
 
     @Test

@@ -1,7 +1,9 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { moveDocument } from '@/features/document/api'
 import { fetchImpact } from '@/shared/api/impact'
 import { ImpactSummary } from '@/shared/components/ImpactSummary'
 import {GlassButton} from '@/components/liquid-glass'
-import { App, Button, Input, Select, Space, Table, Typography } from 'antd'
+import { App, Button, Input, Modal, Select, Space, Table, Typography } from 'antd'
 import { FileTextOutlined, ReloadOutlined } from '@/shared/icons'
 import { useCallback, useState } from 'react'
 import { useSearchParams } from 'react-router'
@@ -46,6 +48,39 @@ export default function DocumentsPage() {
   const [page, setPage] = useState(1)
   const params = { categoryId, status, keyword: keyword || undefined, page, limit: PAGE_SIZE }
   const query = useDocuments(params)
+  const cache = useQueryClient()
+  const [moving, setMoving] = useState<DocumentItem>()
+  const [destination, setDestination] = useState<string>()
+  const previewMove = async () => {
+    if (!moving || !destination) return
+    try {
+      const impact = await fetchImpact('documents', moving.id, destination)
+      setMoving(undefined)
+      if (!impact.allowed) {
+        modal.warning({
+          title: '暂不能移库',
+          content: <><p>存在关联引用、任务或目标库文件冲突。原资料保持不变。</p><ImpactSummary impact={impact} /></>,
+        })
+        return
+      }
+      modal.confirm({
+        title: '确认移入所选知识库？',
+        content: <><p>移库后，原知识库将无法再检索此资料。</p><ImpactSummary impact={impact} /></>,
+        okText: '确认移库', cancelText: '取消',
+        onOk: async () => {
+          try {
+            await moveDocument(moving.id, destination, impact.confirmation)
+            await cache.invalidateQueries()
+            message.success('已移库')
+          } catch (error) {
+            message.error(error instanceof Error ? error.message : '移库失败')
+          }
+        },
+      })
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '影响预览失败')
+    }
+  }
   const deleteMutation = useDeleteDocument()
   const retryMutation = useRetryDocument()
   const [uploadOpen, setUploadOpen] = useState(false)
@@ -139,6 +174,9 @@ export default function DocumentsPage() {
           {doc.status === 'FAILED' && (
             <Button type='link' size='small' className='kb-retry-link' onClick={() => void handleRetry(doc)}>{MESSAGES.documents.retryAction}</Button>
           )}
+          {doc.sourceType === 'UPLOAD' && doc.status === 'READY' && (
+            <Button type='link' size='small' onClick={() => { setDestination(undefined); setMoving(doc) }}>移库</Button>
+          )}
           <Button type='link' size='small' danger onClick={() => handleDelete(doc)}>{MESSAGES.documents.deleteAction}</Button>
         </Space>
       ),
@@ -194,6 +232,10 @@ export default function DocumentsPage() {
           onChange: setPage,
         }}
       />
+      <Modal open={!!moving} title={`移动「${moving?.title ?? ''}」`} onCancel={() => setMoving(undefined)}
+        okText="预览影响" onOk={() => void previewMove()} okButtonProps={{ disabled: !destination || destination === moving?.categoryId }}>
+        <CategorySingleSelect value={destination} onChange={setDestination} placeholder="选择目标知识库" />
+      </Modal>
       <UploadModal
         open={uploadOpen}
         defaultCategoryId={categoryId}

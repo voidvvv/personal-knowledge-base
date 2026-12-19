@@ -185,6 +185,29 @@ class DocumentApiIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void moveRequiresDestinationBoundPreviewAndRejectsConflicts() throws Exception {
+        String from = createCategory("来源-" + UUID.randomUUID());
+        String destination = createCategory("目标-" + UUID.randomUUID());
+        String id = upload(from, "a.txt", SampleFiles.txt());
+        assertThat(awaitStatus(id, "READY")).isEqualTo("READY");
+        String path = BASE + "/" + id;
+        JsonNode preview = perform(get(path + "/delete-impact").param("destination", destination), 200).path("data");
+        assertThat(preview.path("allowed").asBoolean()).isTrue();
+        perform(post(path + "/move").param("destination", destination), 409);
+        perform(post(path + "/move").param("destination", destination).param("confirmation", impactToken(path)), 409);
+        perform(post(path + "/move").param("destination", destination)
+                .param("confirmation", preview.path("confirmation").asString()), 200);
+        assertThat(perform(get(path), 200).path("data").path("categoryId").asString()).isEqualTo(destination);
+        assertThat(jdbcClient.sql("SELECT DISTINCT category_id FROM kb_chunk WHERE document_id = ?")
+                .param(UUID.fromString(id)).query(UUID.class).single()).isEqualTo(UUID.fromString(destination));
+        upload(from, "a.txt", SampleFiles.txt());
+        JsonNode blocked = perform(get(path + "/delete-impact").param("destination", from), 200).path("data");
+        assertThat(blocked.path("allowed").asBoolean()).isFalse();
+        perform(post(path + "/move").param("destination", from)
+                .param("confirmation", blocked.path("confirmation").asString()), 409);
+    }
+
+    @Test
     void requestKeyAndDestructiveConfirmationAreScoped() throws Exception {
         String category = createCategory("保护-" + UUID.randomUUID());
         String key = UUID.randomUUID().toString();

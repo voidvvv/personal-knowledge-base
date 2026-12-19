@@ -84,6 +84,11 @@ export async function uploadDocuments(categoryId: string, files: File[], copy?: 
   return request(uploadResultsSchema, API_PREFIX, { method: 'POST', body: form })
 }
 
+export async function moveDocument(id: string, destination: string, confirmation: string) {
+  const query = new URLSearchParams({ destination, confirmation })
+  await request(z.unknown(), `${API_PREFIX}/${id}/move?${query}`, { method: 'POST' })
+}
+
 export async function deleteDocument(id: string, confirmation?: string): Promise<void> {
   const query = confirmation ? '?confirmation=' + encodeURIComponent(confirmation) : ''
   await request(z.unknown(), `${API_PREFIX}/${id}${query}`, { method: 'DELETE' })

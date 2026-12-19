@@ -4,7 +4,7 @@ export function ImpactSummary({ impact }: { impact: Impact }) {
   return (
     <div style={{ overflowWrap: 'anywhere' }}>
       <strong>{impact.categoryName} · {impact.documents.length} 份资料 · {impact.versions.length} 个 Wiki 版本</strong>
-      <p>相关会话绑定 {impact.sessions} 个，历史引用 {impact.citations} 条。混合来源版本也将整体删除。</p>
+      <p>相关会话绑定 {impact.sessions} 个，历史引用 {impact.citations} 条。{impact.allowed && impact.versions.length > 0 && '混合来源版本也将整体删除。'}</p>
       <div style={{ maxHeight: '35dvh', overflowY: 'auto' }}>
         {impact.documents.map((doc) => <div key={doc.id}>{doc.title} · {doc.status} · 入库代 {doc.generation}</div>)}
         {impact.versions.map((version) => (

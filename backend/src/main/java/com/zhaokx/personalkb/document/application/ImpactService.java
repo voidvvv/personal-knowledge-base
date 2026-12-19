@@ -39,11 +39,17 @@ public class ImpactService {
     public Impact preview(UUID id, boolean category, UUID destination) {
         UUID library = category ? id : repository.findById(id)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "文档不存在")).categoryId();
-        repository.lockCategory(library);
+        if (destination == null) {
+            repository.lockCategory(library);
+        } else {
+            List.of(library, destination).stream().sorted().forEach(repository::lockCategory);
+        }
         String categoryName = jdbc.query("SELECT name FROM kb_category WHERE id = ? FOR UPDATE",
                 (rs, n) -> rs.getString(1), library).stream().findFirst()
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "知识库不存在"));
-        if (destination != null && (destination.equals(library) || !repository.categoryExists(destination))) {
+        String target = destination == null ? "" : jdbc.query("SELECT name FROM kb_category WHERE id = ? FOR UPDATE",
+                (rs, n) -> rs.getString(1), destination).stream().findFirst().orElse("");
+        if (destination != null && (destination.equals(library) || target.isEmpty())) {
             throw new ApiException(ErrorCode.BAD_REQUEST, "请选择其他有效知识库");
         }
         var items = jdbc.query("""
@@ -65,9 +71,34 @@ public class ImpactService {
         var identities = jdbc.queryForList("""
                 SELECT id, version, content_sha256 FROM kb_document WHERE category_id = ? AND (? OR id = ?) ORDER BY id
                 """, library, category, id);
-        String confirmation = fingerprint(List.of(category, id, library, categoryName, String.valueOf(destination),
+        boolean allowed = destination == null || (versions.isEmpty() && citations.isEmpty() && movable(id, destination));
+        String confirmation = fingerprint(List.of(category, id, library, categoryName, String.valueOf(destination), target, allowed,
                 items, identities, versions, sessions, citations).toString());
-        return new Impact(confirmation, categoryName, items, versions, sessions.size(), citations.size(), destination == null);
+        return new Impact(confirmation, categoryName, items, versions, sessions.size(), citations.size(), allowed);
+    }
+
+    private boolean movable(UUID id, UUID destination) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM kb_document d WHERE d.id = ? AND d.source_type = 'UPLOAD'
+                  AND d.status = 'READY' AND NOT EXISTS (SELECT 1 FROM wiki_task t WHERE t.document_id = d.id)
+                  AND NOT EXISTS (SELECT 1 FROM wiki_evidence e WHERE e.document_id = d.id)
+                  AND NOT EXISTS (SELECT 1 FROM kb_document target WHERE target.category_id = ?
+                    AND target.source_type = 'UPLOAD' AND (target.file_name = d.file_name
+                      OR target.content_sha256 = d.content_sha256)))
+                """, Boolean.class, id, destination));
+    }
+
+    @Transactional
+    public void move(UUID id, UUID destination, String confirmation) {
+        Impact impact = preview(id, false, destination);
+        if (destination == null || !impact.allowed() || !impact.confirmation().equals(confirmation)) {
+            throw new ApiException(ErrorCode.DOCUMENT_STATE_CONFLICT, "存在引用、任务、目标冲突或影响已变化，暂不能移库");
+        }
+        // Only detached, ready files are movable. Existing vectors belong to the same model and bytes.
+        jdbc.update("UPDATE kb_document SET category_id = ?, version = version + 1, updated_at = now() WHERE id = ?",
+                destination, id);
+        jdbc.update("UPDATE kb_chunk SET category_id = ? WHERE document_id = ?", destination, id);
+        jdbc.update("UPDATE kb_upload_copy_receipt SET document_id = NULL WHERE document_id = ?", id);
     }
 
     private List<Version> versions(UUID library, boolean category, UUID id) {
