@@ -71,6 +71,7 @@ export interface ChatStreamHandlers {
   onDelta: (text: string, messageId: string | null) => void
   onDone: (usage: ChatUsage | null) => void
   onError: (message: string) => void
+  onRevoked?: () => void
 }
 
 /** 事件 data 是单行 JSON；解析失败按 null 处理（协议容错，后续按分支忽略）。 */
@@ -231,6 +232,7 @@ export async function streamChat(
       } else if (event.event === 'done') {
         handlers.onDone(toUsage(record?.usage))
       } else if (event.event === 'error') {
+        if (record?.code === 'FILE_SOURCE_REVOKED') handlers.onRevoked?.()
         handlers.onError(typeof record?.message === 'string' ? record.message : '对话失败')
       }
     },

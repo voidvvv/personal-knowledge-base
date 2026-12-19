@@ -21,6 +21,7 @@ class ErrorCodeTest {
         m.put("BAD_REQUEST", 400);
         m.put("ORIGIN_REJECTED", 403);
         m.put("NOT_FOUND", 404);
+        m.put("FILE_SOURCE_REVOKED", 403);
         m.put("METHOD_NOT_ALLOWED", 405);
 
         m.put("CATEGORY_NAME_DUPLICATE", 409);

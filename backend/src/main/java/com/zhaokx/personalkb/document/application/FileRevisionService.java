@@ -325,11 +325,15 @@ public class FileRevisionService {
 
     private void fail(Job job) {
         jdbc.update("""
-                WITH failed AS (
-                    UPDATE kb_file_attempt SET state = 'FAILED' WHERE document_id = ? AND request_id = ?
-                    AND state = 'BUILDING' AND lease = ? RETURNING storage_key
-                ) INSERT INTO kb_file_cleanup(storage_key) SELECT storage_key FROM failed ON CONFLICT DO NOTHING
+                UPDATE kb_file_attempt SET state = 'FAILED' WHERE document_id = ? AND request_id = ?
+                    AND state = 'BUILDING' AND lease = ?
                 """, job.base().document(), job.base().request(), job.lease());
+        // A late PUT can return after cancellation and after the first cleanup ran.
+        jdbc.update("""
+                INSERT INTO kb_file_cleanup(storage_key) SELECT CAST(? AS text)
+                WHERE NOT EXISTS (SELECT 1 FROM kb_file_attempt WHERE storage_key = ? AND state IN ('BUILDING','PUBLISHED'))
+                ON CONFLICT DO NOTHING
+                """, job.key(), job.key());
     }
 
     private record Claim(Base base, String name, String digest, String key, UUID lease) {}
@@ -379,18 +383,23 @@ public class FileRevisionService {
                 ) INSERT INTO kb_file_cleanup(storage_key) SELECT storage_key FROM failed ON CONFLICT DO NOTHING
                 """);
         for (String key : jdbc.queryForList("""
+                WITH due AS (
                 SELECT storage_key FROM kb_file_cleanup c WHERE not_before <= now()
                 AND NOT EXISTS (SELECT 1 FROM kb_document d WHERE d.storage_key = c.storage_key)
                 AND NOT EXISTS (SELECT 1 FROM kb_file_revision r WHERE r.storage_key = c.storage_key)
                 AND NOT EXISTS (SELECT 1 FROM kb_memo_image i WHERE i.storage_key = c.storage_key)
                 AND NOT EXISTS (SELECT 1 FROM kb_file_attempt a WHERE a.storage_key = c.storage_key AND a.state = 'BUILDING')
-                LIMIT 100
+                ORDER BY c.not_before, c.storage_key LIMIT 100 FOR UPDATE SKIP LOCKED
+                )
+                UPDATE kb_file_cleanup c SET not_before = now() + interval '1 hour'
+                FROM due WHERE c.storage_key = due.storage_key RETURNING c.storage_key
                 """, String.class)) {
             try {
                 storage.delete(key);
                 jdbc.update("DELETE FROM kb_file_cleanup WHERE storage_key = ?", key);
             } catch (RuntimeException ex) {
-                jdbc.update("UPDATE kb_file_cleanup SET not_before = now() + interval '1 hour' WHERE storage_key = ?", key);
+                org.slf4j.LoggerFactory.getLogger(FileRevisionService.class).warn("修订对象清理失败，一小时后重试 type={}",
+                        ex.getClass().getSimpleName());
             }
         }
     }

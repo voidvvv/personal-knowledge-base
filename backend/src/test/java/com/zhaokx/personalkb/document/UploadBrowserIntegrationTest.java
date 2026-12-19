@@ -13,7 +13,8 @@ import org.springframework.test.context.ActiveProfiles;
 
 @EnabledIfSystemProperty(named = "pkb.browser", matches = "true")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.DEFINED_PORT, properties = {
-        "app.revisions.enabled=true", "server.address=127.0.0.1", "server.port=8087", "app.storage.type=local",
+        "app.revisions.dispatch-delay=3600000", "app.revisions.enabled=true",
+        "server.address=127.0.0.1", "server.port=8087", "app.storage.type=local",
         "app.cors.allowed-origins=http://127.0.0.1:5179", "app.storage.local-dir=target/browser-uploads",
         "app.rate-limit.ingest-per-minute=100", "app.rate-limit.default-per-minute=600"
 })

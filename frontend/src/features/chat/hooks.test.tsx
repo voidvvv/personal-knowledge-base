@@ -38,6 +38,21 @@ describe('useChatSession', () => {
     useChatStore.getState().reset()
   })
 
+  it('撤权清除本地回答和来源并阻止迟到片段', async () => {
+    streamMock.mockImplementationOnce(async (_, handlers) => {
+      handlers.onSources([{ documentId: 'doc', content: '原文' }], null)
+      handlers.onDelta('敏感片段', 'answer')
+      handlers.onRevoked()
+      handlers.onDelta('迟到片段', 'answer')
+      handlers.onError('其他错误')
+    })
+    const { result } = renderHook(() => useChatSession(['A']))
+    await act(async () => { await result.current.send('问题') })
+    expect(useChatStore.getState().messages).toEqual([])
+    expect(useChatStore.getState().error).toContain('已失效')
+    expect(useChatStore.getState().isStreaming).toBe(false)
+  })
+
   it.each(['迟到成功', '迟到失败', '删除失败'])('停止建会话后立即重发，%s不影响新流', async outcome => {
     const old = deferred<Awaited<ReturnType<typeof createSession>>>()
     const cleanup = deferred<undefined>()

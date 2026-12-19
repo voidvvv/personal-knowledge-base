@@ -104,6 +104,26 @@ describe('streamChat dispatches 7.7 events', () => {
     expect(errors).toEqual(['对话模型服务暂时不可用'])
   })
 
+  it('撤权事件先清理本地片段再通知错误', async () => {
+    const errors: string[] = []
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(sseResponse([
+      'event: error\n',
+      'data: {"code":"FILE_SOURCE_REVOKED","message":"引用已失效"}\n\n',
+    ])))
+    await streamChat(
+      { sessionId: 's1', question: 'q' },
+      {
+        onSources: () => undefined,
+        onDelta: () => undefined,
+        onDone: () => undefined,
+        onRevoked: () => errors.push('清理'),
+        onError: (message) => errors.push(message),
+      },
+      new AbortController().signal,
+    )
+    expect(errors).toEqual(['清理', '引用已失效'])
+  })
+
   it('errorEvent_nonJsonData_fallsBackToDefaultMessage', async () => {
     const errors: string[] = []
     vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(sseResponse([

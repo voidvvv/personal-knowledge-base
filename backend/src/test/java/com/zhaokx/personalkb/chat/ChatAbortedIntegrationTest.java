@@ -74,6 +74,7 @@ class ChatAbortedIntegrationTest extends ChatIntegrationBase {
             chatGateway.extraDelta = null;
         }
         assertThat(sink.deltas).containsExactly("第一段");
+        assertThat(sink.failure).isEqualTo(ErrorCode.FILE_SOURCE_REVOKED);
         assertThat(jdbc.sql("SELECT content FROM chat_message WHERE session_id = ? AND role = 'ASSISTANT' AND status = 'ERROR'")
                 .param(id).query(String.class).single()).isEmpty();
     }
@@ -85,6 +86,7 @@ class ChatAbortedIntegrationTest extends ChatIntegrationBase {
         final AtomicBoolean disconnected = new AtomicBoolean(false);
         volatile Runnable abortAction;
         Runnable onFirstDelta;
+        ErrorCode failure;
         final List<String> deltas = new java.util.ArrayList<>();
 
         @Override
@@ -106,6 +108,7 @@ class ChatAbortedIntegrationTest extends ChatIntegrationBase {
 
         @Override
         public void sendError(ErrorCode code, String message, String requestId) {
+            failure = code;
         }
 
         @Override

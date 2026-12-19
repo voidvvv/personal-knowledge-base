@@ -65,8 +65,24 @@ try {
     await page.getByText('确认移库', { exact: true }).click()
     expect((await moved).status()).toBe(200)
     const movedCategory = (await target.json()).data.id
+    const movedPath = new URL((await moved).url()).pathname.replace(/\/move$/, '/revisions')
+    const history = await page.request.get(movedPath + '?categoryId=' + movedCategory)
+    expect(history.status()).toBe(200)
+    const baseline = (await history.json()).data[0]
+    const params = new URLSearchParams({
+      categoryId: movedCategory, operation: randomUUID(), baseline: '1', generation: String(baseline.generation), deferred: 'true',
+    })
+    const queued = await page.request.post(movedPath + '?' + params, {
+      multipart: { file: { name: 'queued.txt', mimeType: 'text/plain', buffer: Buffer.from('CANCEL-777') } },
+    })
+    expect((await queued.json()).data.state).toBe('BUILDING')
     await page.goto('/documents?category=' + movedCategory)
     await page.getByRole('button', { name: /查\s*看/ }).click()
+    await expect(page.getByText('当前生效 V1')).toBeVisible()
+    const cancelled = page.waitForResponse(r => r.request().method() === 'POST' && r.url().includes('/cancel?'))
+    await page.getByRole('button', { name: '取消基于 V1 的更新' }).click()
+    expect((await cancelled).status()).toBe(200)
+    await expect(page.getByRole('button', { name: '取消基于 V1 的更新' })).toHaveCount(0)
     await expect(page.getByText('当前生效 V1')).toBeVisible()
     await page.getByLabel('上传新版本', { exact: true }).setInputFiles({
       name: 'fresh.txt', mimeType: 'text/plain', buffer: Buffer.from('REPLACED-777'),

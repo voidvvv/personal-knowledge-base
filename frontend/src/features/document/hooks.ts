@@ -11,6 +11,7 @@ import {
   type DocumentListParams,
 } from './api'
 import type { Page } from '@/shared/api/schemas'
+import { evictFileData } from './evictFileData'
 import type { DocumentItem } from './schemas'
 
 /**
@@ -107,7 +108,8 @@ export function useDeleteDocument() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ id, confirmation }: { id: string; confirmation: string }) => deleteDocument(id, confirmation),
-    onSuccess: () => {
+    onSuccess: (_, { id }) => {
+      evictFileData(queryClient, id)
       queryClient.invalidateQueries({ queryKey: [DOCUMENTS_KEY] })
       queryClient.invalidateQueries({ queryKey: ['document'] })
     },

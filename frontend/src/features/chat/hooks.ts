@@ -58,6 +58,12 @@ export function useChatSession(selectedCategoryIds: string[]) {
             if (controller.signal.aborted) return
             store.finishAssistant(assistantId, usage)
           },
+          onRevoked: () => {
+            if (controller.signal.aborted) return
+            controller.abort()
+            store.reset()
+            store.setError('文件引用已失效，已清除临时回答')
+          },
           onError: (message) => {
             if (controller.signal.aborted) return
             store.failAssistant(assistantId, message)

@@ -110,6 +110,35 @@ class RevisionRecoveryIntegrationTest extends AbstractIntegrationTest {
         }
     }
 
+    @Test
+    void sameBytesColdAndWarmProduceIdenticalAllVectors() {
+        var inputs = new java.util.concurrent.atomic.AtomicInteger();
+        doAnswer(call -> {
+            inputs.addAndGet(((List<?>) call.getArgument(0)).size());
+            return call.callRealMethod();
+        }).when(model).embed(org.mockito.ArgumentMatchers.anyList());
+        String prefix = "unchanged ".repeat(260);
+        byte[] target = (prefix + "new tail").getBytes();
+        service.replace(base, "manual.txt", (prefix + "old tail").getBytes());
+        inputs.set(0);
+        service.replace(new Base(doc, library, 2, 1, UUID.randomUUID()), "manual.txt", target);
+        int warm = inputs.get();
+        var expected = vectors();
+        service.replace(new Base(doc, library, 3, 2, UUID.randomUUID()), "manual.txt", (prefix + "old tail").getBytes());
+        jdbc.update("UPDATE kb_file_revision SET vector_pipeline = NULL WHERE document_id = ? AND revision = 4", doc);
+        inputs.set(0);
+        service.replace(new Base(doc, library, 4, 3, UUID.randomUUID()), "manual.txt", target);
+        assertThat(vectors()).containsExactlyElementsOf(expected);
+        assertThat(inputs.get()).isEqualTo(expected.size()).isGreaterThan(warm);
+    }
+
+    private List<String> vectors() {
+        return jdbc.queryForList("""
+                SELECT json_build_array(chunk_index, heading_path, content, embedding_model, embedding::text)::text
+                FROM kb_chunk WHERE document_id = ? ORDER BY chunk_index
+                """, String.class, doc);
+    }
+
     @BeforeEach
     void seed() {
         byte[] bytes = "Original manual".getBytes();
@@ -221,6 +250,23 @@ class RevisionRecoveryIntegrationTest extends AbstractIntegrationTest {
         assertThat(service.download(doc, library, 2)).isEqualTo("another text".getBytes());
         assertThat(jdbc.queryForObject("SELECT state FROM kb_file_attempt WHERE document_id=?", String.class, doc))
                 .isEqualTo("PUBLISHED");
+    }
+
+    @Test
+    void missingDeferredObjectStopsAfterThreeClaims() {
+        service.replace(base, "manual.txt", "missing".getBytes(), true);
+        String key = jdbc.queryForObject("SELECT storage_key FROM kb_file_attempt WHERE document_id=?", String.class, doc);
+        storage.delete(key);
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            service.dispatch();
+            assertThat(jdbc.queryForObject("SELECT claims FROM kb_file_attempt WHERE document_id=?", Integer.class, doc))
+                    .isEqualTo(attempt);
+            expire();
+            service.recover();
+        }
+        assertThat(service.pending(doc, library)).isEmpty();
+        assertThat(service.replace(base, "manual.txt", "missing".getBytes()).state()).isEqualTo("FAILED");
+        assertThat(service.download(doc, library, 1)).isEqualTo("Original manual".getBytes());
     }
 
     @Test

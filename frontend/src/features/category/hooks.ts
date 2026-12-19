@@ -1,3 +1,4 @@
+import { evictFileData } from '@/features/document/evictFileData'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   createCategory,
@@ -46,6 +47,9 @@ export function useDeleteCategory() {
   return useMutation({
     mutationFn: (args: { id: string; force: boolean; confirmation?: string }) =>
       args.force ? deleteCategory(args.id, true, args.confirmation) : deleteCategory(args.id, false),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [CATEGORIES_KEY] }),
+    onSuccess: (_, args) => {
+      if (args.force) evictFileData(queryClient)
+      return queryClient.invalidateQueries({ queryKey: [CATEGORIES_KEY] })
+    },
   })
 }

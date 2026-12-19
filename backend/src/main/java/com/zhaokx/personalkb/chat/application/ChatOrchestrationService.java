@@ -155,9 +155,10 @@ public class ChatOrchestrationService {
     private void finishFailure(UUID assistantId, UUID sessionId, UUID replyToMessageId, String partialContent,
             List<RetrievedChunk> sources, ErrorCode code, String userMessage, ChatSink sink, String requestId) {
         if (sink.isActive()) {
-            messageStore.saveFailedAnswer(assistantId, sessionId, replyToMessageId, partialContent,
+            boolean readable = messageStore.saveFailedAnswer(assistantId, sessionId, replyToMessageId, partialContent,
                     MessageStatus.ERROR, userMessage, sources);
-            sink.sendError(code, userMessage, requestId);
+            sink.sendError(readable ? code : ErrorCode.FILE_SOURCE_REVOKED,
+                    readable ? userMessage : "文件引用已失效，已清除临时回答", requestId);
         } else {
             messageStore.saveFailedAnswer(assistantId, sessionId, replyToMessageId, partialContent,
                     MessageStatus.ABORTED, null, sources);
