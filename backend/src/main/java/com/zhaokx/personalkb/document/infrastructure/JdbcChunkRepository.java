@@ -27,7 +27,8 @@ public class JdbcChunkRepository implements ChunkRepository {
                    k.content, k.char_count, k.embedding_model,
                    d.embedding_dimensions AS embedding_dimensions, k.created_at
             FROM kb_chunk k
-            JOIN kb_document d ON d.id = k.document_id AND d.category_id = k.category_id AND d.published_ingest_revision = k.ingest_revision
+            JOIN kb_document d ON d.id = k.document_id AND d.alias_of IS NULL AND d.category_id = k.category_id
+                AND d.published_ingest_revision = k.ingest_revision
             """;
 
     /** /similar 不设相似度阈值（7.5 只说"同一知识库内最相似"）；-1 兼容 mock 网关的随机向量（余弦可能为负）。 */
@@ -87,7 +88,7 @@ public class JdbcChunkRepository implements ChunkRepository {
 
     @Override
     public long countByDocument(UUID documentId, String contentPattern) {
-        Long count = jdbcClient.sql("SELECT COUNT(*) FROM kb_chunk k JOIN kb_document d ON d.id = k.document_id"
+        Long count = jdbcClient.sql("SELECT COUNT(*) FROM kb_chunk k JOIN kb_document d ON d.id = k.document_id AND d.alias_of IS NULL"
                         + " AND d.category_id = k.category_id AND d.published_ingest_revision = k.ingest_revision"
                         + " WHERE k.document_id = :documentId"
                         + (contentPattern == null ? "" : " AND content ILIKE :contentPattern"))
@@ -114,7 +115,7 @@ public class JdbcChunkRepository implements ChunkRepository {
 
     @Override
     public Optional<double[]> loadVector(UUID chunkId) {
-        return jdbcClient.sql("SELECT k.embedding FROM kb_chunk k JOIN kb_document d ON d.id = k.document_id"
+        return jdbcClient.sql("SELECT k.embedding FROM kb_chunk k JOIN kb_document d ON d.id = k.document_id AND d.alias_of IS NULL"
                         + " AND d.category_id = k.category_id AND d.published_ingest_revision = k.ingest_revision WHERE k.id = :id")
                 .param("id", chunkId)
                 .query((rs, rowNum) -> parseVector(rs.getString("embedding")))
@@ -139,7 +140,7 @@ public class JdbcChunkRepository implements ChunkRepository {
                                    d.created_at AS recorded_at,
                                    1 - (k.embedding <=> CAST(:queryVector AS vector)) AS similarity%s
                             FROM kb_chunk k
-                            JOIN kb_document d ON d.id = k.document_id AND d.category_id = k.category_id
+                            JOIN kb_document d ON d.id = k.document_id AND d.alias_of IS NULL AND d.category_id = k.category_id
                             JOIN kb_category c ON c.id = k.category_id
                             LEFT JOIN kb_memo m ON m.document_id = d.id
                             WHERE k.category_id = ANY(CAST(:categoryIds AS uuid[]))%s%s%s
@@ -386,7 +387,7 @@ public class JdbcChunkRepository implements ChunkRepository {
                                        AS memo_occurred_at,
                                    1 - (k.embedding <=> CAST(:queryVector AS vector)) AS similarity
                             FROM kb_chunk k
-                            JOIN kb_document d ON d.id = k.document_id AND d.category_id = k.category_id
+                            JOIN kb_document d ON d.id = k.document_id AND d.alias_of IS NULL AND d.category_id = k.category_id
                             JOIN kb_category c ON c.id = k.category_id
                             LEFT JOIN kb_memo m ON m.document_id = d.id
                             WHERE k.category_id = ANY(CAST(:categoryIds AS uuid[]))

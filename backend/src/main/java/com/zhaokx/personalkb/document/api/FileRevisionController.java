@@ -3,6 +3,7 @@ package com.zhaokx.personalkb.document.api;
 import com.zhaokx.personalkb.common.api.ApiResponse;
 import com.zhaokx.personalkb.common.web.RequestIdFilter;
 import com.zhaokx.personalkb.document.application.FileRevisionService;
+import com.zhaokx.personalkb.document.application.FileAliasService;
 import com.zhaokx.personalkb.document.application.FileRevisionService.Base;
 import com.zhaokx.personalkb.document.application.FileRevisionService.Result;
 import com.zhaokx.personalkb.document.application.FileRevisionService.Snapshot;
@@ -28,8 +29,25 @@ import org.springframework.web.multipart.MultipartFile;
 public class FileRevisionController {
     private final FileRevisionService revisions;
 
-    public FileRevisionController(FileRevisionService revisions) {
+    private final FileAliasService aliases;
+
+    public FileRevisionController(FileRevisionService revisions, FileAliasService aliases) {
+        this.aliases = aliases;
         this.revisions = revisions;
+    }
+
+    @GetMapping("/copies")
+    public ApiResponse<List<FileAliasService.Choice>> copies(@PathVariable UUID id,
+            @RequestParam UUID categoryId, HttpServletRequest request) {
+        return ApiResponse.ok(aliases.choices(id, categoryId), requestId(request));
+    }
+
+    @PostMapping("/copies/{secondary}")
+    public ApiResponse<Void> confirm(@PathVariable UUID id, @PathVariable UUID secondary,
+            @RequestParam UUID categoryId, @RequestParam boolean merge, @RequestParam String confirmation,
+            HttpServletRequest request) {
+        aliases.confirm(id, secondary, categoryId, merge, confirmation);
+        return ApiResponse.ok(null, requestId(request));
     }
 
     @GetMapping
@@ -51,6 +69,12 @@ public class FileRevisionController {
         return ResponseEntity.ok().header(HttpHeaders.CONTENT_DISPOSITION, "attachment")
                 .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
                 .contentType(MediaType.APPLICATION_OCTET_STREAM).body(revisions.download(id, categoryId, revision));
+    }
+
+    @GetMapping("/{revision}/compare")
+    public ApiResponse<List<FileRevisionService.Difference>> compare(@PathVariable UUID id,
+            @PathVariable int revision, @RequestParam int baseline, @RequestParam UUID categoryId, HttpServletRequest request) {
+        return ApiResponse.ok(revisions.compare(id, categoryId, revision, baseline), requestId(request));
     }
 
     @PostMapping("/{revision}/restore")

@@ -260,6 +260,11 @@ class DocumentApiIntegrationTest extends AbstractIntegrationTest {
                 "NEW-8192".getBytes(StandardCharsets.UTF_8)), 200);
         assertThat(citations.canReadFiles(session, java.util.Set.of(chunk))).isTrue();
         var old = chat.getMessage(message).citations().getFirst();
+        var changes = revisions.compare(UUID.fromString(id), owner, 1, 2);
+        assertThat(changes).singleElement().satisfies(diff -> {
+            assertThat(diff.before()).contains("OLD-2048");
+            assertThat(diff.after()).contains("NEW-8192");
+        });
         assertThat(old.fileState()).isEqualTo("HISTORICAL");
         assertThat(old.fileRevision()).isOne();
         assertThat(old.content()).isEqualTo("OLD-2048");
@@ -338,6 +343,38 @@ class DocumentApiIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Autowired private com.zhaokx.personalkb.document.application.FileRevisionService revisions;
+
+    @Test
+    void explicitConsolidationHidesOnlySelectedCopyAndCanBeUndone() throws Exception {
+        String category = createCategory("副本-" + UUID.randomUUID());
+        String primary = upload(category, "main.txt", SampleFiles.txt());
+        var match = submitFile(category, "copy.txt", SampleFiles.txt(), null, null);
+        var copy = submitFile(category, "copy.txt", SampleFiles.txt(), UUID.randomUUID().toString(),
+                match.path("copyBaseline").asString());
+        String secondary = copy.path("documentId").asString();
+        assertThat(awaitStatus(primary, "READY")).isEqualTo("READY");
+        assertThat(awaitStatus(secondary, "READY")).isEqualTo("READY");
+        String choices = BASE + "/" + primary + "/revisions/copies";
+        var candidate = perform(get(choices).param("categoryId", category), 200).path("data").get(0);
+        assertThat(candidate.path("id").asString()).isEqualTo(secondary);
+        String operation = choices + "/" + secondary;
+        var merge = post(operation).param("categoryId", category).param("merge", "true")
+                .param("confirmation", candidate.path("confirmation").asString());
+        perform(merge, 200);
+        perform(merge, 409);
+        perform(get(BASE + "/" + secondary), 404);
+        perform(get(BASE + "/" + primary), 200);
+        assertThat(chunks.countByDocument(UUID.fromString(secondary), null)).isZero();
+        assertThat(perform(get(BASE).param("categoryId", category), 200).path("data").path("total").asInt()).isOne();
+        var linked = perform(get(choices).param("categoryId", category), 200).path("data").get(0);
+        assertThat(linked.path("linked").asBoolean()).isTrue();
+        perform(post(operation).param("categoryId", category).param("merge", "false")
+                .param("confirmation", linked.path("confirmation").asString()), 200);
+        perform(get(BASE + "/" + secondary), 200);
+        assertThat(chunks.countByDocument(UUID.fromString(secondary), null)).isPositive();
+        assertThat(jdbcClient.sql("SELECT count(*) FROM kb_file_alias_event WHERE category_id = ?")
+                .param(UUID.fromString(category)).query(Integer.class).single()).isEqualTo(2);
+    }
 
     @Test
     void competingUpdatesPublishOneGeneration() throws Exception {

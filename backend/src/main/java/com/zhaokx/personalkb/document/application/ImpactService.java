@@ -39,11 +39,8 @@ public class ImpactService {
     public Impact preview(UUID id, boolean category, UUID destination) {
         UUID library = category ? id : repository.findById(id)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "文档不存在")).categoryId();
-        if (destination == null) {
-            repository.lockCategory(library);
-        } else {
-            List.of(library, destination).stream().sorted().forEach(repository::lockCategory);
-        }
+        var libraries = destination == null ? List.of(library) : List.of(library, destination);
+        libraries.stream().sorted().forEach(repository::lockCategory);
         String categoryName = jdbc.query("SELECT name FROM kb_category WHERE id = ? FOR UPDATE",
                 (rs, n) -> rs.getString(1), library).stream().findFirst()
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "知识库不存在"));
@@ -66,6 +63,10 @@ public class ImpactService {
                 """, Boolean.class, library, category, id))) {
             throw new ApiException(ErrorCode.DOCUMENT_STATE_CONFLICT, "版本更新中，请稍后重试");
         }
+        if (!category && Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM kb_document WHERE alias_of = ?)", Boolean.class, id))) {
+            throw new ApiException(ErrorCode.DOCUMENT_STATE_CONFLICT, "请先解除关联副本，再删除或移库");
+        }
         var versions = versions(library, category, id);
         var sessions = category ? jdbc.queryForList("""
                 SELECT session_id FROM chat_session_category WHERE category_id = ? ORDER BY session_id FOR UPDATE
@@ -75,7 +76,8 @@ public class ImpactService {
                 WHERE d.category_id = ? AND (? OR d.id = ?) ORDER BY c.message_id, c.rank FOR UPDATE OF c
                 """, library, category, id);
         var identities = jdbc.queryForList("""
-                SELECT id, version, content_sha256, current_revision FROM kb_document WHERE category_id = ? AND (? OR id = ?) ORDER BY id
+                SELECT id, version, content_sha256, current_revision, alias_of FROM kb_document
+                WHERE category_id = ? AND (? OR id = ?) ORDER BY id
                 """, library, category, id);
         boolean allowed = destination == null || (versions.isEmpty() && citations.isEmpty() && movable(id, destination));
         String confirmation = fingerprint(List.of(category, id, library, categoryName, String.valueOf(destination), target, allowed,

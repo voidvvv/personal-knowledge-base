@@ -44,7 +44,7 @@ public class JdbcChatCitationRepository implements ChatCitationRepository {
                 )
                 SELECT r.id FROM requested r JOIN kb_document d ON d.id = r.document_id
                 JOIN chat_session_category b ON b.category_id = d.category_id
-                WHERE b.session_id = :session AND d.source_type = 'UPLOAD'
+                WHERE b.session_id = :session AND d.source_type = 'UPLOAD' AND d.alias_of IS NULL
                 ORDER BY d.id FOR SHARE OF d,b
                 """).param("ids", chunks).param("session", sessionId).query(UUID.class).list().size() == chunks.size();
     }

@@ -42,7 +42,7 @@ class WikiStore {
     private static final String SOURCE_COLUMNS = """
             SELECT c.id, c.document_id, c.ingest_revision, c.chunk_index, c.heading_path,
                 coalesce(d.published_title, d.title) AS document_title, c.content
-            FROM kb_chunk c JOIN kb_document d ON d.id = c.document_id AND d.source_type <> 'MEMO'
+            FROM kb_chunk c JOIN kb_document d ON d.id = c.document_id AND d.alias_of IS NULL AND d.source_type <> 'MEMO'
               AND c.ingest_revision = d.published_ingest_revision AND d.status = 'READY'
             """;
     private static final RowMapper<Policy> POLICY = (rs, n) -> new Policy(uuid(rs, "category_id"),
@@ -237,7 +237,7 @@ class WikiStore {
                             + CASE WHEN strpos(lower(coalesce(d.published_title, d.title)), t.term) > 0 THEN 1 ELSE 0 END)
                             FROM jsonb_array_elements_text(?::jsonb) AS t(term)), 0) AS lexical,
                         CASE WHEN c.embedding_model = ? THEN 1 - (c.embedding <=> ?::vector) END AS semantic
-                    FROM kb_chunk c JOIN kb_document d ON d.id = c.document_id
+                    FROM kb_chunk c JOIN kb_document d ON d.id = c.document_id AND d.alias_of IS NULL
                         AND d.source_type <> 'MEMO' AND d.published_ingest_revision = c.ingest_revision
                     WHERE c.category_id = ?
                 )
@@ -305,7 +305,7 @@ class WikiStore {
                 SELECT c.id, d.id AS document_id, coalesce(d.published_title, d.title) AS document_title,
                     cat.name, c.chunk_index, c.heading_path, c.content, d.source_type, d.created_at
                 FROM kb_chunk c
-                JOIN kb_document d ON d.id = c.document_id AND c.ingest_revision = d.published_ingest_revision
+                JOIN kb_document d ON d.id = c.document_id AND d.alias_of IS NULL AND c.ingest_revision = d.published_ingest_revision
                     AND d.source_type <> 'MEMO'
                 JOIN kb_category cat ON cat.id = d.category_id
                 WHERE c.id = ANY(?::uuid[]) AND d.category_id = ANY(?::uuid[])

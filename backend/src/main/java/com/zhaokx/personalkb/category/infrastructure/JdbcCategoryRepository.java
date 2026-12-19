@@ -25,13 +25,14 @@ public class JdbcCategoryRepository implements CategoryRepository {
 
     private static final String SELECT_BASE = """
             SELECT c.id, c.name, c.description, c.version, c.created_at, c.updated_at,
-                   (SELECT COUNT(*) FROM kb_document d WHERE d.category_id = c.id
+                   (SELECT COUNT(*) FROM kb_document d WHERE d.category_id = c.id AND d.alias_of IS NULL
                         AND d.source_type <> 'MEMO') AS document_count,
-                   (SELECT COUNT(*) FROM kb_document d WHERE d.category_id = c.id
+                   (SELECT COUNT(*) FROM kb_document d WHERE d.category_id = c.id AND d.alias_of IS NULL
                         AND d.status = 'READY' AND d.source_type <> 'MEMO') AS ready_document_count,
-                   (SELECT COUNT(*) FROM kb_document d WHERE d.category_id = c.id
+                   (SELECT COUNT(*) FROM kb_document d WHERE d.category_id = c.id AND d.alias_of IS NULL
                         AND d.source_type = 'MEMO') AS memo_count,
-                   (SELECT COUNT(*) FROM kb_chunk k WHERE k.category_id = c.id) AS chunk_count
+                   (SELECT COUNT(*) FROM kb_chunk k JOIN kb_document d ON d.id = k.document_id
+                        WHERE k.category_id = c.id AND d.alias_of IS NULL) AS chunk_count
             FROM kb_category c
             """;
 

@@ -11,6 +11,11 @@ const historySchema = z.array(z.object({
   revision: z.number(), generation: z.number(), fileName: z.string().nullable(),
   size: z.number(), digest: z.string().nullable(), current: z.boolean(),
 }))
+const choicesSchema = z.array(z.object({
+  id: z.uuid(), fileName: z.string(), revision: z.number(), linked: z.boolean(), allowed: z.boolean(),
+  primaryPages: z.number(), secondaryPages: z.number(), confirmation: z.string(),
+}))
+const diffSchema = z.array(z.object({ index: z.number(), before: z.string().nullable(), after: z.string().nullable() }))
 const resultSchema = z.object({ documentId: z.uuid(), revision: z.number(), state: z.string() })
 
 export function RevisionPanel({ doc }: { doc: DocumentItem }) {
@@ -24,9 +29,52 @@ export function RevisionPanel({ doc }: { doc: DocumentItem }) {
     queryFn: () => request(historySchema, path + '?categoryId=' + doc.categoryId),
     retry: false,
   })
+  const copies = useQuery({
+    queryKey: ['copies', doc.categoryId, doc.id],
+    queryFn: () => request(choicesSchema, path + '/copies?categoryId=' + doc.categoryId),
+    retry: false,
+  })
   const current = history.data?.find((item) => item.current)
   if (history.isError) return <Typography.Text type="warning">暂时无法读取文件版本</Typography.Text>
   if (!current) return null
+
+  async function compare(revision: number) {
+    if (!current) return
+    try {
+      const changes = await request(diffSchema, `${path}/${revision}/compare?categoryId=${doc.categoryId}&baseline=${current.revision}`)
+      modal.info({
+        title: `V${revision} 与 V${current.revision} 的分块差异`,
+        width: 720,
+        content: <div style={{ maxHeight: '55dvh', overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+          {changes.length === 0 && '未发现差异，请确认版本仍然有效'}
+          {changes.map((change) => <section key={change.index}>
+            <strong>第 {change.index + 1} 块</strong>
+            <p>原文 {change.before ?? '无'}</p><p>当前 {change.after ?? '无'}</p>
+          </section>)}
+        </div>,
+      })
+    } catch {
+      message.error('版本对比失败，请刷新')
+    }
+  }
+
+  function confirmCopy(copy: z.infer<typeof choicesSchema>[number]) {
+    const params = new URLSearchParams({ categoryId: doc.categoryId, confirmation: copy.confirmation, merge: String(!copy.linked) })
+    modal.confirm({
+      title: copy.linked ? '恢复副本的独立检索？' : '将副本归入当前文档？',
+      content: `主文档「${doc.title}」继续生效。副本「${copy.fileName}」V${copy.revision}（${copy.id}）将${copy.linked ? '恢复' : '退出'}独立检索。保留两份原件和历史。`,
+      okText: copy.linked ? '确认解除' : '确认归并', cancelText: '取消',
+      onOk: async () => {
+        try {
+          await request(z.unknown(), `${path}/copies/${copy.id}?${params}`, { method: 'POST' })
+        } catch (error) {
+          message.error(error instanceof Error ? error.message : '副本状态变化，请重试')
+        } finally {
+          await cache.invalidateQueries()
+        }
+      },
+    })
+  }
 
   function confirmUpdate(input: File | number) {
     if (!current) return
@@ -83,12 +131,20 @@ export function RevisionPanel({ doc }: { doc: DocumentItem }) {
             <div>SHA-256 {item.digest ?? '未知'}</div>
             <a href={`${import.meta.env.VITE_API_BASE_URL ?? ''}/api/v1${path}/${item.revision}/file?categoryId=${doc.categoryId}`}
               download={item.fileName ?? 'document'}>下载 V{item.revision}</a>
+            {!item.current && <Button type="link" onClick={() => void compare(item.revision)}>对比正文</Button>}
             {!item.current && <Button type="link" disabled={busy} onClick={() => confirmUpdate(item.revision)}>
               恢复 V{item.revision}
             </Button>}
           </div>
         ))}
       </details>
+      {copies.data?.map((copy) => <div key={copy.id}>
+        <p>{copy.linked ? '已关联副本' : '相同内容'} · {copy.fileName} V{copy.revision} · {copy.id}</p>
+        <div>主文档关联 {copy.primaryPages} 页 Wiki，副本关联 {copy.secondaryPages} 页</div>
+        {copy.allowed ? <Button disabled={busy} onClick={() => confirmCopy(copy)}>
+          {copy.linked ? '解除归并' : '设当前文档为主文档'}
+        </Button> : '存在引用、任务或其他关联，暂不能归并'}
+      </div>)}
     </section>
   )
 }

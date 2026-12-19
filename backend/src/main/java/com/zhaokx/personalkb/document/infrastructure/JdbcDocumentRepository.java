@@ -60,7 +60,7 @@ public class JdbcDocumentRepository implements DocumentRepository {
 
     @Override
     public Optional<Document> findById(UUID id) {
-        return jdbcClient.sql(SELECT_BASE + " WHERE id = :id")
+        return jdbcClient.sql(SELECT_BASE + " WHERE id = :id AND alias_of IS NULL")
                 .param("id", id)
                 .query(rowMapper)
                 .optional();
@@ -88,7 +88,7 @@ public class JdbcDocumentRepository implements DocumentRepository {
     @Override
     public List<Document> uploadMatches(UUID categoryId, String name, String digest) {
         return jdbcClient.sql(SELECT_BASE + """
-                 WHERE category_id = :category AND source_type = 'UPLOAD'
+                 WHERE category_id = :category AND source_type = 'UPLOAD' AND alias_of IS NULL
                    AND (file_name = :name OR content_sha256 = :digest)
                  ORDER BY id FOR SHARE
                 """).param("category", categoryId).param("name", name).param("digest", digest)
@@ -99,7 +99,7 @@ public class JdbcDocumentRepository implements DocumentRepository {
     public Optional<CopyReceipt> copyReceipt(UUID categoryId, UUID requestId) {
         return jdbcClient.sql("""
                 SELECT r.fingerprint, d.id FROM kb_upload_copy_receipt r
-                LEFT JOIN kb_document d ON d.id = r.document_id AND d.category_id = r.category_id
+                LEFT JOIN kb_document d ON d.id = r.document_id AND d.category_id = r.category_id AND d.alias_of IS NULL
                 WHERE r.category_id = ? AND r.request_id = ?
                 """).params(categoryId, requestId)
                 .query((rs, row) -> new CopyReceipt(rs.getString(1), rs.getObject(2, UUID.class))).optional();
@@ -147,7 +147,7 @@ public class JdbcDocumentRepository implements DocumentRepository {
         if (ids.isEmpty()) {
             return List.of();
         }
-        return jdbcClient.sql(SELECT_BASE + " WHERE id IN (:ids)")
+        return jdbcClient.sql(SELECT_BASE + " WHERE id IN (:ids) AND alias_of IS NULL")
                 .param("ids", ids)
                 .query(rowMapper)
                 .list();
@@ -443,6 +443,7 @@ public class JdbcDocumentRepository implements DocumentRepository {
 
         private static FilterSql of(DocumentQuery query) {
             List<String> conditions = new ArrayList<>();
+            conditions.add("alias_of IS NULL");
             java.util.Map<String, Object> params = new java.util.HashMap<>();
             if (query.categoryId() != null) {
                 conditions.add("category_id = :categoryId");

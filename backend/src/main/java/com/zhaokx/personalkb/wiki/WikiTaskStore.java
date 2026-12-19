@@ -24,7 +24,7 @@ class WikiTaskStore {
 
     Task enqueue(UUID documentId) {
         List<UUID> ready = jdbc.query("""
-                SELECT id FROM kb_document WHERE id = ? AND status = 'READY' AND source_type <> 'MEMO'
+                SELECT id FROM kb_document WHERE id = ? AND alias_of IS NULL AND status = 'READY' AND source_type <> 'MEMO'
                 FOR SHARE
                 """, (rs, n) -> uuid(rs, "id"), documentId);
         if (ready.isEmpty()) {
@@ -35,7 +35,7 @@ class WikiTaskStore {
                 SELECT d.category_id, d.id, d.published_ingest_revision
                 FROM kb_document d
                 JOIN wiki_policy p ON p.category_id = d.category_id AND p.enabled
-                WHERE d.id = ? AND d.source_type <> 'MEMO' AND d.status = 'READY'
+                WHERE d.id = ? AND d.alias_of IS NULL AND d.source_type <> 'MEMO' AND d.status = 'READY'
                 ON CONFLICT (document_id, ingest_revision) DO UPDATE SET automatic = false
                 WHERE wiki_task.automatic AND wiki_task.state = 'PENDING'
                 """, documentId);
