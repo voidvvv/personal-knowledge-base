@@ -17,6 +17,7 @@ import org.springframework.test.context.ActiveProfiles;
         "app.cors.allowed-origins=http://127.0.0.1:5179", "app.storage.local-dir=target/browser-uploads",
         "app.rate-limit.ingest-per-minute=100", "app.rate-limit.default-per-minute=600"
 })
+@org.springframework.test.annotation.DirtiesContext(classMode = org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 @ActiveProfiles("mock")
 @Import(TestcontainersConfiguration.class)
 class UploadBrowserIntegrationTest {

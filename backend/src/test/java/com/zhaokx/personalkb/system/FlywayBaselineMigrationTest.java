@@ -160,7 +160,7 @@ class FlywayBaselineMigrationTest {
                 startApp(url, "--FLYWAY_BASELINE_ON_MIGRATE=true", "--FLYWAY_BASELINE_VERSION=3");
         try {
             List<String[]> history = readHistory(url);
-            assertThat(history).hasSize(21);
+            assertThat(history).hasSize(22);
             assertThat(history.get(1)[0]).isEqualTo("4");
             assertThat(history.get(1)[1]).isEqualTo("SQL");
             assertThat(history.get(2)[0]).isEqualTo("5");
@@ -193,6 +193,7 @@ class FlywayBaselineMigrationTest {
             assertThat(history.get(18)).containsExactly("21", "SQL", "t");
             assertThat(history.get(19)).containsExactly("22", "SQL", "t");
             assertThat(history.get(20)).containsExactly("23", "SQL", "t");
+            assertThat(history.get(21)).containsExactly("24", "SQL", "t");
             assertThat(history.get(0)).containsExactly("3", "BASELINE", "t");
             // 基线之后只追加比基线新的迁移（v2 起含 V5/V6，v3 起含 V7/V8），绝不重放 V1-V3
             // （kb_category 只有 V2、V7 两个种子的 2 行，V2 的种子没有被重放成 3 行）
@@ -235,7 +236,7 @@ class FlywayBaselineMigrationTest {
         ConfigurableApplicationContext ctx = startApp(url);
         try {
             List<String[]> history = readHistory(url);
-            assertThat(history).hasSize(24);
+            assertThat(history).hasSize(25);
             assertThat(history.get(0)[1]).isEqualTo("SCHEMA");
             assertThat(history.get(1)[0]).isEqualTo("1");
             assertThat(history.get(2)[0]).isEqualTo("2");
@@ -260,6 +261,7 @@ class FlywayBaselineMigrationTest {
             assertThat(history.get(21)).containsExactly("21", "SQL", "t");
             assertThat(history.get(22)).containsExactly("22", "SQL", "t");
             assertThat(history.get(23)).containsExactly("23", "SQL", "t");
+            assertThat(history.get(24)).containsExactly("24", "SQL", "t");
             assertThat(countRows(url, "public.kb_mcp_token")).isZero();
             assertThat(countRows(url, "public.kb_mcp_call_log")).isZero();
             assertThat(countRows(url, "public.kb_category")).isEqualTo(2);

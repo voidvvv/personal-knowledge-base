@@ -72,6 +72,8 @@ public class DocumentProcessingService {
     private final ExecutorService parseExecutor;
     private final int embeddingConcurrency;
     private final int embeddingDimensions;
+    private final String pipeline;
+    private final String configuredModel;
     private final ApplicationEventPublisher eventPublisher;
 
     public DocumentProcessingService(DocumentRepository documentRepository, ChunkRepository chunkRepository,
@@ -95,6 +97,8 @@ public class DocumentProcessingService {
                 Thread.ofPlatform().name("ingest-parse-", 0).factory());
         this.embeddingConcurrency = settings.zhipu().concurrency();
         this.embeddingDimensions = settings.zhipu().embeddingDimensions();
+        this.configuredModel = settings.zhipu().embeddingModel();
+        this.pipeline = "split-v1/input-v1/" + settings.chunk() + "/" + embeddingDimensions + "/" + configuredModel;
         this.eventPublisher = processingEvents.events();
     }
 
@@ -278,9 +282,18 @@ public class DocumentProcessingService {
         return text.toString();
     }
 
-    record Prepared(String text, List<ChunkInsert> chunks) {}
+    record Prepared(String text, List<ChunkInsert> chunks, int reused) {}
 
-    Prepared prepareRevision(Document document, byte[] content, String extension, int generation, Runnable renew) {
+    String pipeline(String pinnedVersion, String extension) {
+        return pinnedVersion.isBlank() ? null : pipeline + "/" + extension + "/" + pinnedVersion;
+    }
+
+    String configuredModel() {
+        return configuredModel;
+    }
+
+    Prepared prepareRevision(Document document, byte[] content, String extension, int generation, Runnable renew,
+            java.util.Map<ChunkDraft, double[]> prior) {
         ParsedDocument parsed = parseWithTimeout(extension, content);
         renew.run();
         String text = renderFullText(parsed);
@@ -291,7 +304,23 @@ public class DocumentProcessingService {
         if (drafts.isEmpty()) {
             throw new DocumentParsingException(ErrorCode.PARSE_NO_TEXT, NO_TEXT_MESSAGE);
         }
-        return new Prepared(text, vectorize(document, drafts, generation, renew));
+        List<ChunkDraft> missing = drafts.stream().filter(d -> !prior.containsKey(d)).toList();
+        var fresh = missing.isEmpty() ? List.<ChunkInsert>of() : vectorize(document, missing, generation, renew);
+        if (fresh.size() == drafts.size()) {
+            return new Prepared(text, fresh, 0);
+        }
+        if (fresh.stream().anyMatch(chunk -> !chunk.embeddingModel().equals(configuredModel))) {
+            return new Prepared(text, vectorize(document, drafts, generation, renew), 0);
+        }
+        List<ChunkInsert> result = new ArrayList<>();
+        var iterator = fresh.iterator();
+        for (ChunkDraft draft : drafts) {
+            double[] cached = prior.get(draft);
+            double[] vector = cached == null ? iterator.next().embedding() : cached;
+            result.add(new ChunkInsert(UUID.randomUUID(), document.id(), document.categoryId(), result.size(),
+                    draft.headingPath(), draft.content(), draft.content().length(), configuredModel, generation, vector));
+        }
+        return new Prepared(text, result, drafts.size() - fresh.size());
     }
 
     private List<ChunkInsert> vectorize(Document document, List<ChunkDraft> drafts, int generation, Runnable renew) {
@@ -365,7 +394,7 @@ public class DocumentProcessingService {
             }
             double sumSquares = 0.0;
             for (double value : vector) {
-                if (!Double.isFinite(value)) {
+                if (!Double.isFinite(value) || !Float.isFinite((float) value)) {
                     throw new LlmException(ErrorCode.EMBEDDING_UPSTREAM_ERROR, RESPONSE_INVALID_MESSAGE);
                 }
                 sumSquares += value * value;

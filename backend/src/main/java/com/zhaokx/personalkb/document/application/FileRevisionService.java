@@ -7,6 +7,7 @@ import com.zhaokx.personalkb.common.api.ErrorCode;
 import com.zhaokx.personalkb.document.application.DocumentProcessingService.Prepared;
 import com.zhaokx.personalkb.document.application.FileValidator.ValidatedFile;
 import com.zhaokx.personalkb.document.domain.ChunkRepository;
+import com.zhaokx.personalkb.document.domain.ChunkDraft;
 import com.zhaokx.personalkb.document.domain.Document;
 import com.zhaokx.personalkb.document.domain.DocumentRepository;
 import com.zhaokx.personalkb.document.domain.DocumentTextRepository;
@@ -36,10 +37,13 @@ public class FileRevisionService {
     private final FileStorage storage;
     private final FileValidator validator;
     private final DocumentProcessingService processing;
+    private final String pinnedVersion;
 
     public FileRevisionService(JdbcTemplate jdbc, TransactionTemplate tx, DocumentRepository documents,
             DocumentTextRepository texts, ChunkRepository chunks, FileStorage storage, FileValidator validator,
-            DocumentProcessingService processing) {
+            DocumentProcessingService processing,
+            @org.springframework.beans.factory.annotation.Value("${app.revisions.vector-version:}") String pinnedVersion) {
+        this.pinnedVersion = pinnedVersion;
         this.jdbc = jdbc;
         this.tx = tx;
         this.documents = documents;
@@ -83,7 +87,7 @@ public class FileRevisionService {
                 throw conflict();
             }
             var prepared = processing.prepareRevision(doc, stored, file.extension(), Math.addExact(base.generation(), 1),
-                    () -> renew(job));
+                    () -> renew(job), reusable(job));
             return tx.execute(status -> publish(job, prepared));
         } catch (RuntimeException failure) {
             org.slf4j.LoggerFactory.getLogger(FileRevisionService.class).warn("修订处理失败 document={} request={} type={}",
@@ -91,6 +95,30 @@ public class FileRevisionService {
             tx.executeWithoutResult(status -> fail(job));
             throw new ApiException(ErrorCode.DOCUMENT_STATE_CONFLICT, "更新未确认，请刷新当前版本后重试");
         }
+    }
+
+    private java.util.Map<ChunkDraft, double[]> reusable(Job job) {
+        String signature = processing.pipeline(pinnedVersion, job.file().extension());
+        if (signature == null) {
+            return java.util.Map.of();
+        }
+        var vectors = new java.util.HashMap<ChunkDraft, double[]>();
+        Base b = job.base();
+        jdbc.query("""
+                SELECT c.heading_path, c.content, c.embedding::text FROM kb_chunk c JOIN kb_file_revision r
+                    ON r.document_id = c.document_id AND r.ingest_revision = c.ingest_revision
+                WHERE c.document_id = ? AND c.category_id = ? AND c.ingest_revision = ? AND r.revision = ?
+                  AND r.vector_pipeline = ? AND c.embedding_model = ? AND vector_norm(c.embedding) > 0
+                """, (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
+            var draft = new ChunkDraft(rs.getString(1), rs.getString(2));
+            String raw = rs.getString(3);
+            double[] vector = java.util.Arrays.stream(raw.substring(1, raw.length() - 1).split(","))
+                    .mapToDouble(Double::parseDouble).toArray();
+            if (vector.length == 1024 && java.util.Arrays.stream(vector).allMatch(Double::isFinite)) {
+                vectors.put(draft, vector);
+            }
+        }, b.document(), b.category(), b.generation(), b.revision(), signature, processing.configuredModel());
+        return vectors;
     }
 
     private Owner lock(Base base) {
@@ -162,9 +190,11 @@ public class FileRevisionService {
                 """, b.revision(), b.document(), b.generation());
         jdbc.update("""
                 INSERT INTO kb_file_revision(document_id, revision, parent, storage_key, file_name, file_size,
-                    content_sha256, mime_type, ingest_revision, initial_status) VALUES (?,?,?,?,?,?,?,?,?,'READY')
+                    content_sha256, mime_type, ingest_revision, initial_status, vector_pipeline, reused_chunks)
+                VALUES (?,?,?,?,?,?,?,?,?,'READY',?,?)
                 """, b.document(), next, b.revision(), job.key(), job.file().fileName(), job.size(), job.digest(),
-                job.file().detectedMimeType(), generation);
+                job.file().detectedMimeType(), generation, processing.pipeline(pinnedVersion, job.file().extension()),
+                data.reused());
         texts.upsert(b.document(), data.text());
         chunks.deleteByDocument(b.document());
         chunks.insertAll(data.chunks());
@@ -190,6 +220,9 @@ public class FileRevisionService {
     public record Difference(int index, String before, String after) {}
 
     public List<Difference> compare(UUID id, UUID category, int revision, int baseline) {
+        if (revision <= 0 || revision >= baseline || history(id, category).getFirst().revision() != baseline) {
+            throw conflict();
+        }
         return jdbc.query("""
                 WITH owner AS (SELECT id FROM kb_document WHERE id = ? AND category_id = ?
                    AND alias_of IS NULL AND source_type = 'UPLOAD' AND current_revision = ? AND status = 'READY'

@@ -28,7 +28,9 @@ import tools.jackson.databind.json.JsonMapper;
  * 覆盖：六种格式上传到 READY、切片与向量、失败场景拒收、同名重复上传、
  * 状态机约束、巡检恢复不重复切片、force 删除清理原始文件。
  */
-@org.springframework.test.context.TestPropertySource(properties = "app.revisions.enabled=true")
+@org.springframework.test.context.TestPropertySource(properties = {
+        "app.revisions.enabled=true", "app.revisions.vector-version=mock-v1", "app.zhipu.embedding-model=mock-embedding"
+})
 class DocumentApiIntegrationTest extends AbstractIntegrationTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -374,6 +376,46 @@ class DocumentApiIntegrationTest extends AbstractIntegrationTest {
         assertThat(chunks.countByDocument(UUID.fromString(secondary), null)).isPositive();
         assertThat(jdbcClient.sql("SELECT count(*) FROM kb_file_alias_event WHERE category_id = ?")
                 .param(UUID.fromString(category)).query(Integer.class).single()).isEqualTo(2);
+    }
+
+    @Test
+    void reuseRequiresSamePipelineAndPreservesCurrentText() throws Exception {
+        String category = createCategory("向量复用-" + UUID.randomUUID());
+        String id = upload(category, "manual.txt", SampleFiles.txt());
+        assertThat(awaitStatus(id, "READY")).isEqualTo("READY");
+        UUID doc = UUID.fromString(id);
+        String prefix = "unchanged ".repeat(240);
+        double[] expected = null;
+        for (int revision = 1; revision <= 3; revision++) {
+            var current = revisions.history(doc, UUID.fromString(category)).getFirst();
+            var base = new com.zhaokx.personalkb.document.application.FileRevisionService.Base(
+                    doc, UUID.fromString(category), revision, current.generation(), UUID.randomUUID());
+            if (revision == 3) {
+                jdbcClient.sql("UPDATE kb_file_revision SET vector_pipeline = 'other' WHERE document_id = ? AND revision = 3")
+                        .param(doc).update();
+            }
+            var result = revisions.replace(base, "manual.txt", (prefix + "END-" + revision).getBytes(StandardCharsets.UTF_8));
+            assertThat(result.revision()).isEqualTo(revision + 1);
+            int reused = jdbcClient.sql("SELECT reused_chunks FROM kb_file_revision WHERE document_id = ? AND revision = ?")
+                    .params(doc, revision + 1).query(Integer.class).single();
+            if (revision == 2) {
+                assertThat(reused).isPositive();
+            } else {
+                assertThat(reused).isZero();
+            }
+            var currentChunks = chunks.findByDocument(doc, null, 0, 100);
+            assertThat(currentChunks.getLast().content()).endsWith("END-" + revision);
+            double[] first = chunks.loadVector(currentChunks.getFirst().id()).orElseThrow();
+            if (expected == null) {
+                expected = first;
+            }
+            assertThat(first).containsExactly(expected);
+            var now = java.time.Instant.now();
+            var query = new com.zhaokx.personalkb.document.domain.ChunkRepository.RetrievalQuery(
+                    List.of(UUID.fromString(category)), expected, 1, -1, -1, null, now, now, null, null, 1);
+            assertThat(chunks.searchRelevant(query)).singleElement().satisfies(hit ->
+                    assertThat(hit.chunk().content()).isEqualTo(currentChunks.getFirst().content()));
+        }
     }
 
     @Test
