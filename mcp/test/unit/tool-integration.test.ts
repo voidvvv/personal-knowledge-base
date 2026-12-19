@@ -176,6 +176,18 @@ describe('includeMemos（02·18.4，默认 true，关掉时行为不变）', () 
     expect(payload.chunks).toHaveLength(1);
   });
 
+  it('并入备忘库但没有备忘命中时仍返回未匹配说明', async () => {
+    const db = new FakeDb();
+    db.matchRows = [];
+    db.chunkRows = [];
+    const result = await searchAutoMatch(contextWith(db), { question: '无相关内容' });
+    expect(searchedCategoryIds(db)).toEqual([MEMO_KB]);
+    expect(result.includedMemos).toBe(true);
+    expect(result.matchedKnowledgeBases).toEqual([]);
+    expect(result.chunks).toEqual([]);
+    expect(result.message).toContain('未匹配到知识库');
+  });
+
   it('自动匹配未命中且备忘库不存在：静默不并入，返回原来的未匹配说明', async () => {
     const db = new FakeDb();
     db.existingCategories = new Set([DOC_KB]);

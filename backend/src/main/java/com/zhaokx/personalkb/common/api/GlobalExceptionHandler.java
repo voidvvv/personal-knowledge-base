@@ -87,6 +87,12 @@ public class GlobalExceptionHandler {
         return build(ErrorCode.NOT_FOUND.getHttpStatus(), ErrorCode.NOT_FOUND, "资源不存在", null, request);
     }
 
+    /** SSE 客户端断开后响应已不可写，不能再尝试序列化错误体。 */
+    @ExceptionHandler(org.springframework.web.context.request.async.AsyncRequestNotUsableException.class)
+    public void handleDisconnected(HttpServletRequest request) {
+        log.debug("[{}] 客户端已断开连接", currentRequestId(request));
+    }
+
     /** 未预期异常：500 INTERNAL_ERROR。日志记录堆栈（含请求 ID），响应里只有统一提示。 */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleUnexpected(Exception ex, HttpServletRequest request) {

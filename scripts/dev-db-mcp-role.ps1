@@ -1,4 +1,4 @@
-# kb-dev-v2 上建 MCP 专用最小权限角色脚本（02·16.1/16.6），照 dev-db.ps1 风格。
+﻿# kb-dev-v2 上建 MCP 专用最小权限角色脚本（02·16.1/16.6），照 dev-db.ps1 风格。
 # 用法（仓库根目录）：powershell -ExecutionPolicy Bypass -File scripts\dev-db-mcp-role.ps1 -Action up -Db <库名>
 #   撤销：-Action down -Db <库名>
 # 角色名：环境变量 KB_MCP_ROLE_NAME 可覆盖（M6 预备批次，默认 mcp_ro 不变；角色名会拼进 SQL，只允许小写字母/数字/下划线且以字母或下划线开头）。

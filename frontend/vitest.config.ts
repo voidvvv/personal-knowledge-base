@@ -13,8 +13,9 @@ export default defineConfig({
     include: ['src/**/*.test.{ts,tsx}', 'functions/**/*.test.ts'],
     coverage: {
       provider: 'v8',
-      include: ['src/**'],
-      exclude: ['src/main.tsx', 'src/router.tsx', 'src/test/**', 'src/i18n/**'],
+      // ASTRAL-REVIEW.md 记录的 MIT 上游原样源码独立于应用代码。
+      include: ['src/**/*.{ts,tsx,js,jsx}'],
+      exclude: ['src/main.tsx', 'src/router.tsx', 'src/test/**', 'src/i18n/**', 'src/components/liquid-glass/**'],
       thresholds: { statements: 80, branches: 80, functions: 80, lines: 80 },
     },
   },

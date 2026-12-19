@@ -44,20 +44,20 @@ test.describe('知识库测试页对话后切换菜单（缺陷回归）', () =>
 
     // 对话后依次切换三个菜单：每页断言正文可见 + 侧边栏四个菜单项全部可见
     const navTargets = [
-      { label: '总览', heading: '总览' },
+      { label: '总览', heading: '知识星图' },
       { label: '知识库', heading: '知识库管理' },
       { label: '文档管理', heading: '文档管理' },
     ]
     for (const nav of navTargets) {
-      await page.getByRole('menuitem', { name: nav.label, exact: true }).click()
+      await page.locator('.orbit-nav').getByLabel(nav.label, { exact: true }).click()
       await expect(page.getByRole('heading', { name: nav.heading, exact: true })).toBeVisible({ timeout: 15000 })
-      for (const item of ['总览', '知识库', '文档管理', '备忘', '引用问答', 'MCP 管理']) {
-        await expect(page.getByRole('menuitem', { name: item, exact: true })).toBeVisible({ timeout: 15000 })
+      for (const item of ['总览', '知识库', '文档管理', '备忘', '引用问答', 'MCP 管理', '知识 Wiki']) {
+        await expect(page.locator('.orbit-nav').getByLabel(item, { exact: true })).toBeVisible({ timeout: 15000 })
       }
     }
 
     // 回到测试页：会话气泡仍在（会话保存在全局 store），页面可用
-    await page.getByRole('menuitem', { name: '引用问答', exact: true }).click()
+    await page.locator('.orbit-nav').getByLabel('引用问答', { exact: true }).click()
     await expect(page.getByTestId('assistant-bubble').last()).toBeVisible({ timeout: 15000 })
   })
 })

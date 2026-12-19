@@ -7,12 +7,12 @@ import { MESSAGES } from '../src/i18n/zh-CN'
  */
 test('layout skeleton renders and all four pages are reachable', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', { level: 1, name: MESSAGES.pages.overview })).toBeVisible()
-  await page.getByRole('menuitem', { name: MESSAGES.nav.kb, exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1, name: '知识星图', exact: true })).toBeVisible()
+  await page.locator('.orbit-nav').getByLabel(MESSAGES.nav.kb, { exact: true }).click()
   await expect(page.getByRole('heading', { level: 1, name: MESSAGES.pages.kb })).toBeVisible()
-  await page.getByRole('menuitem', { name: MESSAGES.nav.documents, exact: true }).click()
+  await page.locator('.orbit-nav').getByLabel(MESSAGES.nav.documents, { exact: true }).click()
   await expect(page.getByRole('heading', { level: 1, name: MESSAGES.pages.documents })).toBeVisible()
   
-  await page.getByRole('menuitem', { name: MESSAGES.nav.chat, exact: true }).click()
+  await page.locator('.orbit-nav').getByLabel(MESSAGES.nav.chat, { exact: true }).click()
   await expect(page.getByTestId('chat-guide')).toBeVisible()
 })

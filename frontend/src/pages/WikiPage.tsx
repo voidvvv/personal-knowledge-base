@@ -1,4 +1,4 @@
-import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type UseQueryResult, skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, App, Button, Card, Empty, Input, Modal, Select, Space, Spin, Switch, Tabs, Typography } from 'antd'
 import { useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
@@ -12,6 +12,9 @@ import { PageHeader } from '@/shared/components/PageHeader'
 import { SoftBadge } from '@/shared/components/SoftBadge'
 import { formatDateTime } from '@/shared/format/time'
 import { MessageOutlined, ReadOutlined, ReloadOutlined } from '@/shared/icons'
+import { useChatSession } from '@/features/chat/hooks'
+import { useChatStore } from '@/features/chat/chatStore'
+import { MESSAGES } from '@/i18n/zh-CN'
 import { useUiStore } from '@/stores/uiStore'
 import './wiki.css'
 
@@ -19,10 +22,26 @@ type Editor = { slug?: string; version?: WikiVersion; baseline?: number | null }
 type Tab = 'pages' | 'reviews' | 'tasks' | 'changes' | 'issues'
 
 export default function WikiPage() {
-  const { message } = App.useApp()
+  // 以实际库为边界重置搜索、审核选择和弹窗，包括浏览器前进、后退。
+  const [params] = useSearchParams()
+  const status = useWikiStatus()
+  const ready = status.data?.enabled === true
+  const policies = useQuery({ queryKey: ['wiki', 'policies'], queryFn: wiki.policies, enabled: ready })
+  const category = params.get('category') ?? policies.data?.find(policy => policy.enabled)?.categoryId
+    ?? policies.data?.[0]?.categoryId
+  return <WikiWorkspace key={category} category={category} status={status} policies={policies} />
+}
+
+function WikiWorkspace({ category, status, policies }: {
+  category?: string
+  status: ReturnType<typeof useWikiStatus>
+  policies: UseQueryResult<WikiPolicy[]>
+}) {
+  const { message, modal } = App.useApp()
+  const selected = useUiStore(state => state.selectedCategoryIds)
+  const { clearSession } = useChatSession(selected)
   const navigate = useNavigate()
   const selectCategory = useUiStore(state => state.setSelectedCategories)
-  const status = useWikiStatus()
   const ready = status.data?.enabled === true
   const [params, setParams] = useSearchParams()
   const [tab, setTab] = useState<Tab>(params.get('tab') === 'tasks' ? 'tasks' : params.get('tab') === 'reviews' ? 'reviews' : 'pages')
@@ -36,9 +55,6 @@ export default function WikiPage() {
   const [busy, setBusy] = useState(false)
   const cache = useQueryClient()
   const categories = useCategories({ limit: 100 })
-  const policies = useQuery({ queryKey: ['wiki', 'policies'], queryFn: wiki.policies, enabled: ready })
-  const category = params.get('category') ?? policies.data?.find(policy => policy.enabled)?.categoryId
-    ?? policies.data?.[0]?.categoryId
   const policy = policies.data?.find(item => item.categoryId === category)
   const enabled = ready && policy?.enabled === true
   const pages = useQuery({
@@ -102,12 +118,10 @@ export default function WikiPage() {
   }
   function switchLibrary(id: string) {
     setParams({ category: id })
-    setTerm('')
-    setTargetDoc(undefined)
-    setSelectedReview(undefined)
   }
 
-  const current = article.data
+  const mismatch = article.data && article.data.page.categoryId !== category
+  const current = mismatch ? undefined : article.data
   const errors = [policies, pages, search, reviews, tasks, changes, issues].some(result => result.isError)
   return <main className="wiki-workbench">
     <PageHeader title="知识 Wiki" description="按知识库整理可回查原文的知识页面。"
@@ -126,8 +140,21 @@ export default function WikiPage() {
         {policy && <Button onClick={() => setSettings(policy)}>知识库策略</Button>}
         {enabled && <Button icon={<ReloadOutlined />} onClick={refresh}>刷新</Button>}
         {enabled && <Button icon={<MessageOutlined />} onClick={() => {
-          if (category) selectCategory([category])
-          navigate('/chat')
+          if (!category) return
+          const openChat = () => {
+            selectCategory([category])
+            navigate('/chat')
+          }
+          const chat = useChatStore.getState()
+          const sameLibrary = selected.length === 1 && selected[0] === category
+          if (!sameLibrary && (chat.sessionId !== null || chat.messages.length > 0)) {
+            modal.confirm({
+              title: MESSAGES.chat.switchConfirm,
+              onOk: async () => { await clearSession(); openChat() },
+            })
+          } else {
+            openChat()
+          }
         }}>在此库提问</Button>}
         {enabled && <Button href={`/api/v1/wiki/categories/${category}/markdown`}>导出全库 Markdown</Button>}
       </div>
@@ -141,7 +168,7 @@ export default function WikiPage() {
       ]} />}
       {enabled && tab === 'pages' && <div className="wiki-columns">
         <Card title="页面索引" className="wiki-list-card">
-          <Input.Search aria-label="搜索 Wiki 和原文" placeholder="搜索 Wiki 和原文" allowClear loading={search.isFetching}
+          <Input.Search defaultValue={term} aria-label="搜索 Wiki 和原文" placeholder="搜索 Wiki 和原文" allowClear loading={search.isFetching}
             onSearch={query => { setTerm(query.trim()); if (category) setParams({ category }) }} />
           <div className="wiki-page-list">
             {visible?.map(item => <button type="button" className="wiki-page-link" key={item.id}
@@ -162,9 +189,10 @@ export default function WikiPage() {
           </div>}
         </Card>
         <div className="wiki-reading" ref={reader}>
+          {mismatch && <Alert type="warning" title="此页面不属于当前知识库" />}
           {article.isFetching && <Spin />}
           {article.isError && !article.isFetching && active && <Alert title="当前发布页面不可用"
-            action={<Button onClick={() => setHistory({ page: active, slug: '', current: null })}>查看历史</Button>} />}
+            action={pages.data?.some(item => item.id === active) && <Button onClick={() => setHistory({ page: active, slug: '', current: null })}>查看历史</Button>} />}
           {article.isError && !active && slug && <Alert type="warning" title="链接目标尚无已发布页面" />}
           {current && <>
             <Card>

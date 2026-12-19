@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/shared/api/client'
 import { useChatStore } from './chatStore'
+import { createSession } from './api'
 import { useChatSession } from './hooks'
 
 const streamMock = vi.fn()
@@ -22,12 +23,127 @@ vi.mock('@/shared/sse/useChatStream', () => ({
   streamChat: (...args: unknown[]) => streamMock(...(args as [])),
 }))
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: Error) => void
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail })
+  return { promise, resolve, reject }
+}
+
 /** useChatSession：发送门控、停止、清空会话与错误分支。 */
 describe('useChatSession', () => {
   beforeEach(() => {
     streamMock.mockReset()
     deleteMock.mockClear()
     useChatStore.getState().reset()
+  })
+
+  it.each(['迟到成功', '迟到失败', '删除失败'])('停止建会话后立即重发，%s不影响新流', async outcome => {
+    const old = deferred<Awaited<ReturnType<typeof createSession>>>()
+    const cleanup = deferred<undefined>()
+    const next = deferred<void>()
+    const session = { id: 'new', categoryIds: ['A'], title: '', createdAt: '', updatedAt: '' }
+    vi.mocked(createSession).mockReturnValueOnce(old.promise).mockResolvedValueOnce(session)
+    streamMock.mockReturnValueOnce(next.promise)
+    const { result } = renderHook(() => useChatSession(['A']))
+    let first!: Promise<void>
+    let second!: Promise<void>
+    act(() => {
+      first = result.current.send('旧问题')
+      result.current.stop()
+      expect(useChatStore.getState().isStreaming).toBe(false)
+      second = result.current.send('新问题')
+    })
+    await waitFor(() => expect(streamMock).toHaveBeenCalledTimes(1))
+    const [, handlers, signal] = streamMock.mock.calls[0]
+    act(() => handlers.onDelta('部分', 'server-id'))
+    const before = useChatStore.getState()
+    expect(before.sessionId).toBe('new')
+    expect(before.isStreaming).toBe(true)
+    await act(async () => {
+      if (outcome === '迟到失败') {
+        old.reject(new Error('旧请求失败'))
+      } else {
+        deleteMock.mockReturnValueOnce(cleanup.promise)
+        old.resolve({ ...session, id: 'old' })
+      }
+      await first
+      if (outcome === '删除失败') cleanup.reject(new Error('旧会话已过期'))
+      else cleanup.resolve(undefined)
+    })
+    if (outcome === '迟到失败') expect(deleteMock).not.toHaveBeenCalled()
+    else expect(deleteMock).toHaveBeenCalledExactlyOnceWith('old')
+    expect(useChatStore.getState()).toBe(before)
+    expect(signal.aborted).toBe(false)
+    expect(streamMock).toHaveBeenCalledTimes(1)
+    expect(streamMock.mock.calls[0][0]).toEqual({ sessionId: 'new', question: '新问题' })
+    act(() => result.current.stop())
+    expect(signal.aborted).toBe(true)
+    expect(useChatStore.getState().isStreaming).toBe(false)
+    expect(useChatStore.getState().messages.at(-1)?.content).toBe('部分')
+    next.resolve()
+    await second
+  })
+
+  it('切库后旧会话清理和旧流回调不能改写新回答', async () => {
+    const cleanup = deferred<undefined>()
+    const old = deferred<void>()
+    const next = deferred<void>()
+    deleteMock.mockReturnValueOnce(cleanup.promise)
+    streamMock.mockReturnValueOnce(old.promise).mockReturnValueOnce(next.promise)
+    useChatStore.getState().startSession('A')
+    const { result, rerender } = renderHook(id => useChatSession([id]), { initialProps: 'A' })
+    let first!: Promise<void>
+    let second!: Promise<void>
+    act(() => { first = result.current.send('甲'); result.current.clearSession() })
+    expect(deleteMock).toHaveBeenCalledWith('A')
+    rerender('B')
+    act(() => { second = result.current.send('乙') })
+    await waitFor(() => expect(streamMock).toHaveBeenCalledTimes(2))
+    const before = useChatStore.getState()
+    const [, stale] = streamMock.mock.calls[0]
+    await act(async () => {
+      stale.onSources([], null)
+      stale.onDelta('过期', null)
+      stale.onError('过期')
+      stale.onDone(null)
+      cleanup.resolve(undefined)
+      old.reject(new Error('已停止'))
+      await first
+    })
+    expect(useChatStore.getState()).toBe(before)
+    expect(before.isStreaming).toBe(true)
+    await act(async () => {
+      const [, current] = streamMock.mock.calls[1]
+      current.onDelta('乙库回答', null)
+      current.onDone(null)
+      next.resolve()
+      await second
+    })
+    expect(useChatStore.getState().messages.map(item => item.content)).toEqual(['乙', '乙库回答'])
+    expect(useChatStore.getState().isStreaming).toBe(false)
+  })
+
+  it('离开后延迟创建的旧会话不能覆盖新会话或结束新流', async () => {
+    let resolve!: (value: Awaited<ReturnType<typeof createSession>>) => void
+    const promise = new Promise<Awaited<ReturnType<typeof createSession>>>(done => { resolve = done })
+    vi.mocked(createSession).mockReturnValueOnce(promise)
+    const old = renderHook(() => useChatSession(['A']))
+    let send!: Promise<void>
+    act(() => { send = old.result.current.send('甲库') })
+    old.unmount()
+    const chat = useChatStore.getState()
+    expect(useChatStore.getState().isStreaming).toBe(false)
+    chat.reset()
+    chat.startSession('B')
+    chat.appendUserMessage('乙库')
+    chat.beginAssistant('new')
+    resolve({ id: 'late', categoryIds: ['A'], title: '', createdAt: '', updatedAt: '' })
+    await send
+    expect(deleteMock).toHaveBeenCalledWith('late')
+    expect(streamMock).not.toHaveBeenCalled()
+    expect(useChatStore.getState().sessionId).toBe('B')
+    expect(useChatStore.getState().isStreaming).toBe(true)
   })
 
   it('send_guardsAgainstReentrancyAndEmptyCategory', async () => {

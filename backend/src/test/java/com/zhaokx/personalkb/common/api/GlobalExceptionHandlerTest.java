@@ -20,6 +20,15 @@ class GlobalExceptionHandlerTest {
     private final MockHttpServletRequest request = new MockHttpServletRequest("GET", "/x");
 
     @Test
+    void disconnectedStream_resolvesToHandlerWithoutResponseBody() {
+        var resolver = new org.springframework.web.method.annotation.ExceptionHandlerMethodResolver(handler.getClass());
+        var method = resolver.resolveMethodByExceptionType(
+                org.springframework.web.context.request.async.AsyncRequestNotUsableException.class);
+        assertThat(method).isNotNull();
+        assertThat(method.getReturnType()).isEqualTo(void.class);
+    }
+
+    @Test
     void apiException_mapsToItsErrorCode() {
         var ex = new ApiException(ErrorCode.RATE_LIMITED, "请求过于频繁");
         ResponseEntity<ApiResponse<Void>> result = handler.handleApiException(ex, request);

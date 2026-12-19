@@ -8,7 +8,7 @@ import { askAndWaitAnswer, cleanupByPrefix, cleanupCategory, createCategory, fil
  */
 test.describe.configure({ mode: 'serial' })
 
-const SHOT_DIR = '../docs/screenshots'
+const SHOT_DIR = process.env.KB_E2E_SHOT_DIR ?? '../docs/screenshots'
 let KB_DEMO = ''
 
 /**
@@ -56,14 +56,14 @@ test('M5 截图：四个页面 + 抽屉/弹窗/对话证据', async ({ page, req
   // 1. 总览页：统计卡片 + 常用入口 + 最近上传（按 P1 定义实现后的页面）
   await page.setViewportSize({ width: 1600, height: 900 })
   await page.goto('/')
-  await expect(page.getByRole('heading', { level: 1, name: '总览' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: '知识星图', exact: true })).toBeVisible()
   await expect(page.getByText('知识库数')).toBeVisible()
   await expect(page.getByText('文档数')).toBeVisible()
   await expect(page.getByText('切片数')).toBeVisible()
   await expect(page.getByText('处理中 / 失败')).toBeVisible()
   await expect(page.getByText('最近上传')).toBeVisible()
   await expect(page.getByRole('button', { name: '上传文档' })).toBeVisible()
-  await expect(page.getByRole('button', { name: '引用问答' })).toBeVisible()
+  await expect(page.locator('.launch').getByRole('button', { name: '引用问答' })).toBeVisible()
   await page.screenshot({ path: `${SHOT_DIR}/01-总览.png`, fullPage: true })
 
   // 2. 知识库管理页

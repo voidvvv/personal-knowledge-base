@@ -4,6 +4,7 @@ import {
   askAndWaitAnswer,
   cleanupByPrefix,
   cleanupCategory,
+  createCategory,
   pickCategory,
   uploadTxtAndWaitReady,
 } from './helpers'
@@ -102,4 +103,63 @@ test('M5 停止链路（真实密钥）：生成中点停止→界面复位→�
   }
   const rest = await apiOk<{ items: Array<{ id: string; name: string }> }>(request, 'GET', '/categories?limit=100')
   expect(rest.items.some((item) => item.name === KB_NAME)).toBe(false)
+})
+
+test('建会话响应挂起时停止并重发，迟到的会话只删除，不接收消息', async ({ page, request }) => {
+  const category = await createCategory(request, 'E2E-KB-停止链路-延迟-' + SUFFIX, '延迟响应测试')
+  let releaseOld!: () => void
+  let releaseNew!: () => void
+  const oldGate = new Promise<void>(resolve => { releaseOld = resolve })
+  const newGate = new Promise<void>(resolve => { releaseNew = resolve })
+  let oldId = ''
+  const messages: Array<{ sessionId: string; question: string }> = []
+  try {
+    await page.route('**/api/v1/chat/sessions', async route => {
+      if (oldId || route.request().method() !== 'POST') return route.continue()
+      const response = await route.fetch()
+      oldId = (await response.json()).data.id
+      await oldGate
+      await route.fulfill({ response })
+    })
+    await page.route('**/api/v1/chat/sessions/*/messages', async route => {
+      messages.push(route.request().postDataJSON())
+      await newGate
+      await route.continue()
+    })
+    await page.goto('/chat')
+    await pickCategory(page, page.locator('aside .ant-select'), category.name)
+    const input = page.getByTestId('chat-input').getByRole('textbox')
+    await input.fill('旧问题')
+    await input.press('Enter')
+    await expect.poll(() => oldId).not.toBe('')
+    await page.getByTestId('stop-button').click()
+    await expect(input).toBeEnabled({ timeout: 15000 })
+    await expect(page.getByTestId('send-button')).toBeVisible()
+    await input.fill('新问题')
+    await input.press('Enter')
+    await expect.poll(() => messages.length).toBe(1)
+    const current = messages[0].sessionId
+    expect(current).not.toBe(oldId)
+    const deleted = page.waitForResponse(response =>
+      response.request().method() === 'DELETE' && response.url().endsWith('/chat/sessions/' + oldId))
+    releaseOld()
+    expect((await deleted).ok()).toBe(true)
+    await expect(input).toBeDisabled()
+    await expect(page.getByTestId('stop-button')).toBeVisible()
+    releaseNew()
+    await expect(input).toBeEnabled()
+    await expect(page.getByTestId('assistant-bubble').last().getByTestId('assistant-content')).toContainText(/\S/)
+    await input.fill('继续提问')
+    await input.press('Enter')
+    await expect.poll(() => messages.length).toBe(2)
+    await expect(input).toBeEnabled()
+    expect(messages).toEqual([
+      { sessionId: current, question: '新问题' },
+      { sessionId: current, question: '继续提问' },
+    ])
+  } finally {
+    releaseOld()
+    releaseNew()
+    await cleanupCategory(request, category.id)
+  }
 })

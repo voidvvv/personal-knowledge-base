@@ -6,6 +6,15 @@ import { generateId } from '@/shared/id/generateId'
 import { ApiError } from '@/shared/api/client'
 import { MESSAGES } from '@/i18n/zh-CN'
 
+// 清理不阻塞换库，完成或失败时都不再改动本地会话。
+async function discardSession(id: string) {
+  try {
+    await apiDeleteSession(id)
+  } catch {
+    // 删除失败不影响继续使用（7.7）
+  }
+}
+
 /**
  * 9.3/16.11 会话流：首问以当前选中的知识库集合创建会话 → 发送 → 流式接收 →
  * 错误与重试 → 停止/清空。
@@ -15,42 +24,42 @@ export function useChatSession(selectedCategoryIds: string[]) {
   // F1（M4 评审）：controller 每次发送时新建——挂载时建一个、stop 后永不重建的写法
   // 会让后续发送一直带着已 abort 的 signal，全部立即失败
   const controllerRef = useRef<AbortController | null>(null)
-  const sendingRef = useRef(false)
 
   const send = useCallback(async (question: string) => {
-    if (selectedCategoryIds.length === 0 || store.isStreaming || sendingRef.current) {
+    if (selectedCategoryIds.length === 0 || useChatStore.getState().isStreaming || controllerRef.current) {
       return
     }
     const controller = new AbortController()
     controllerRef.current = controller
-    sendingRef.current = true
     store.setError(null)
     store.appendUserMessage(question)
     const assistantId = generateId()
     store.beginAssistant(assistantId)
-    // done/error 事件已收尾的标记：aborted 的兜底收尾只在没有任何事件收尾时补位，
-    // 不覆盖已落地的 usage / 错误状态
-    let settled = false
     try {
-      const existingSid = store.sessionId
+      const existingSid = useChatStore.getState().sessionId
       const sid = existingSid ?? (await createSession(selectedCategoryIds)).id
+      if (controller.signal.aborted) {
+        if (existingSid === null) void discardSession(sid)
+        return
+      }
       if (existingSid === null) {
         store.startSession(sid)
       }
       await streamChat(
         { sessionId: sid, question },
         {
-          onSources: (sources, timeFilter) => store.setSources(sources, timeFilter),
+          onSources: (sources, timeFilter) => { if (!controller.signal.aborted) store.setSources(sources, timeFilter) },
           onDelta: (text, messageId) => {
+            if (controller.signal.aborted) return
             const targetId = messageId ?? assistantId
             store.appendDelta(targetId, text)
           },
           onDone: (usage) => {
-            settled = true
+            if (controller.signal.aborted) return
             store.finishAssistant(assistantId, usage)
           },
           onError: (message) => {
-            settled = true
+            if (controller.signal.aborted) return
             store.failAssistant(assistantId, message)
           },
         },
@@ -58,45 +67,35 @@ export function useChatSession(selectedCategoryIds: string[]) {
       )
     } catch (error) {
       // 停止按钮触发的是主动断开：按完成收尾；其余错误在气泡内显示并提供重试
-      if (controller.signal.aborted) {
-        settled = true
-        store.finishAssistant(assistantId, null)
-      } else {
+      if (!controller.signal.aborted) {
         const message = error instanceof ApiError ? error.message : MESSAGES.chat.streamFailed
         store.failAssistant(assistantId, message)
       }
     } finally {
-      // recheck-m5 缺陷修复（2026-12-07）：@microsoft/fetch-event-source 对外部 abort 是
-      // 「静默 resolve」而不是 reject（其 fetch.js 对 signal 的 abort 调 dispose(); resolve()），
-      // await 在这里正常返回、catch 永不进入——「正在生成」状态没有任何路径复位，界面卡死。
-      // 收尾兜底放到 finally：无论正常结束、出错还是被中断，这里都复位状态；
-      // 被中断时按完成收尾（已生成的部分内容保留在气泡里，不标失败）。
-      sendingRef.current = false
-      if (controller.signal.aborted && !settled) {
-        store.finishAssistant(assistantId, null)
-      }
+      // 停止后可立即重发，旧请求的 finally 只能释放自己的发送锁。
+      if (controllerRef.current === controller) controllerRef.current = null
     }
   }, [selectedCategoryIds, store])
 
+  // 建会话可能仍在等待响应。同步释放发送锁和气泡，迟到的会话只做删除。
   const stop = useCallback(() => {
-    controllerRef.current?.abort()
+    const controller = controllerRef.current
+    if (!controller) return
+    controllerRef.current = null
+    controller.abort()
+    const chat = useChatStore.getState()
+    const pending = chat.messages.find(item => item.status === 'STREAMING')
+    if (pending) chat.finishAssistant(pending.id, null)
   }, [])
 
-  const clearSession = useCallback(async () => {
-    const sid = store.sessionId
-    controllerRef.current?.abort()
-    if (sid !== null) {
-      try {
-        await apiDeleteSession(sid)
-      } catch {
-        // 删除失败不影响继续使用（7.7）
-      }
-    }
-    store.reset()
-  }, [store])
+  const clearSession = useCallback(() => {
+    const chat = useChatStore.getState()
+    stop()
+    chat.reset()
+    if (chat.sessionId !== null) void discardSession(chat.sessionId)
+  }, [stop])
 
-  // F4（M4 评审）：组件卸载即中断进行中的流，不留悬挂的上游请求
-  useEffect(() => () => controllerRef.current?.abort(), [])
+  useEffect(() => stop, [stop])
 
   return { send, stop, clearSession }
 }

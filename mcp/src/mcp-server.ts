@@ -540,7 +540,8 @@ export async function searchAutoMatch(context: ToolRequestContext, args: SearchA
     occurredUntil: time.occurredRangeUntil,
     historyMode: time.historyMode,
   });
-  return { matchedKnowledgeBases: matched, chunks: toToolChunks(chunks, time.asOf, time.asOfDayStart), message: null, ...response };
+  const message = matched.length === 0 && chunks.length === 0 ? NO_MATCH_MESSAGE : null;
+  return { matchedKnowledgeBases: matched, chunks: toToolChunks(chunks, time.asOf, time.asOfDayStart), message, ...response };
 }
 
 export async function searchInCategories(context: ToolRequestContext, args: SearchInArgs): Promise<SearchPayload> {

@@ -825,6 +825,9 @@ body .kb-memo-toolbar > h4.ant-typography {
   body .kb-chat-layout-narrow .kb-cite-snip {
     line-height: 1.65;
   }
+  body .kb-memo-toolbar .kb-memo-search .ant-input {
+    min-height: 44px;
+  }
   body .kb-memo-search.ant-input-affix-wrapper {
     padding-block: 4px;
     min-height: 46px;
