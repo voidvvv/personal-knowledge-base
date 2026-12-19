@@ -25,6 +25,8 @@ import org.springframework.test.context.TestPropertySource;
 @TestPropertySource(properties = {
         "app.wiki.enabled=true",
         "app.wiki.chat-enabled=true",
+        // This test claims the real job itself. Keep the first scheduled poll from racing that claim.
+        "app.wiki.poll-initial-delay-ms=3600000",
         "app.wiki.poll-interval-ms=3600000"
 })
 class WikiLifecycleIntegrationTest extends AbstractIntegrationTest {

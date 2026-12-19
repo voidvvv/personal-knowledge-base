@@ -43,7 +43,8 @@ class WikiWorker {
         this.embeddings = embeddings;
     }
 
-    @Scheduled(fixedDelayString = "${app.wiki.poll-interval-ms:2000}")
+    @Scheduled(fixedDelayString = "${app.wiki.poll-interval-ms:2000}",
+            initialDelayString = "${app.wiki.poll-initial-delay-ms:0}")
     void poll() {
         if (!properties.enabled() || !active.compareAndSet(false, true)) {
             return;
