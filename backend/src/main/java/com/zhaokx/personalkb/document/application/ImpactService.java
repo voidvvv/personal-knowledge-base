@@ -1,6 +1,5 @@
 package com.zhaokx.personalkb.document.application;
 
-import com.zhaokx.personalkb.category.application.CategoryService;
 import com.zhaokx.personalkb.common.api.ApiException;
 import com.zhaokx.personalkb.common.api.ErrorCode;
 import com.zhaokx.personalkb.document.domain.DocumentRepository;
@@ -25,14 +24,12 @@ public class ImpactService {
     private final JdbcTemplate jdbc;
     private final DocumentRepository repository;
     private final DocumentLifecycleService documents;
-    private final CategoryService categories;
 
     public ImpactService(JdbcTemplate jdbc, DocumentRepository repository,
-            DocumentLifecycleService documents, CategoryService categories) {
+            DocumentLifecycleService documents) {
         this.jdbc = jdbc;
         this.repository = repository;
         this.documents = documents;
-        this.categories = categories;
     }
 
     @Transactional
@@ -131,7 +128,13 @@ public class ImpactService {
     }
 
     @Transactional
-    public void delete(UUID id, boolean category, boolean force, String confirmation) {
+    public void delete(UUID id, String confirmation) {
+        verifyDelete(id, false, true, confirmation);
+        documents.delete(id);
+    }
+
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void verifyDelete(UUID id, boolean category, boolean force, String confirmation) {
         Impact impact = preview(id, category, null);
         if (category && !force) {
             if (!impact.versions().isEmpty() && impact.documents().isEmpty()) {
@@ -139,11 +142,6 @@ public class ImpactService {
             }
         } else if (!impact.confirmation().equals(confirmation)) {
             throw new ApiException(ErrorCode.DOCUMENT_STATE_CONFLICT, "请重新预览并确认删除，影响范围可能已变化");
-        }
-        if (category) {
-            categories.delete(id, force);
-        } else {
-            documents.delete(id);
         }
     }
 

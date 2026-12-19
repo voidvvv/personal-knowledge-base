@@ -43,7 +43,7 @@ class ZhipuEmbeddingAdapterTest {
 
     @BeforeEach
     void startFakeServer() throws IOException {
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", Integer.getInteger("test.http.port", 0)), 0);
         server.start();
         adapter = adapterFor(server.getAddress().getPort());
     }

@@ -162,7 +162,9 @@ export async function applyMigrations(client: pg.Client, currentVersion: number,
     .filter((name) => /^V\d+__.*\.sql$/.test(name)
       && migrationVersion(name) > currentVersion && migrationVersion(name) <= targetVersion)
     .sort((left, right) => migrationVersion(left) - migrationVersion(right));
+  let expected = currentVersion + 1;
   for (const name of files) {
+    if (migrationVersion(name) !== expected++) throw new Error('迁移版本不连续或重复 ' + name);
     await client.query(readFileSync(path.join(migrationsDir, name), 'utf8'));
   }
 }

@@ -36,7 +36,7 @@ class SafePageFetcherTest {
 
     @BeforeAll
     static void start() throws Exception {
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", Integer.getInteger("test.http.port", 0)), 0);
         port = server.getAddress().getPort();
         server.createContext("/drip", exchange -> {
             DRIP_CALLS.incrementAndGet();

@@ -49,12 +49,12 @@ class WebPageFetchIntegrationTest extends com.zhaokx.personalkb.AbstractIntegrat
 
     @BeforeAll
     static void startServer() throws Exception {
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", Integer.getInteger("test.http.port", 0)), 0);
         port = server.getAddress().getPort();
         registerContexts(server);
         server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
         server.start();
-        try (var probe = new java.net.ServerSocket(0)) {
+        try (var probe = new java.net.ServerSocket(Integer.getInteger("test.probe.port", 0))) {
             closedPort = probe.getLocalPort();
         }
     }

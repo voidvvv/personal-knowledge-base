@@ -57,12 +57,35 @@ class ChatAbortedIntegrationTest extends ChatIntegrationBase {
         assertThat(last.content()).isEqualTo("部分内容");
     }
 
+    @Test
+    void unbindingAfterFirstDeltaRejectsSecondAndErasesPartialAnswer() {
+        com.zhaokx.personalkb.chat.support.ChatTestFixtures.seedDocument(jdbc,
+                UUID.fromString(categoryId), "入职指南",
+                new String[][] {{com.zhaokx.personalkb.chat.support.ChatTestFixtures.KEYWORD_ONBOARDING,
+                    "入职当天先到人事部报到。"}}, true);
+        var sink = new DisconnectingSink();
+        var id = UUID.fromString(sessionId);
+        sink.onFirstDelta = () -> jdbc.sql("DELETE FROM chat_session_category WHERE session_id = ?").param(id).update();
+        chatGateway.mainAnswer.set("第一段");
+        chatGateway.extraDelta = "不应发出";
+        try {
+            orchestration.sendMessage(id, "入职流程是什么", "req-revoke", sink);
+        } finally {
+            chatGateway.extraDelta = null;
+        }
+        assertThat(sink.deltas).containsExactly("第一段");
+        assertThat(jdbc.sql("SELECT content FROM chat_message WHERE session_id = ? AND role = 'ASSISTANT' AND status = 'ERROR'")
+                .param(id).query(String.class).single()).isEmpty();
+    }
+
     /** 断开的 sink 桩：sources 发出后模拟断开（isActive=false 并触发停止上游动作）。 */
     private static final class DisconnectingSink implements ChatSink {
 
         final CountDownLatch sourcesSent = new CountDownLatch(1);
         final AtomicBoolean disconnected = new AtomicBoolean(false);
         volatile Runnable abortAction;
+        Runnable onFirstDelta;
+        final List<String> deltas = new java.util.ArrayList<>();
 
         @Override
         public void sendSources(List<RetrievedChunk> sources, com.zhaokx.personalkb.chat.application.ChatSink.TimeFilter timeFilter) {
@@ -71,6 +94,10 @@ class ChatAbortedIntegrationTest extends ChatIntegrationBase {
 
         @Override
         public void sendDelta(String text, UUID messageId) {
+            deltas.add(text);
+            if (onFirstDelta != null && deltas.size() == 1) {
+                onFirstDelta.run();
+            }
         }
 
         @Override

@@ -181,7 +181,7 @@ public class DocumentController {
     @DeleteMapping("/{id}")
     public ApiResponse<Void> delete(@PathVariable UUID id,
             @RequestParam(required = false) String confirmation, HttpServletRequest request) {
-        impactService.delete(id, false, true, confirmation);
+        impactService.delete(id, confirmation);
         return ApiResponse.ok(null, requestId(request));
     }
 

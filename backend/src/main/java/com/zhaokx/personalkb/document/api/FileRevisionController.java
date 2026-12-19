@@ -50,6 +50,20 @@ public class FileRevisionController {
         }
     }
 
+    @GetMapping("/pending")
+    public ApiResponse<List<FileRevisionService.Pending>> pending(@PathVariable UUID id, @RequestParam UUID categoryId,
+            HttpServletRequest request) {
+        return ApiResponse.ok(revisions.pending(id, categoryId), requestId(request));
+    }
+
+    @PostMapping("/pending/{operation}/cancel")
+    public ApiResponse<Void> cancel(@PathVariable UUID id, @PathVariable UUID operation, @RequestParam UUID categoryId,
+            HttpServletRequest request) {
+        requireWrite(categoryId);
+        revisions.cancel(id, categoryId, operation);
+        return ApiResponse.ok(null, requestId(request));
+    }
+
     @GetMapping("/copies")
     public ApiResponse<List<FileAliasService.Choice>> copies(@PathVariable UUID id,
             @RequestParam UUID categoryId, HttpServletRequest request) {
@@ -74,10 +88,11 @@ public class FileRevisionController {
     @PostMapping
     public ApiResponse<Result> update(@PathVariable UUID id, @RequestParam UUID categoryId,
             @RequestParam int baseline, @RequestParam int generation, @RequestParam UUID operation,
-            @RequestParam MultipartFile file, HttpServletRequest request) throws IOException {
+            @RequestParam(defaultValue = "false") boolean deferred, @RequestParam MultipartFile file,
+            HttpServletRequest request) throws IOException {
         requireWrite(categoryId);
         return ApiResponse.ok(revisions.replace(new Base(id, categoryId, baseline, generation, operation),
-                file.getOriginalFilename(), file.getBytes()), requestId(request));
+                file.getOriginalFilename(), file.getBytes(), deferred), requestId(request));
     }
 
     @GetMapping("/{revision}/file")

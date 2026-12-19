@@ -63,8 +63,13 @@ public final class ScriptedChatGateway implements ChatGateway {
                                 ? mainAnswer.get()
                                 : echoAnswer(request);
         listener.onDelta(content);
+        if (extraDelta != null && !isRewriteCall(request) && !isTimeParseCall(request)) {
+            listener.onDelta(extraDelta);
+        }
         listener.onComplete(new ChatUsage(100, content.length(), "stop"));
     }
+
+    public volatile String extraDelta;
 
     /** 改写调用 = 系统提示包含改写助手提示（8.3 查询改写）。 */
     public static boolean isRewriteCall(ChatRequest request) {

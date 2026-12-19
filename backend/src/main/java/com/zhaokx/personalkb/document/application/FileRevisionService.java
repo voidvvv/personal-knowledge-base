@@ -25,7 +25,7 @@ public class FileRevisionService {
     public record Base(UUID document, UUID category, int revision, int generation, UUID request) {}
     public record Result(UUID documentId, int revision, String state) {}
     public record Snapshot(int revision, int generation, String fileName, long size, String digest, boolean current) {}
-    private record Job(Base base, ValidatedFile file, String digest, String key, int size) {}
+    private record Job(Base base, ValidatedFile file, String digest, String key, int size, UUID lease) {}
     private record Owner(int revision, int generation, String digest, String status) {}
     private record Stored(String name, String key, String digest) {}
 
@@ -38,6 +38,56 @@ public class FileRevisionService {
     private final FileValidator validator;
     private final DocumentProcessingService processing;
     private final String pinnedVersion;
+
+    @org.springframework.beans.factory.annotation.Value("${app.revisions.enabled:false}")
+    private boolean enabled;
+    @org.springframework.beans.factory.annotation.Value("${app.revisions.categories:}")
+    private List<UUID> categories;
+
+    private boolean allowed(UUID category) {
+        return enabled && (categories.isEmpty() || categories.contains(category));
+    }
+
+    private void checkGate(UUID category) {
+        if (!allowed(category) || !Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT NOT paused FROM kb_revision_control WHERE singleton FOR SHARE", Boolean.class))) {
+            throw conflict();
+        }
+    }
+
+    private Result process(Job job) {
+        Base b = job.base();
+        renew(job);
+        Document doc = documents.findById(b.document()).orElseThrow(FileRevisionService::missing);
+        checkedRead(stored(b.document(), b.category(), b.revision()));
+        byte[] bytes = checkedRead(new Stored(job.file().fileName(), job.key(), job.digest()));
+        var prepared = processing.prepareRevision(doc, bytes, job.file().extension(), Math.addExact(b.generation(), 1),
+                () -> renew(job), reusable(job));
+        return tx.execute(status -> publish(job, prepared));
+    }
+
+    public record Pending(UUID operation, int baseline) {}
+
+    public List<Pending> pending(UUID id, UUID category) {
+        return jdbc.query("""
+                SELECT request_id, baseline FROM kb_file_attempt a JOIN kb_document d ON d.id = a.document_id
+                WHERE a.document_id = ? AND a.category_id = ? AND d.category_id = a.category_id AND a.state = 'BUILDING'
+                """, (rs, n) -> new Pending(rs.getObject(1, UUID.class), rs.getInt(2)), id, category);
+    }
+
+    public void cancel(UUID id, UUID category, UUID operation) {
+        if (jdbc.update("""
+                WITH stopped AS (
+                    UPDATE kb_file_attempt a SET state = 'CANCELLED' FROM kb_document d
+                    WHERE a.document_id = ? AND a.category_id = ? AND a.request_id = ? AND a.state = 'BUILDING'
+                    AND d.id = a.document_id AND d.category_id = a.category_id RETURNING a.storage_key
+                ) INSERT INTO kb_file_cleanup(storage_key) SELECT storage_key FROM stopped
+                  ON CONFLICT (storage_key) DO UPDATE SET not_before = excluded.not_before
+                """, id, category, operation) != 1) {
+            throw conflict();
+        }
+    }
+
 
     public FileRevisionService(JdbcTemplate jdbc, TransactionTemplate tx, DocumentRepository documents,
             DocumentTextRepository texts, ChunkRepository chunks, FileStorage storage, FileValidator validator,
@@ -70,25 +120,26 @@ public class FileRevisionService {
     }
 
     public Result replace(Base base, String name, byte[] bytes) {
+        return replace(base, name, bytes, false);
+    }
+
+    public Result replace(Base base, String name, byte[] bytes, boolean deferred) {
         var file = validator.validate(name, bytes);
-        var job = new Job(base, file, sha256Hex(bytes), UUID.randomUUID() + "." + file.extension(), bytes.length);
+        var job = new Job(base, file, sha256Hex(bytes), UUID.randomUUID() + "." + file.extension(), bytes.length, UUID.randomUUID());
         Result prior = tx.execute(status -> reserve(job));
         if (prior != null) {
             return prior;
         }
         try {
-            Document doc = documents.findById(base.document()).orElseThrow(FileRevisionService::missing);
-            checkedRead(stored(base.document(), base.category(), base.revision()));
-            if (storage.store(job.key(), bytes) != bytes.length) {
+            if (storage.store(job.key(), bytes) != bytes.length || jdbc.update("""
+                    UPDATE kb_file_attempt SET payload_ready = true,
+                        expires_at = CASE WHEN ? THEN now() ELSE expires_at END,
+                        claims = CASE WHEN ? THEN 0 ELSE claims END
+                    WHERE request_id = ? AND document_id = ? AND lease = ? AND state = 'BUILDING' AND expires_at > now()
+                    """, deferred, deferred, base.request(), base.document(), job.lease()) != 1) {
                 throw conflict();
             }
-            byte[] stored = storage.read(job.key());
-            if (!job.digest().equals(sha256Hex(stored))) {
-                throw conflict();
-            }
-            var prepared = processing.prepareRevision(doc, stored, file.extension(), Math.addExact(base.generation(), 1),
-                    () -> renew(job), reusable(job));
-            return tx.execute(status -> publish(job, prepared));
+            return deferred ? new Result(base.document(), base.revision(), "BUILDING") : process(job);
         } catch (RuntimeException failure) {
             org.slf4j.LoggerFactory.getLogger(FileRevisionService.class).warn("修订处理失败 document={} request={} type={}",
                     base.document(), base.request(), failure.getClass().getSimpleName());
@@ -148,14 +199,15 @@ public class FileRevisionService {
         if (!replay.isEmpty()) {
             return replay.getFirst();
         }
+        checkGate(b.category());
         verifyBase(b, owner);
         boolean same = job.digest().equals(owner.digest());
         if (jdbc.update("""
                 INSERT INTO kb_file_attempt(document_id, request_id, category_id, baseline, generation, file_name,
-                    content_sha256, storage_key, state, result_revision)
-                VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING
+                    content_sha256, storage_key, state, result_revision, lease)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING
                 """, b.document(), b.request(), b.category(), b.revision(), b.generation(), job.file().fileName(),
-                job.digest(), job.key(), same ? "UNCHANGED" : "BUILDING", b.revision()) != 1) {
+                job.digest(), job.key(), same ? "UNCHANGED" : "BUILDING", b.revision(), job.lease()) != 1) {
             throw conflict();
         }
         return same ? new Result(b.document(), b.revision(), "UNCHANGED") : null;
@@ -170,8 +222,9 @@ public class FileRevisionService {
     private void renew(Job job) {
         if (jdbc.update("""
                 UPDATE kb_file_attempt SET expires_at = now() + interval '15 minutes'
-                WHERE document_id = ? AND request_id = ? AND state = 'BUILDING' AND expires_at > now()
-                """, job.base().document(), job.base().request()) != 1) {
+                WHERE document_id = ? AND request_id = ? AND state = 'BUILDING' AND expires_at > clock_timestamp()
+                  AND lease = ? AND NOT (SELECT paused FROM kb_revision_control WHERE singleton)
+                """, job.base().document(), job.base().request(), job.lease()) != 1) {
             throw conflict();
         }
     }
@@ -179,6 +232,7 @@ public class FileRevisionService {
     private Result publish(Job job, Prepared data) {
         Base b = job.base();
         verifyBase(b, lock(b));
+        checkGate(b.category());
         renew(job);
         var first = data.chunks().getFirst();
         int next = Math.addExact(b.revision(), 1);
@@ -273,9 +327,46 @@ public class FileRevisionService {
         jdbc.update("""
                 WITH failed AS (
                     UPDATE kb_file_attempt SET state = 'FAILED' WHERE document_id = ? AND request_id = ?
-                    AND state = 'BUILDING' RETURNING storage_key
+                    AND state = 'BUILDING' AND lease = ? RETURNING storage_key
                 ) INSERT INTO kb_file_cleanup(storage_key) SELECT storage_key FROM failed ON CONFLICT DO NOTHING
-                """, job.base().document(), job.base().request());
+                """, job.base().document(), job.base().request(), job.lease());
+    }
+
+    private record Claim(Base base, String name, String digest, String key, UUID lease) {}
+
+    @Scheduled(fixedDelayString = "${app.revisions.dispatch-delay:10000}", initialDelayString = "${app.revisions.dispatch-delay:10000}")
+    public void dispatch() {
+        if (!enabled) {
+            return;
+        }
+        var candidates = jdbc.query("""
+                SELECT * FROM kb_file_attempt WHERE state = 'BUILDING' AND payload_ready AND expires_at <= now()
+                  AND claims < 3 AND NOT (SELECT paused FROM kb_revision_control WHERE singleton)
+                ORDER BY expires_at
+                """, (rs, n) -> new Claim(new Base(rs.getObject("document_id", UUID.class), rs.getObject("category_id", UUID.class),
+                rs.getInt("baseline"), rs.getInt("generation"), rs.getObject("request_id", UUID.class)),
+                rs.getString("file_name"), rs.getString("content_sha256"), rs.getString("storage_key"), UUID.randomUUID()));
+        candidates.stream().filter(c -> allowed(c.base().category())).limit(10).forEach(this::resume);
+    }
+
+    private void resume(Claim claim) {
+        Base b = claim.base();
+        if (jdbc.update("""
+                UPDATE kb_file_attempt SET lease = ?, claims = claims + 1, expires_at = now() + interval '15 minutes'
+                WHERE document_id = ? AND request_id = ? AND state = 'BUILDING' AND expires_at <= now()
+                  AND payload_ready AND claims < 3 AND NOT (SELECT paused FROM kb_revision_control WHERE singleton)
+                """, claim.lease(), b.document(), b.request()) != 1) {
+            return;
+        }
+        try {
+            byte[] bytes = checkedRead(new Stored(claim.name(), claim.key(), claim.digest()));
+            var file = validator.validate(claim.name(), bytes);
+            process(new Job(b, file, claim.digest(), claim.key(), bytes.length, claim.lease()));
+        } catch (RuntimeException failure) {
+            org.slf4j.LoggerFactory.getLogger(FileRevisionService.class).warn("候选接手失败 request={} type={}",
+                    b.request(), failure.getClass().getSimpleName());
+            // Leave the lease to expire for bounded retries. Never mark another claimant's work failed.
+        }
     }
 
     @Scheduled(fixedDelay = 60000, initialDelay = 60000)
@@ -283,6 +374,7 @@ public class FileRevisionService {
         jdbc.update("""
                 WITH failed AS (
                     UPDATE kb_file_attempt SET state = 'FAILED' WHERE state = 'BUILDING' AND expires_at <= now()
+                      AND (NOT payload_ready OR claims >= 3)
                     RETURNING storage_key
                 ) INSERT INTO kb_file_cleanup(storage_key) SELECT storage_key FROM failed ON CONFLICT DO NOTHING
                 """);

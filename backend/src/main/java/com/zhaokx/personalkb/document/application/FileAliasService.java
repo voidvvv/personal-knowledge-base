@@ -60,6 +60,10 @@ public class FileAliasService {
     @Transactional
     public void confirm(UUID primary, UUID secondary, UUID category, boolean merge, String confirmation) {
         documents.lockCategory(category);
+        if (!Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT NOT paused FROM kb_revision_control WHERE singleton FOR SHARE", Boolean.class))) {
+            throw new ApiException(ErrorCode.DOCUMENT_STATE_CONFLICT, "已暂停修订写入");
+        }
         List<String> keys = jdbc.queryForList("""
                 SELECT storage_key FROM kb_document WHERE category_id = ? AND id IN (?,?) AND source_type = 'UPLOAD'
                 ORDER BY id FOR UPDATE

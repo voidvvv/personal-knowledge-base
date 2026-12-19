@@ -76,6 +76,7 @@ public class ChatOrchestrationService {
         validateQuestion(question);
         sessionService.requireNonEmptyBindings(sessionId);
         UUID assistantId = UUID.randomUUID();
+        List<RetrievedChunk> activeSources = List.of();
         UUID userMessageId = null;
         StringBuilder partialContent = new StringBuilder();
         AtomicReference<ChatStreamHandle> upstreamHandle = new AtomicReference<>();
@@ -88,7 +89,8 @@ public class ChatOrchestrationService {
             Instant now = Instant.now();
             ChatRetrievalService.RetrievalResult retrieval =
                     retrievalService.retrieve(session.categoryIds(), question, history, now);
-            messageStore.verifySources(sessionId, retrieval.sources());
+            activeSources = retrieval.sources();
+            messageStore.verifySources(sessionId, activeSources);
             sink.sendSources(retrieval.sources(), retrieval.timeFilter());
             // docs/05 §3：零命中由服务端结束并保存，不调用生成模型（也不产生模型用量）。
             if (retrieval.sources().isEmpty()) {
@@ -105,14 +107,14 @@ public class ChatOrchestrationService {
             chatGateway.stream(chatRequest, streamListener(sessionId, assistantId, userMessageId,
                     partialContent, upstreamHandle, retrieval.sources(), sink, requestId));
         } catch (LlmException ex) {
-            finishFailure(assistantId, sessionId, userMessageId, partialContent.toString(),
+            finishFailure(assistantId, sessionId, userMessageId, partialContent.toString(), activeSources,
                     ex.getErrorCode(), ex.getMessage(), sink, requestId);
         } catch (RuntimeException ex) {
             if (ex instanceof ApiException) {
                 partialContent.setLength(0);
             }
             log.error("会话处理异常 sessionId={}", sessionId, ex);
-            finishFailure(assistantId, sessionId, userMessageId, partialContent.toString(),
+            finishFailure(assistantId, sessionId, userMessageId, partialContent.toString(), activeSources,
                     ErrorCode.INTERNAL_ERROR, "服务内部错误，请稍后重试", sink, requestId);
         } finally {
             sink.complete();
@@ -151,14 +153,14 @@ public class ChatOrchestrationService {
 
     /** 终态落库 + 终态事件：连接还活着按 ERROR（发出 error 事件），已断开按 ABORTED。 */
     private void finishFailure(UUID assistantId, UUID sessionId, UUID replyToMessageId, String partialContent,
-            ErrorCode code, String userMessage, ChatSink sink, String requestId) {
+            List<RetrievedChunk> sources, ErrorCode code, String userMessage, ChatSink sink, String requestId) {
         if (sink.isActive()) {
             messageStore.saveFailedAnswer(assistantId, sessionId, replyToMessageId, partialContent,
-                    MessageStatus.ERROR, userMessage);
+                    MessageStatus.ERROR, userMessage, sources);
             sink.sendError(code, userMessage, requestId);
         } else {
             messageStore.saveFailedAnswer(assistantId, sessionId, replyToMessageId, partialContent,
-                    MessageStatus.ABORTED, null);
+                    MessageStatus.ABORTED, null, sources);
         }
     }
 
@@ -201,7 +203,7 @@ public class ChatOrchestrationService {
 
             @Override
             public void onError(LlmException ex) {
-                finishFailure(assistantId, sessionId, replyToMessageId, partialContent.toString(),
+                finishFailure(assistantId, sessionId, replyToMessageId, partialContent.toString(), sources,
                         ex.getErrorCode(), ex.getMessage(), sink, requestId);
             }
         };

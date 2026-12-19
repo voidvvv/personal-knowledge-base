@@ -1,6 +1,7 @@
 package com.zhaokx.personalkb.mcp.contract;
 
-import java.io.IOException;
+import static org.assertj.core.api.Assertions.assertThat;
+
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -132,42 +133,23 @@ class McpContractSnapshotTest {
         }
     }
 
-    /** 按 16.9：两侧装同一份迁移（V1–V8；17.2.5：主应用一侧新脚本要手动加进清单）。 */
+    /** 按数值顺序加载全部迁移，并检查版本无缺口。 */
     private static void applyMigrations(String url) throws Exception {
         try (Connection conn = DriverManager.getConnection(url, POSTGRES.getUsername(), POSTGRES.getPassword());
                 Statement st = conn.createStatement()) {
-            for (String script : List.of(
-                    "db/migration/V1__init.sql",
-                    "db/migration/V2__seed_default_category.sql",
-                    "db/migration/V3__web_page_content.sql",
-                    "db/migration/V4__kb_category_embedding.sql",
-                    "db/migration/V5__chat_session_categories.sql",
-                    "db/migration/V6__mcp_tables.sql",
-                    "db/migration/V7__kb_memo.sql",
-                    "db/migration/V8__chat_citation_source.sql",
-                    "db/migration/V9__memo_lifecycle.sql",
-                    "db/migration/V10__memo_fact.sql",
-                    "db/migration/V11__chat_message_reply_to.sql",
-                    "db/migration/V12__memo_occurred_at.sql",
-                    "db/migration/V13__memo_revision_key.sql",
-                    "db/migration/V14__chunk_ingest_revision.sql",
-                    "db/migration/V15__memo_fact_revision.sql",
-                    "db/migration/V16__published_metadata.sql",
-                    "db/migration/V17__memo_hard_delete.sql")) {
-                st.execute(readClasspathText(script));
+            var files = new org.springframework.core.io.support.PathMatchingResourcePatternResolver()
+                    .getResources("classpath:db/migration/V*__*.sql");
+            java.util.Arrays.sort(files, java.util.Comparator.comparingInt(resource ->
+                    Integer.parseInt(resource.getFilename().substring(1, resource.getFilename().indexOf("__")))));
+            int expected = 1;
+            for (var resource : files) {
+                assertThat(resource.getFilename()).startsWith("V" + expected++ + "__");
+                st.execute(resource.getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
             }
+            assertThat(expected).isGreaterThan(25);
         }
     }
 
-    /** 读 classpath 迁移脚本文本。 */
-    private static String readClasspathText(String resource) throws IOException {
-        try (java.io.InputStream in = McpContractSnapshotTest.class.getResourceAsStream("/" + resource)) {
-            if (in == null) {
-                throw new IOException("classpath missing resource: " + resource);
-            }
-            return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-        }
-    }
     /** 夹具数据：与 TS 侧 insertFixtureData 同一套 INSERT（向量走同一字面量算法）。 */
     @SuppressWarnings("checkstyle:MethodLength")
     private void insertFixtureData(String url, JsonNode fixture) throws Exception {

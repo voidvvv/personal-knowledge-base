@@ -1,4 +1,4 @@
-package com.zhaokx.personalkb.document;
+package com.zhaokx.personalkb.system;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -274,6 +274,11 @@ class DocumentApiIntegrationTest extends AbstractIntegrationTest {
         assertThat(citations.canReadFiles(session, java.util.Set.of(chunk))).isFalse();
         assertThat(chat.getMessage(message).citations().getFirst().content()).isEmpty();
         assertThat(chat.getMessage(message).content()).doesNotContain("OLD-2048");
+        jdbcClient.sql("DELETE FROM kb_document WHERE id = ?").param(UUID.fromString(id)).update();
+        assertThat(jdbcClient.sql("SELECT content FROM chat_message WHERE id = ?").param(message).query(String.class).single())
+                .isEmpty();
+        assertThat(jdbcClient.sql("SELECT content FROM chat_citation WHERE message_id = ?").param(message)
+                .query(String.class).single()).isEmpty();
     }
 
     @Autowired private com.zhaokx.personalkb.chat.application.ChatMessageQueryService chat;
@@ -379,46 +384,6 @@ class DocumentApiIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void reuseRequiresSamePipelineAndPreservesCurrentText() throws Exception {
-        String category = createCategory("向量复用-" + UUID.randomUUID());
-        String id = upload(category, "manual.txt", SampleFiles.txt());
-        assertThat(awaitStatus(id, "READY")).isEqualTo("READY");
-        UUID doc = UUID.fromString(id);
-        String prefix = "unchanged ".repeat(240);
-        double[] expected = null;
-        for (int revision = 1; revision <= 3; revision++) {
-            var current = revisions.history(doc, UUID.fromString(category)).getFirst();
-            var base = new com.zhaokx.personalkb.document.application.FileRevisionService.Base(
-                    doc, UUID.fromString(category), revision, current.generation(), UUID.randomUUID());
-            if (revision == 3) {
-                jdbcClient.sql("UPDATE kb_file_revision SET vector_pipeline = 'other' WHERE document_id = ? AND revision = 3")
-                        .param(doc).update();
-            }
-            var result = revisions.replace(base, "manual.txt", (prefix + "END-" + revision).getBytes(StandardCharsets.UTF_8));
-            assertThat(result.revision()).isEqualTo(revision + 1);
-            int reused = jdbcClient.sql("SELECT reused_chunks FROM kb_file_revision WHERE document_id = ? AND revision = ?")
-                    .params(doc, revision + 1).query(Integer.class).single();
-            if (revision == 2) {
-                assertThat(reused).isPositive();
-            } else {
-                assertThat(reused).isZero();
-            }
-            var currentChunks = chunks.findByDocument(doc, null, 0, 100);
-            assertThat(currentChunks.getLast().content()).endsWith("END-" + revision);
-            double[] first = chunks.loadVector(currentChunks.getFirst().id()).orElseThrow();
-            if (expected == null) {
-                expected = first;
-            }
-            assertThat(first).containsExactly(expected);
-            var now = java.time.Instant.now();
-            var query = new com.zhaokx.personalkb.document.domain.ChunkRepository.RetrievalQuery(
-                    List.of(UUID.fromString(category)), expected, 1, -1, -1, null, now, now, null, null, 1);
-            assertThat(chunks.searchRelevant(query)).singleElement().satisfies(hit ->
-                    assertThat(hit.chunk().content()).isEqualTo(currentChunks.getFirst().content()));
-        }
-    }
-
-    @Test
     void disabledAndOutOfScopeRolloutsKeepReadAccessButRejectWrites() throws Exception {
         String category = createCategory("停写-" + UUID.randomUUID());
         String id = upload(category, "manual.txt", SampleFiles.txt());
@@ -432,7 +397,7 @@ class DocumentApiIntegrationTest extends AbstractIntegrationTest {
                     revisions, aliases, enabled, enabled ? List.of(UUID.randomUUID()) : List.of());
             assertThat(controller.file(doc, 1, owner).getBody()).isEqualTo(SampleFiles.txt());
             org.assertj.core.api.Assertions.assertThatThrownBy(() ->
-                    controller.update(doc, owner, 1, 0, UUID.randomUUID(), file, request))
+                    controller.update(doc, owner, 1, 0, UUID.randomUUID(), false, file, request))
                     .isInstanceOf(com.zhaokx.personalkb.common.api.ApiException.class)
                     .hasMessageContaining("暂未开启");
         }

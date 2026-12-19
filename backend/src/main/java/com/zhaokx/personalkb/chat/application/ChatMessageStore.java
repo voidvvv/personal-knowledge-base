@@ -61,10 +61,20 @@ public class ChatMessageStore {
     /** 助手消息失败/被中断：ABORTED 保留已生成的部分，ERROR 记录原因。 */
     @Transactional
     public void saveFailedAnswer(UUID messageId, UUID sessionId, UUID replyToMessageId, String partialContent,
-            MessageStatus status, String errorMessage) {
+            MessageStatus status, String errorMessage, List<RetrievedChunk> sources) {
+        var files = sources.stream().filter(source ->
+                source.sourceType() == com.zhaokx.personalkb.document.domain.SourceType.UPLOAD).toList();
+        try {
+            verifySources(sessionId, files);
+        } catch (com.zhaokx.personalkb.common.api.ApiException revoked) {
+            partialContent = "";
+        }
         messageRepository.insert(new ChatMessage(messageId, sessionId, MessageRole.ASSISTANT,
                 partialContent == null ? "" : partialContent, status, errorMessage, null, null, null,
                 null, replyToMessageId));
+        if (partialContent != null && !partialContent.isEmpty()) {
+            citationRepository.insertAll(toCitations(messageId, files));
+        }
     }
 
     public void verifySources(UUID sessionId, List<RetrievedChunk> sources) {

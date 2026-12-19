@@ -57,17 +57,29 @@ public final class ChatTestFixtures {
 
     /** 播种文档与切片：文档标题、若干 (关键词, 内容) 切片。 */
     public static UUID seedDocument(JdbcClient jdbc, UUID categoryId, String title, String[][] chunks) {
+        return seedDocument(jdbc, categoryId, title, chunks, false);
+    }
+
+    public static UUID seedDocument(JdbcClient jdbc, UUID categoryId, String title, String[][] chunks, boolean upload) {
         UUID documentId = UUID.randomUUID();
-        jdbc.sql("""
-                INSERT INTO kb_document (id, category_id, source_type, title, status, char_count, chunk_count, source_url)
-                VALUES (:id, :categoryId, 'WEB', :title, 'READY', 100, :chunkCount, :sourceUrl)
-                """)
-                .param("id", documentId)
-                .param("categoryId", categoryId)
-                .param("title", title)
-                .param("chunkCount", chunks.length)
-                .param("sourceUrl", "https://example.com/" + title)
-                .update();
+        if (upload) {
+            jdbc.sql("""
+                    INSERT INTO kb_document (id, category_id, source_type, title, status, char_count, chunk_count,
+                        file_name, storage_key, content_sha256)
+                    VALUES (?, ?, 'UPLOAD', ?, 'READY', 100, ?, 'test.txt', ?, repeat('a',64))
+                    """).params(documentId, categoryId, title, chunks.length, documentId + ".txt").update();
+        } else {
+            jdbc.sql("""
+                    INSERT INTO kb_document (id, category_id, source_type, title, status, char_count, chunk_count, source_url)
+                    VALUES (:id, :categoryId, 'WEB', :title, 'READY', 100, :chunkCount, :sourceUrl)
+                    """)
+                    .param("id", documentId)
+                    .param("categoryId", categoryId)
+                    .param("title", title)
+                    .param("chunkCount", chunks.length)
+                    .param("sourceUrl", "https://example.com/" + title)
+                    .update();
+        }
         for (int i = 0; i < chunks.length; i++) {
             String keyword = chunks[i][0];
             String content = chunks[i][1];

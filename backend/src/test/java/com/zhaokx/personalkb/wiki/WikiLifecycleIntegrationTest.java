@@ -156,11 +156,11 @@ class WikiLifecycleIntegrationTest extends AbstractIntegrationTest {
         var review = writes.edit(category, new Edit(null, draft(chunk, "项目规范", "接入基准")), WikiVectors.Vector.MISSING);
         assertThat(documents.wikiPageCounts(category, List.of(document))).containsEntry(document, 1L);
         assertThat(documents.wikiPageCounts(UUID.randomUUID(), List.of(document))).isEmpty();
-        assertThatThrownBy(() -> impacts.delete(document, false, true, initial.confirmation())).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> impacts.delete(document, initial.confirmation())).isInstanceOf(ApiException.class);
         var pending = impacts.preview(document, false, null);
         assertThat(pending.versions()).singleElement().satisfies(v -> assertThat(v.state()).isEqualTo("REVIEW"));
         writes.decide(review.page().id(), review.version().version(), true);
-        assertThatThrownBy(() -> impacts.delete(document, false, true, pending.confirmation())).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> impacts.delete(document, pending.confirmation())).isInstanceOf(ApiException.class);
         assertThat(wiki.detail(review.page().id()).sources()).hasSize(1);
     }
 
@@ -186,6 +186,41 @@ class WikiLifecycleIntegrationTest extends AbstractIntegrationTest {
         assertThat(wiki.tasks(category)).extracting(task -> task.documentId()).doesNotContain(memo);
         assertThatThrownBy(() -> writes.edit(category, new Edit(null, draft(memoChunk, "备忘副本", "接入基准")),
                 WikiVectors.Vector.MISSING)).isInstanceOf(ApiException.class);
+    }
+
+    @Test
+    void mixedPageRequiresFreshEvidenceAndManualApproval() {
+        UUID upload = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO kb_document(id, category_id, source_type, title, status, file_name, storage_key, content_sha256)
+                VALUES (?, ?, 'UPLOAD', '手册', 'PENDING', 'manual.txt', ?, repeat('a', 64))
+                """, upload, category, upload.toString());
+        UUID web = document("WEB");
+        UUID stable = chunk(web, 0, 0, "网页原文");
+        UUID old = chunk(upload, 0, 0, "旧说明");
+        ready(web, 0);
+        ready(upload, 0);
+        var initial = writes.edit(category, new Edit(null, mixed(stable, old, "旧说明")), WikiVectors.Vector.MISSING);
+        UUID page = initial.page().id();
+        writes.decide(page, initial.version().version(), true);
+        jdbc.update("DELETE FROM kb_chunk WHERE id = ?", old);
+        UUID fresh = chunk(upload, 1, 0, "最新说明");
+        ready(upload, 1);
+        assertThat(wiki.index(category)).isEmpty();
+        assertThatThrownBy(() -> writes.edit(category, new Edit(null, mixed(stable, old, "旧说明")),
+                WikiVectors.Vector.MISSING)).isInstanceOf(ApiException.class);
+        var repair = writes.edit(category, new Edit(null, mixed(stable, fresh, "最新说明")), WikiVectors.Vector.MISSING);
+        assertThat(repair.page().id()).isEqualTo(page);
+        assertThat(wiki.index(category)).isEmpty();
+        writes.decide(page, repair.version().version(), true);
+        assertThat(wiki.detail(page).sources()).extracting(source -> source.chunkId()).containsExactlyInAnyOrder(stable, fresh);
+        assertThat(wiki.history(page)).extracting(version -> version.state()).containsExactlyInAnyOrder("STALE", "PUBLISHED");
+    }
+
+    private Draft mixed(UUID stable, UUID changing, String quote) {
+        return new Draft("多源手册", PageType.GUIDE, "多源手册", List.of(),
+                List.of(new Block("网页", List.of(new Citation(stable, "网页原文"))),
+                        new Block(quote, List.of(new Citation(changing, quote)))), List.of());
     }
 
     private Draft draft(UUID chunkId, String slug, String quote) {

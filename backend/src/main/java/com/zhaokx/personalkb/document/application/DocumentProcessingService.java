@@ -206,6 +206,7 @@ public class DocumentProcessingService {
 
     private void writeEmptyMemoAtomically(Document document, DocumentRepository.Claim claim) {
         transactionTemplate.executeWithoutResult(status -> {
+            documentRepository.lockCategory(document.categoryId());
             heartbeat(document.id(), claim);
             if (!documentTextRepository.upsertForClaim(claim, "")) {
                 throw new ProcessingAbandonedException(document.id());
@@ -409,6 +410,7 @@ public class DocumentProcessingService {
     private void writeAtomically(Document document, DocumentRepository.Claim claim, long charCount,
             List<ChunkInsert> inserts, String fullText) {
         transactionTemplate.executeWithoutResult(status -> {
+            documentRepository.lockCategory(document.categoryId());
             // A1 + 17.5.3：写切片前条件检查（兼心跳），失去处理权即中止（事务回滚，不写切片）
             heartbeat(document.id(), claim);
             if (document.sourceType() == SourceType.MEMO

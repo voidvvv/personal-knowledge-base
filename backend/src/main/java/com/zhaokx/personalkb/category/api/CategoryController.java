@@ -87,13 +87,15 @@ public class CategoryController {
         return ApiResponse.ok(impactService.preview(id, true, null), requestId(request));
     }
 
+    @org.springframework.transaction.annotation.Transactional
     @DeleteMapping("/{id}")
     public ApiResponse<Void> delete(
             @PathVariable UUID id,
             @RequestParam(defaultValue = "false") boolean force,
             @RequestParam(required = false) String confirmation,
             HttpServletRequest request) {
-        impactService.delete(id, true, force, confirmation);
+        impactService.verifyDelete(id, true, force, confirmation);
+        service.delete(id, force);
         return ApiResponse.ok(null, requestId(request));
     }
 

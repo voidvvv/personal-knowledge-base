@@ -145,6 +145,18 @@ class MemoRollbackDrillIntegrationTest {
                     END IF;
                 END
                 $guard$;
+                -- This destructive drill is scoped to the disposable container with no revision activity.
+                DO $$ BEGIN
+                    IF EXISTS (SELECT 1 FROM kb_file_revision WHERE revision > 1)
+                        OR EXISTS (SELECT 1 FROM kb_file_attempt)
+                        OR EXISTS (SELECT 1 FROM wiki_file_mapping) THEN
+                        RAISE EXCEPTION '存在修订数据，拒绝旧版演练';
+                    END IF;
+                END $$;
+                DROP TRIGGER upload_citation_cleanup ON kb_document;
+                DROP FUNCTION scrub_deleted_upload();
+                DROP VIEW kb_chat_file_source;
+                DROP TABLE wiki_file_mapping;
                 DROP TRIGGER IF EXISTS wiki_document_update ON kb_document;
                 DROP TRIGGER IF EXISTS wiki_document_delete ON kb_document;
                 DROP VIEW IF EXISTS wiki_visible_issue;
@@ -165,6 +177,7 @@ class MemoRollbackDrillIntegrationTest {
                 DROP FUNCTION IF EXISTS wiki_purge_document(uuid);
                 DELETE FROM kb_category WHERE id = '%s';
                 DELETE FROM kb_document WHERE source_type = 'MEMO';
+                SET CONSTRAINTS ALL IMMEDIATE;
                 DROP FUNCTION IF EXISTS delete_memo_document(uuid);
                 DROP TABLE IF EXISTS kb_deleted_memo_fact;
                 DROP TABLE IF EXISTS kb_deleted_memo;

@@ -35,7 +35,7 @@ final class FakeS3Server implements AutoCloseable {
     private volatile int failOnceStatus;
 
     FakeS3Server() throws IOException {
-        this(0);
+        this(Integer.getInteger("test.http.port", 0));
     }
 
     /** 固定端口供服务级联调使用；0 表示由系统分配。 */

@@ -29,6 +29,22 @@ export function RevisionPanel({ doc }: { doc: DocumentItem }) {
     queryFn: () => request(historySchema, path + '?categoryId=' + doc.categoryId),
     retry: false,
   })
+  const pending = useQuery({
+    queryKey: ['revisionPending', doc.categoryId, doc.id],
+    queryFn: () => request(z.array(z.object({ operation: z.uuid(), baseline: z.number() })), path + '/pending?categoryId=' + doc.categoryId),
+    refetchInterval: (query) => busy || query.state.data?.length ? 1500 : false,
+    retry: false,
+  })
+  async function cancel(operation: string) {
+    try {
+      await request(z.unknown(), path + '/pending/' + operation + '/cancel?categoryId=' + doc.categoryId, { method: 'POST' })
+      message.info('更新已取消，原版本仍可用')
+    } catch {
+      message.warning('更新状态已改变，请查看当前版本')
+    } finally {
+      await cache.invalidateQueries()
+    }
+  }
   const copies = useQuery({
     queryKey: ['copies', doc.categoryId, doc.id],
     queryFn: () => request(choicesSchema, path + '/copies?categoryId=' + doc.categoryId),
@@ -112,9 +128,12 @@ export function RevisionPanel({ doc }: { doc: DocumentItem }) {
     <section aria-label="文件版本" style={{ marginTop: 12, overflowWrap: 'anywhere' }}>
       <Space wrap>
         <strong>当前生效 V{current.revision}</strong>
+        {pending.data?.map((item) => (
+          <Button key={item.operation} onClick={() => void cancel(item.operation)}>取消基于 V{item.baseline} 的更新</Button>
+        ))}
         <label>
           上传新版本
-          <input type="file" aria-label="上传新版本" disabled={busy} style={{ maxWidth: '100%' }}
+          <input type="file" aria-label="上传新版本" disabled={busy || Boolean(pending.data?.length)} style={{ maxWidth: '100%' }}
             onChange={(event) => {
               const file = event.target.files?.[0]
               event.target.value = ''
