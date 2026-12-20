@@ -1,0 +1,117 @@
+.revision-upload {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.revision-upload > .ant-btn {
+  justify-self: start;
+}
+.revision-card {
+  margin-top: 16px;
+  padding: 18px 20px 10px;
+  border-radius: 20px;
+  border: 1px solid var(--kb-color-border-strong);
+  background: linear-gradient(125deg, var(--kb-color-primary-soft), transparent 85%), var(--kb-color-elevated);
+  box-shadow:
+    inset 0 1px 0 #ffffff16,
+    var(--kb-shadow-card);
+  overflow-wrap: anywhere;
+  color: var(--kb-color-text);
+}
+.revision-upload .revision-card {
+  margin-top: 0;
+  padding-bottom: 16px;
+}
+.revision-line,
+.revision-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: space-between;
+}
+.revision-actions {
+  justify-content: flex-start;
+  margin: 12px 0 8px;
+}
+.revision-card h3 {
+  font-size: 17px;
+  font-weight: 650;
+  margin: 0;
+  color: var(--kb-color-heading);
+}
+.revision-live {
+  display: inline-block;
+  vertical-align: middle;
+  margin-inline-start: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--kb-color-success-soft);
+  color: var(--kb-color-success);
+  padding: 3px 10px;
+  border-radius: 24px;
+}
+.revision-meta,
+.revision-card summary {
+  color: var(--kb-color-text-secondary);
+  font-size: 13px;
+}
+.revision-meta {
+  margin-top: 5px;
+}
+.revision-reason {
+  color: var(--kb-color-warning);
+  margin-top: 4px;
+}
+.revision-target,
+.revision-history {
+  margin-top: 14px;
+  border-top: 1px solid var(--kb-color-border-strong);
+}
+.revision-target {
+  padding-top: 12px;
+}
+.revision-card summary,
+.revision-card label {
+  cursor: pointer;
+  line-height: 40px;
+}
+.revision-card label {
+  display: block;
+}
+.revision-card input {
+  accent-color: var(--kb-color-primary);
+}
+.revision-card .revision-history > summary {
+  color: var(--kb-color-link);
+  font-size: 14px;
+  font-weight: 550;
+}
+.revision-card [role='status']:not(:empty) {
+  margin-block: 10px;
+}
+.revision-card :focus-visible {
+  outline: 2px solid var(--kb-color-link);
+  outline-offset: 2px;
+}
+@media (max-width: 600px) {
+  .revision-card {
+    padding-inline: 14px;
+  }
+  .revision-card button,
+  .revision-upload button,
+  .revision-card summary,
+  .revision-card label {
+    min-height: 44px;
+  }
+  .revision-actions > button:first-child,
+  .revision-line > button {
+    width: 100%;
+  }
+  .revision-actions {
+    gap: 6px;
+  }
+  .revision-upload .ant-upload-drag .ant-upload-btn {
+    padding-block: 8px;
+  }
+}

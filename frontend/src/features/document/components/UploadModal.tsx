@@ -1,10 +1,11 @@
-import { App, Button, Modal, Space, Typography, Upload } from 'antd'
+import { App, Button, Modal, Typography, Upload } from 'antd'
 import { InboxOutlined } from '@/shared/icons'
 import { useCallback, useRef, useState } from 'react'
 import { CategorySingleSelect } from '@/features/category/components/CategorySingleSelect'
 import { MESSAGES } from '@/i18n/zh-CN'
 import { SoftBadge } from '@/shared/components/SoftBadge'
 import { generateId } from '@/shared/id/generateId'
+import { UploadConflict } from './UploadConflict'
 import { uploadDocuments } from '../api'
 
 /** 上传白名单与上限（8.1 与需求文档 FR-B1/B3）。 */
@@ -136,6 +137,7 @@ export function UploadModal({ open, defaultCategoryId, onClose, onUploaded }: {
 
   return (
     <Modal
+      width={560}
       title={MESSAGES.documents.uploadModalTitle}
       open={open}
       onCancel={uploading ? undefined : close}
@@ -143,7 +145,7 @@ export function UploadModal({ open, defaultCategoryId, onClose, onUploaded }: {
       footer={null}
       destroyOnHidden
     >
-      <Space orientation='vertical' style={{ width: '100%' }} size='middle'>
+      <div className="revision-upload">
         <CategorySingleSelect value={categoryId} disabled={uploading || entries.some((entry) => entry.result)}
           onChange={setCategoryId} />
         <Upload.Dragger
@@ -161,38 +163,28 @@ export function UploadModal({ open, defaultCategoryId, onClose, onUploaded }: {
           <p className='ant-upload-text'>{MESSAGES.documents.uploadDragHint}</p>
           <p className='ant-upload-text-hint'>{MESSAGES.documents.uploadFormatHint}</p>
         </Upload.Dragger>
-        {entries.map((entry) => (
-          <Space key={entry.id} wrap style={{ maxWidth: '100%', overflowWrap: 'anywhere' }}>
+        {entries.map((entry) => entry.result?.copyBaseline && categoryId ? (
+          <UploadConflict key={entry.id} categoryId={categoryId} result={entry.result} file={entry.file}
+            disabled={uploading} setBusy={setUploading} keep={() => void keepCopy(entry)}
+            skip={() => removeEntry(entry)} finish={(result) => {
+              setEntries(items => items.map(item => item.id === entry.id ? { ...item, result } : item))
+              onUploaded?.()
+            }} />
+        ) : (
+          <div key={entry.id} className="revision-line" style={{ overflowWrap: 'anywhere' }}>
             <Typography.Text>{entry.file.name}</Typography.Text>
             {entry.result ? (
-              <Space orientation="vertical">
-                <Typography.Text>{entry.result.message ?? (entry.result.accepted ? '已受理' : '上传失败')}</Typography.Text>
-                {entry.result.matches?.map((match) => (
-                  <div key={match.id}>
-                    <a href={`/documents?documentId=${match.id}`} target="_blank" rel="noreferrer">{match.fileName}</a>
-                    <div>{match.fileSize} 字节 · {match.status} · {match.createdAt && new Date(match.createdAt).toLocaleString()}</div>
-                    <div>关联 Wiki 页面（含历史） {match.wikiPages ?? '未知'}</div>
-                    <div>ID {match.id}</div>
-                    <div>SHA-256 {match.digest ?? '未知'}</div>
-                  </div>
-                ))}
-                {entry.result.copyBaseline && (
-                  <>
-                    <Typography.Text>独立保留后，两份文件均可被检索。</Typography.Text>
-                    <Button disabled={uploading} onClick={() => void keepCopy(entry)}>保留为独立文档</Button>
-                  </>
-                )}
-              </Space>
+              <Typography.Text>{entry.result.message ?? (entry.result.accepted ? '已受理' : '上传失败')}</Typography.Text>
             ) : <SoftBadge tone={entry.state === 'ok' ? 'success' : 'danger'} text={stateText(entry.state)} />}
-            <Button size='small' disabled={uploading} onClick={() => removeEntry(entry)}>
-              {entry.result?.copyBaseline ? '跳过' : entry.result?.accepted ? '完成' : MESSAGES.common.cancel}
+            <Button disabled={uploading} onClick={() => removeEntry(entry)}>
+              {entry.result?.accepted ? '完成' : MESSAGES.common.cancel}
             </Button>
-          </Space>
+          </div>
         ))}
-        <Button type='primary' loading={uploading} disabled={acceptedFiles.length === 0} onClick={() => void submit()}>
+        {(!entries.length || acceptedFiles.length > 0) && <Button type='primary' loading={uploading} disabled={acceptedFiles.length === 0} onClick={() => void submit()}>
           {MESSAGES.documents.uploadSubmit}
-        </Button>
-      </Space>
+        </Button>}
+      </div>
     </Modal>
   )
 }

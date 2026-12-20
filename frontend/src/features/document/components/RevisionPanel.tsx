@@ -1,32 +1,32 @@
-import { useState } from 'react'
-import { App, Button, Space, Typography } from 'antd'
+import { useRef, useState } from 'react'
+import { App, Button, Typography } from 'antd'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { request } from '@/shared/api/client'
 import { generateId } from '@/shared/id/generateId'
 import { formatBytes } from '@/shared/format/formatBytes'
 import type { DocumentItem } from '../schemas'
+import { GlassButton } from '@/components/liquid-glass'
+import { CloudUploadOutlined } from '@/shared/icons'
+import { formatDateTime } from '@/shared/format/time'
+import { cancelRevision, fetchHistory, revisionNotice, submitRevision } from '../revisions'
+import './revisions.css'
 
-const historySchema = z.array(z.object({
-  revision: z.number(), generation: z.number(), fileName: z.string().nullable(),
-  size: z.number(), digest: z.string().nullable(), current: z.boolean(),
-}))
 const choicesSchema = z.array(z.object({
   id: z.uuid(), fileName: z.string(), revision: z.number(), linked: z.boolean(), allowed: z.boolean(),
   primaryPages: z.number(), secondaryPages: z.number(), confirmation: z.string(),
 }))
 const diffSchema = z.array(z.object({ index: z.number(), before: z.string().nullable(), after: z.string().nullable() }))
-const resultSchema = z.object({ documentId: z.uuid(), revision: z.number(), state: z.string() })
-
 export function RevisionPanel({ doc }: { doc: DocumentItem }) {
   const { message, modal } = App.useApp()
+  const picker = useRef<HTMLInputElement>(null)
   const cache = useQueryClient()
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const path = '/documents/' + doc.id + '/revisions'
   const history = useQuery({
     queryKey: ['revisions', doc.categoryId, doc.id],
-    queryFn: () => request(historySchema, path + '?categoryId=' + doc.categoryId),
+    queryFn: () => fetchHistory(doc.id, doc.categoryId),
     retry: false,
   })
   const pending = useQuery({
@@ -37,7 +37,7 @@ export function RevisionPanel({ doc }: { doc: DocumentItem }) {
   })
   async function cancel(operation: string) {
     try {
-      await request(z.unknown(), path + '/pending/' + operation + '/cancel?categoryId=' + doc.categoryId, { method: 'POST' })
+      await cancelRevision(doc.id, doc.categoryId, operation)
       message.info('更新已取消，原版本仍可用')
     } catch {
       message.warning('更新状态已改变，请查看当前版本')
@@ -95,72 +95,70 @@ export function RevisionPanel({ doc }: { doc: DocumentItem }) {
   function confirmUpdate(input: File | number) {
     if (!current) return
     const operation = generateId()
-    const params = new URLSearchParams({
-      categoryId: doc.categoryId, baseline: String(current.revision), generation: String(current.generation), operation,
-    })
-    const target = typeof input === 'number' ? path + '/' + input + '/restore' : path
-    const form = new FormData()
-    if (typeof input !== 'number') form.append('file', input)
     modal.confirm({
       title: typeof input === 'number' ? `将 V${input} 恢复为新版本？` : `使用「${input.name}」更新「${doc.title}」？`,
       content: `准备期间继续使用 V${current.revision}。更新可能使相关 Wiki 页面退出检索，需人工复核。`,
       okText: '确认更新', cancelText: '取消',
-      onOk: async () => {
-        setBusy(true)
-        setNotice('正在解析和建立索引，原版本仍可用')
-        try {
-          const result = await request(resultSchema, target + '?' + params, { method: 'POST', body: form })
-          const text = result.state === 'UNCHANGED' ? '内容相同，未生成新版本'
-            : result.state === 'PUBLISHED' ? `已切换至 V${result.revision}` : '请刷新查看更新状态'
-          setNotice(text)
-          message.info(text)
-        } catch (error) {
-          setNotice(error instanceof Error ? error.message : '更新未确认，请刷新查看当前版本')
-        } finally {
-          await cache.invalidateQueries()
-          setBusy(false)
-        }
-      },
+      onOk: () => { void update() },
     })
+    async function update() {
+      if (!current) return
+      setBusy(true)
+      setNotice('正在解析和建立索引，原版本仍可用')
+      try {
+        const result = await submitRevision(doc.id, doc.categoryId, current, operation, input)
+        const text = revisionNotice(result)
+        setNotice(text)
+        message.info(text)
+      } catch (error) {
+        setNotice(error instanceof Error ? error.message : '更新未确认，请刷新查看当前版本')
+      } finally {
+        await cache.invalidateQueries()
+        setBusy(false)
+      }
+    }
   }
 
+  const locked = busy || Boolean(pending.data?.length)
   return (
-    <section aria-label="文件版本" style={{ marginTop: 12, overflowWrap: 'anywhere' }}>
-      <Space wrap>
-        <strong>当前生效 V{current.revision}</strong>
-        {pending.data?.map((item) => (
-          <Button key={item.operation} onClick={() => void cancel(item.operation)}>取消基于 V{item.baseline} 的更新</Button>
-        ))}
-        <label>
-          上传新版本
-          <input type="file" aria-label="上传新版本" disabled={busy || Boolean(pending.data?.length)} style={{ maxWidth: '100%' }}
-            onChange={(event) => {
-              const file = event.target.files?.[0]
-              event.target.value = ''
-              if (file) confirmUpdate(file)
-            }} />
-        </label>
-      </Space>
+    <section aria-label="文件版本" className="revision-card">
+      <div className="revision-line">
+        <div>
+          <h3>文件版本 <span className="revision-live">当前生效 V{current.revision}</span></h3>
+          <div className="revision-meta">文档更新时间 <time dateTime={doc.updatedAt}>{formatDateTime(doc.updatedAt)}</time></div>
+        </div>
+        <GlassButton material="tinted" className="bg-indigo-600 text-white" icon={<CloudUploadOutlined />}
+          disabled={locked} onClick={() => picker.current?.click()}>上传新版本</GlassButton>
+        <input ref={picker} type="file" aria-label="选择新版本文件" className="sr-only" tabIndex={-1} disabled={locked}
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            event.target.value = ''
+            if (file) confirmUpdate(file)
+          }} />
+      </div>
+      {pending.data?.map((item) => (
+        <Button key={item.operation} onClick={() => void cancel(item.operation)}>取消基于 V{item.baseline} 的更新</Button>
+      ))}
       <div role="status">{notice}</div>
-      <details>
-        <summary>查看历史与文件差异</summary>
+      <details className="revision-history">
+        <summary>版本历史与文件差异（{history.data?.length}）</summary>
         {history.data?.map((item) => (
           <div key={item.revision} style={{ paddingBlock: 8 }}>
             <div>V{item.revision} · {item.fileName} · {formatBytes(item.size)} · 入库代 {item.generation}</div>
-            <div>SHA-256 {item.digest ?? '未知'}</div>
+            <details><summary>文件校验信息</summary>SHA-256 {item.digest ?? '未知'}</details>
             <a href={`${import.meta.env.VITE_API_BASE_URL ?? ''}/api/v1${path}/${item.revision}/file?categoryId=${doc.categoryId}`}
               download={item.fileName ?? 'document'}>下载 V{item.revision}</a>
             {!item.current && <Button type="link" onClick={() => void compare(item.revision)}>对比正文</Button>}
-            {!item.current && <Button type="link" disabled={busy} onClick={() => confirmUpdate(item.revision)}>
+            {!item.current && <Button type="link" disabled={locked} onClick={() => confirmUpdate(item.revision)}>
               恢复 V{item.revision}
             </Button>}
           </div>
         ))}
       </details>
       {copies.data?.map((copy) => <div key={copy.id}>
-        <p>{copy.linked ? '已关联副本' : '相同内容'} · {copy.fileName} V{copy.revision} · {copy.id}</p>
+        <p>{copy.linked ? '已关联副本' : '相同内容'} · {copy.fileName} V{copy.revision}</p><details><summary>副本 ID</summary>{copy.id}</details>
         <div>主文档关联 {copy.primaryPages} 页 Wiki，副本关联 {copy.secondaryPages} 页</div>
-        {copy.allowed ? <Button disabled={busy} onClick={() => confirmCopy(copy)}>
+        {copy.allowed ? <Button disabled={locked} onClick={() => confirmCopy(copy)}>
           {copy.linked ? '解除归并' : '设当前文档为主文档'}
         </Button> : '存在引用、任务或其他关联，暂不能归并'}
       </div>)}
