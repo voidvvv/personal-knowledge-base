@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420" viewBox="0 0 1200 420" role="img" aria-labelledby="hero-title hero-desc">
+  <title id="hero-title">个人知识库 Astral</title>
+  <desc id="hero-desc">Astral 个人知识库：把文件、网页与带时间语义的备忘，变成可追问、可回源、可审核的 AI 知识库。右侧示意入库、引用式问答与 Wiki/MCP 三层能力。</desc>
+
+  <defs>
+    <linearGradient id="hero-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1230"/>
+      <stop offset="0.55" stop-color="#080b20"/>
+      <stop offset="1" stop-color="#0a0f27"/>
+    </linearGradient>
+    <linearGradient id="hero-spectrum" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#49faff"/>
+      <stop offset="0.56" stop-color="#759aff"/>
+      <stop offset="1" stop-color="#bc7fff"/>
+    </linearGradient>
+    <linearGradient id="hero-card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#151e3b"/>
+      <stop offset="1" stop-color="#111831"/>
+    </linearGradient>
+    <linearGradient id="hero-line" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#49faff" stop-opacity="0.75"/>
+      <stop offset="1" stop-color="#bc7fff" stop-opacity="0.65"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="420" rx="26" fill="url(#hero-bg)"/>
+
+  <!-- project motif: astral orbit and star -->
+  <g opacity="0.5">
+    <ellipse cx="934" cy="214" rx="326" ry="142" transform="rotate(-24 934 214)" fill="none" stroke="url(#hero-spectrum)" stroke-width="1.6" opacity="0.38"/>
+    <ellipse cx="934" cy="214" rx="264" ry="110" transform="rotate(-24 934 214)" fill="none" stroke="url(#hero-spectrum)" stroke-width="1.2" opacity="0.22"/>
+    <circle cx="697" cy="310" r="4" fill="#49faff" opacity="0.8"/>
+    <circle cx="1128" cy="142" r="3.5" fill="#bc7fff" opacity="0.8"/>
+    <circle cx="1056" cy="286" r="3" fill="#759aff" opacity="0.8"/>
+  </g>
+  <path d="M1118 38 Q1120 58 1140 60 Q1120 62 1118 82 Q1116 62 1096 60 Q1116 58 1118 38" fill="#f2f6ff" opacity="0.9"/>
+
+  <g id="hero-copy">
+    <text x="64" y="78" fill="#93c9ff" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18" letter-spacing="1.5">ASTRAL · PERSONAL KNOWLEDGE BASE</text>
+    <text x="62" y="156" fill="#f2f6ff" font-family="Inter, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif" font-size="70" font-weight="750">个人知识库</text>
+    <text x="64" y="202" fill="#dee7ff" font-family="Inter, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif" font-size="24" font-weight="500">可追问 · 可回源 · 可审核的 AI 知识库</text>
+    <text x="64" y="252" fill="#b3c3eb" font-family="Inter, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif" font-size="22">把文件、网页与带时间语义的备忘，</text>
+    <text x="64" y="286" fill="#b3c3eb" font-family="Inter, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif" font-size="22">变成带引用的回答和可追溯的 Wiki。</text>
+    <text x="64" y="346" fill="#96aad6" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18">Java 25 · Spring Boot 4.2 · React 19 · PostgreSQL + pgvector</text>
+    <text x="64" y="376" fill="#96aad6" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18">DeepSeek · embedding-3 · Cloudflare Workers MCP</text>
+  </g>
+
+  <g id="hero-proof">
+    <!-- 01 ingest -->
+    <rect x="764" y="50" width="336" height="86" rx="16" fill="url(#hero-card)" stroke="#293458" stroke-width="1.4"/>
+    <text x="784" y="82" fill="#49faff" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18">01 / 入库</text>
+    <text x="784" y="114" fill="#f2f6ff" font-family="Inter, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif" font-size="21" font-weight="600">解析 → 切片 → 1024 维向量</text>
+
+    <!-- 02 retrieval -->
+    <rect x="670" y="166" width="300" height="90" rx="16" fill="url(#hero-card)" stroke="#293458" stroke-width="1.4"/>
+    <text x="690" y="197" fill="#759aff" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18">02 / 检索与问答</text>
+    <text x="690" y="222" fill="#f2f6ff" font-family="Inter, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif" font-size="19" font-weight="600">检索 · 阈值 · 去重</text>
+    <text x="690" y="246" fill="#dee7ff" font-family="Inter, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif" font-size="19">回答回链原句 [1]</text>
+
+    <!-- 03 wiki / mcp -->
+    <rect x="790" y="282" width="332" height="86" rx="16" fill="url(#hero-card)" stroke="#293458" stroke-width="1.4"/>
+    <text x="810" y="314" fill="#bc7fff" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18">03 / WIKI · MCP</text>
+    <text x="810" y="346" fill="#f2f6ff" font-family="Inter, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif" font-size="20" font-weight="600">逐块证据审核 · 只读 11 工具</text>
+
+    <!-- flow connectors -->
+    <path d="M916 136 C916 152 886 154 886 166" fill="none" stroke="url(#hero-line)" stroke-width="1.6"/>
+    <path d="M900 256 C900 270 918 274 924 282" fill="none" stroke="url(#hero-line)" stroke-width="1.6"/>
+    <circle cx="916" cy="136" r="3.5" fill="#49faff"/>
+    <circle cx="886" cy="166" r="3.5" fill="#759aff"/>
+    <circle cx="900" cy="256" r="3.5" fill="#759aff"/>
+    <circle cx="924" cy="282" r="3.5" fill="#bc7fff"/>
+  </g>
+</svg>

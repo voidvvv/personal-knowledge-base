@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="380" viewBox="0 0 1200 380" role="img" aria-labelledby="rev-title rev-desc">
+  <title id="rev-title">文档版本管理流程</title>
+  <desc id="rev-desc">按 brant bd74517 代码绘制：上传冲突列出候选但不预选目标；用户可选择跳过、独立保留或生成新版本；候选构建期间旧版本继续服务；发布事务归档旧块并原子切换当前版本与发布代；历史版本支持对比与恢复生成新版本，同字节副本可人工归并和解除。该功能默认关闭，仅完成本地隔离验证。</desc>
+
+  <defs>
+    <linearGradient id="rev-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1230"/>
+      <stop offset="0.6" stop-color="#080b20"/>
+      <stop offset="1" stop-color="#0a0f27"/>
+    </linearGradient>
+    <linearGradient id="rev-card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#151e3b"/>
+      <stop offset="1" stop-color="#111831"/>
+    </linearGradient>
+    <linearGradient id="rev-accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#49faff"/>
+      <stop offset="1" stop-color="#bc7fff"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="380" rx="26" fill="url(#rev-bg)"/>
+
+  <text x="56" y="64" fill="#f2f6ff" font-family="Inter, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif" font-size="38" font-weight="700">文档版本管理：冲突、候选与原子切换</text>
+  <text x="56" y="96" fill="#96aad6" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18">brant bd74517 · V21–V25 · 默认关闭 · 本地隔离验证通过，未合并部署</text>
+
+  <g font-family="Inter, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif">
+    <!-- step 1 -->
+    <rect x="56" y="128" width="250" height="154" rx="16" fill="url(#rev-card)" stroke="#293458" stroke-width="1.4"/>
+    <text x="76" y="162" fill="#49faff" font-size="18" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">01 / 上传冲突</text>
+    <text x="76" y="196" fill="#f2f6ff" font-size="21" font-weight="650">同名或同内容命中</text>
+    <text x="76" y="226" fill="#dee7ff" font-size="19">候选不预选目标</text>
+    <text x="76" y="254" fill="#96aad6" font-size="19">跳过 / 独立 / 新版本</text>
+
+    <!-- step 2 -->
+    <rect x="338" y="128" width="250" height="154" rx="16" fill="url(#rev-card)" stroke="#293458" stroke-width="1.4"/>
+    <text x="358" y="162" fill="#759aff" font-size="18" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">02 / 候选构建</text>
+    <text x="358" y="196" fill="#f2f6ff" font-size="21" font-weight="650">校验基线与入库代</text>
+    <text x="358" y="226" fill="#dee7ff" font-size="19">旧版继续可读可引用</text>
+    <text x="358" y="254" fill="#96aad6" font-size="19">延期 · 取消 · 租约</text>
+
+    <!-- step 3 -->
+    <rect x="620" y="128" width="250" height="154" rx="16" fill="url(#rev-card)" stroke="#293458" stroke-width="1.4"/>
+    <text x="640" y="162" fill="#93c9ff" font-size="18" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">03 / 原子发布</text>
+    <text x="640" y="196" fill="#f2f6ff" font-size="21" font-weight="650">归档旧块，替换当前块</text>
+    <text x="640" y="226" fill="#dee7ff" font-size="19">同 ID / 新版本 / 新代</text>
+    <text x="640" y="254" fill="#96aad6" font-size="19">失败保旧，不污染读取</text>
+
+    <!-- step 4 -->
+    <rect x="902" y="128" width="250" height="154" rx="16" fill="url(#rev-card)" stroke="#293458" stroke-width="1.4"/>
+    <text x="922" y="162" fill="#bc7fff" font-size="18" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">04 / 历史与归并</text>
+    <text x="922" y="196" fill="#f2f6ff" font-size="21" font-weight="650">按块对比 · 历史恢复</text>
+    <text x="922" y="226" fill="#dee7ff" font-size="19">恢复生成新版本</text>
+    <text x="922" y="254" fill="#96aad6" font-size="19">同字节副本归并 / 解除</text>
+  </g>
+
+  <g fill="none" stroke="url(#rev-accent)" stroke-width="1.8">
+    <path d="M310 205 H332"/>
+    <path d="M592 205 H614"/>
+    <path d="M874 205 H896"/>
+  </g>
+  <g fill="#759aff">
+    <path d="M328 201 L336 205 L328 209 Z"/>
+    <path d="M610 201 L618 205 L610 209 Z"/>
+    <path d="M892 201 L900 205 L892 209 Z"/>
+  </g>
+
+  <text x="56" y="322" fill="#b3c3eb" font-family="Inter, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif" font-size="19">当前读取统一过滤 published_ingest_revision 与 alias_of IS NULL；</text>
+  <text x="56" y="350" fill="#96aad6" font-family="Inter, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif" font-size="19">Wiki 证据仅唯一完整块哈希且原引句逐字命中才迁移，其余整页 STALE。</text>
+</svg>

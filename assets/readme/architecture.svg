@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760" role="img" aria-labelledby="arch-title arch-desc">
+  <title id="arch-title">个人知识库架构与数据流</title>
+  <desc id="arch-desc">工作台链路：React 单页应用经 Pages Functions 登录与同源代理访问 Spring Boot 后端，后端使用 PostgreSQL 加 pgvector、对象存储与可配置模型；文档更新走校验、候选、解析切片向量、原子发布与历史归档。MCP 链路：外部 AI 工具经 Cloudflare Worker 的 Streamable HTTP 端点与 Hyperdrive 访问 PostgreSQL，使用只读角色、发布视图和当前版本过滤。</desc>
+
+  <defs>
+    <linearGradient id="arch-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1230"/>
+      <stop offset="0.6" stop-color="#080b20"/>
+      <stop offset="1" stop-color="#0a0f27"/>
+    </linearGradient>
+    <linearGradient id="arch-card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#151e3b"/>
+      <stop offset="1" stop-color="#111831"/>
+    </linearGradient>
+    <linearGradient id="arch-accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#49faff"/>
+      <stop offset="1" stop-color="#bc7fff"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="760" rx="26" fill="url(#arch-bg)"/>
+
+  <text x="56" y="66" fill="#f2f6ff" font-family="Inter, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif" font-size="40" font-weight="700">架构与数据流</text>
+  <text x="56" y="102" fill="#96aad6" font-family="Inter, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif" font-size="20">两条链路共享同一套表结构与向量空间；默认读取只认当前发布代。</text>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18">
+    <circle cx="866" cy="66" r="5" fill="#49faff"/>
+    <text x="882" y="72" fill="#b3c3eb">A 工作台链路</text>
+    <circle cx="1004" cy="66" r="5" fill="#bc7fff"/>
+    <text x="1020" y="72" fill="#b3c3eb">B MCP 链路</text>
+  </g>
+
+  <!-- Lane A -->
+  <rect x="48" y="128" width="1104" height="346" rx="20" fill="#0d1330" stroke="#1e2a4d" stroke-width="1.4"/>
+  <text x="72" y="164" fill="#49faff" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18">A / BROWSER WORKBENCH + BACKEND</text>
+
+  <!-- top boxes row -->
+  <g font-family="Inter, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif">
+    <rect x="72" y="184" width="172" height="92" rx="14" fill="url(#arch-card)" stroke="#293458" stroke-width="1.3"/>
+    <text x="90" y="214" fill="#f2f6ff" font-size="21" font-weight="650">React 19</text>
+    <text x="90" y="242" fill="#96aad6" font-size="18">文档 · 备忘 · 对话</text>
+    <text x="90" y="266" fill="#96aad6" font-size="18">Wiki · MCP 管理</text>
+
+    <rect x="278" y="184" width="190" height="92" rx="14" fill="url(#arch-card)" stroke="#293458" stroke-width="1.3"/>
+    <text x="296" y="214" fill="#f2f6ff" font-size="21" font-weight="650">Pages Functions</text>
+    <text x="296" y="242" fill="#96aad6" font-size="18">登录会话 · 同源代理</text>
+    <text x="296" y="266" fill="#96aad6" font-size="18">CSRF 校验 · 限流</text>
+
+    <rect x="502" y="184" width="218" height="92" rx="14" fill="url(#arch-card)" stroke="#293458" stroke-width="1.3"/>
+    <text x="520" y="214" fill="#f2f6ff" font-size="21" font-weight="650">Spring Boot 4.2</text>
+    <text x="520" y="242" fill="#96aad6" font-size="18">REST API · 检索编排</text>
+    <text x="520" y="266" fill="#96aad6" font-size="18">入库 · 修订 · Wiki</text>
+
+    <rect x="748" y="164" width="196" height="132" rx="14" fill="url(#arch-card)" stroke="#293458" stroke-width="1.3"/>
+    <text x="766" y="194" fill="#f2f6ff" font-size="20" font-weight="650">PostgreSQL 17</text>
+    <text x="766" y="220" fill="#93c9ff" font-size="18">+ pgvector</text>
+    <text x="766" y="248" fill="#96aad6" font-size="18">当前块 · 版本历史</text>
+    <text x="766" y="272" fill="#96aad6" font-size="18">Wiki 页面与证据</text>
+
+    <rect x="966" y="164" width="162" height="132" rx="14" fill="url(#arch-card)" stroke="#293458" stroke-width="1.3"/>
+    <text x="984" y="194" fill="#f2f6ff" font-size="20" font-weight="650">模型与存储</text>
+    <text x="984" y="222" fill="#96aad6" font-size="18">DeepSeek 对话</text>
+    <text x="984" y="248" fill="#96aad6" font-size="18">embedding-3</text>
+    <text x="984" y="274" fill="#96aad6" font-size="18">本地 / S3 兼容</text>
+  </g>
+
+  <!-- top row arrows -->
+  <g fill="none" stroke="url(#arch-accent)" stroke-width="1.8">
+    <path d="M244 230 H272"/>
+    <path d="M468 230 H496"/>
+    <path d="M720 230 H742"/>
+    <path d="M944 230 H960"/>
+  </g>
+  <g fill="#759aff">
+    <path d="M268 226 L276 230 L268 234 Z"/>
+    <path d="M492 226 L500 230 L492 234 Z"/>
+    <path d="M738 226 L746 230 L738 234 Z"/>
+    <path d="M956 226 L964 230 L956 234 Z"/>
+  </g>
+
+  <!-- lower flow cards -->
+  <g font-family="Inter, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif">
+    <rect x="72" y="306" width="344" height="132" rx="14" fill="#111831" stroke="#293458" stroke-width="1.3"/>
+    <text x="90" y="336" fill="#49faff" font-size="18" font-weight="600">入库与版本</text>
+    <text x="90" y="366" fill="#dee7ff" font-size="19">上传 / 冲突 → 生成新版本</text>
+    <text x="90" y="394" fill="#dee7ff" font-size="19">候选 BUILDING：旧版继续服务</text>
+    <text x="90" y="420" fill="#96aad6" font-size="18">原子发布：current_revision + 发布代</text>
+
+    <rect x="442" y="306" width="318" height="132" rx="14" fill="#111831" stroke="#293458" stroke-width="1.3"/>
+    <text x="460" y="336" fill="#759aff" font-size="18" font-weight="600">一致读取与引用</text>
+    <text x="460" y="368" fill="#dee7ff" font-size="19">当前代：入库代 = 发布代</text>
+    <text x="460" y="396" fill="#dee7ff" font-size="19">且 alias_of IS NULL</text>
+    <text x="460" y="422" fill="#96aad6" font-size="18">旧引用按块定位；失权撤权</text>
+
+    <rect x="786" y="306" width="342" height="132" rx="14" fill="#111831" stroke="#293458" stroke-width="1.3"/>
+    <text x="804" y="336" fill="#bc7fff" font-size="18" font-weight="600">Wiki 编译与证据</text>
+    <text x="804" y="366" fill="#dee7ff" font-size="19">输出预算 8192；不完整响应分类</text>
+    <text x="804" y="394" fill="#dee7ff" font-size="19">唯一完整块哈希 + 原位置引句迁移</text>
+    <text x="804" y="420" fill="#96aad6" font-size="18">其余整页 STALE，人工复核后发布</text>
+  </g>
+
+  <!-- Lane B -->
+  <rect x="48" y="498" width="1104" height="204" rx="20" fill="#0d1330" stroke="#1e2a4d" stroke-width="1.4"/>
+  <text x="72" y="534" fill="#bc7fff" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18">B / EXTERNAL AI VIA MCP</text>
+
+  <g font-family="Inter, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif">
+    <rect x="72" y="556" width="192" height="94" rx="14" fill="url(#arch-card)" stroke="#293458" stroke-width="1.3"/>
+    <text x="90" y="586" fill="#f2f6ff" font-size="20" font-weight="650">MCP 客户端</text>
+    <text x="90" y="614" fill="#96aad6" font-size="18">支持 Streamable</text>
+    <text x="90" y="638" fill="#96aad6" font-size="18">HTTP 的 AI 工具</text>
+
+    <rect x="318" y="556" width="228" height="94" rx="14" fill="url(#arch-card)" stroke="#293458" stroke-width="1.3"/>
+    <text x="336" y="586" fill="#f2f6ff" font-size="20" font-weight="650">Cloudflare Worker</text>
+    <text x="336" y="614" fill="#96aad6" font-size="18">/mcp · Bearer 令牌</text>
+    <text x="336" y="638" fill="#96aad6" font-size="18">来源校验 · 限流/审计</text>
+
+    <rect x="590" y="556" width="274" height="94" rx="14" fill="url(#arch-card)" stroke="#293458" stroke-width="1.3"/>
+    <text x="608" y="586" fill="#f2f6ff" font-size="20" font-weight="650">Hyperdrive → PostgreSQL</text>
+    <text x="608" y="614" fill="#96aad6" font-size="18">只读角色 · 当前代过滤</text>
+    <text x="608" y="638" fill="#96aad6" font-size="18">Wiki 发布视图</text>
+
+    <rect x="906" y="556" width="196" height="94" rx="14" fill="url(#arch-card)" stroke="#293458" stroke-width="1.3"/>
+    <text x="924" y="586" fill="#f2f6ff" font-size="20" font-weight="650">向量服务</text>
+    <text x="924" y="614" fill="#96aad6" font-size="18">Worker 独立嵌入</text>
+    <text x="924" y="638" fill="#96aad6" font-size="18">同一 1024 维空间</text>
+  </g>
+
+  <g fill="none" stroke="url(#arch-accent)" stroke-width="1.8">
+    <path d="M264 603 H312"/>
+    <path d="M546 603 H584"/>
+    <path d="M864 603 H900"/>
+  </g>
+  <g fill="#759aff">
+    <path d="M308 599 L316 603 L308 607 Z"/>
+    <path d="M580 599 L588 603 L580 607 Z"/>
+    <path d="M896 599 L904 603 L896 607 Z"/>
+  </g>
+
+  <text x="72" y="682" fill="#96aad6" font-family="Inter, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif" font-size="18">Worker 不经过 Java Controller、CORS、WikiProperties 或页面登录；开关与权限需两端分别核对。</text>
+
+  <text x="56" y="738" fill="#6f82ad" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18">按 brant bd74517 代码绘制 · 概念架构，非部署拓扑</text>
+</svg>
